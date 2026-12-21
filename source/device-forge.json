@@ -1,0 +1,50 @@
+{
+  "name": "Solderline",
+  "identifier": "com.wacns.deviceforge.source",
+  "subtitle": "Design pocket devices, launch them, beat the rival makers",
+  "description": "Run a young hardware company from the year 2000 onward. Design pocket devices part by part on a circuit board, balancing heat, power and cost; research new components; launch, price and sell your designs; negotiate the offers that come in; and outbuild the rival makers year after year.\n\nAn original tycoon game, played in landscape. No purchases, no ads, no account: progress is saved on the device.\n\nReleased in small steps; every version is listed on GitHub with its changes and checksums.",
+  "iconURL": "https://raw.githubusercontent.com/wacns/device-forge/main/source/icon.png",
+  "website": "https://github.com/wacns/device-forge",
+  "sourceURL": "https://raw.githubusercontent.com/wacns/device-forge/main/source/device-forge.json",
+  "tintColor": "#FFB02E",
+  "featuredApps": [
+    "com.wacns.deviceforge"
+  ],
+  "apps": [
+    {
+      "name": "Solderline",
+      "bundleIdentifier": "com.wacns.deviceforge",
+      "developerName": "wacns",
+      "subtitle": "Design pocket devices, launch them, beat the rival makers",
+      "localizedDescription": "Run a young hardware company from the year 2000 onward. Design pocket devices part by part on a circuit board, balancing heat, power and cost; research new components; launch, price and sell your designs; negotiate the offers that come in; and outbuild the rival makers year after year.\n\nAn original tycoon game, played in landscape. No purchases, no ads, no account: progress is saved on the device.\n\nReleased in small steps; every version is listed on GitHub with its changes and checksums.",
+      "iconURL": "https://raw.githubusercontent.com/wacns/device-forge/main/source/icon.png",
+      "tintColor": "#FFB02E",
+      "category": "games",
+      "screenshots": [],
+      "versions": [
+        {
+          "version": "0.1.0",
+          "buildVersion": "100",
+          "date": "2026-12-21T23:04:44Z",
+          "localizedDescription": "The first version made for phones.\n\n- Every screen now fits phones, tablets and desktop windows: finger-size buttons, readable text, and\n  nothing under the notch or home bar.\n- The Bench works by touch: tap a part and tap a glowing cell, or drag it. Rotate and Remove are\n  buttons, and explanations open with a tap.\n- Big moments redrawn for phones: power-on, launch show, reviews, year-end report, Expo night and\n  moving day.\n- Settings for text and button size, reduced motion, vibration, sound and when the game pauses.\n- The game saves by itself when you leave the app.\n- Rebalanced economy, rivals and offers.\n- A real app icon, and the name Solderline under it.\n\nThis is a test version of the first two years (2000-2002). It has not been tried on a real iPhone yet.",
+          "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.1.0/DeviceForge-0.1.0-ios-unsigned.ipa",
+          "size": 40121688,
+          "sha256": "821f3a775d68928d6b3aa4e58e3b5d2350d364cc44cac8e48a9d3de6138d9b8e",
+          "minOSVersion": "16.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      },
+      "version": "0.1.0",
+      "versionDate": "2026-12-21T23:04:44Z",
+      "versionDescription": "The first version made for phones.\n\n- Every screen now fits phones, tablets and desktop windows: finger-size buttons, readable text, and\n  nothing under the notch or home bar.\n- The Bench works by touch: tap a part and tap a glowing cell, or drag it. Rotate and Remove are\n  buttons, and explanations open with a tap.\n- Big moments redrawn for phones: power-on, launch show, reviews, year-end report, Expo night and\n  moving day.\n- Settings for text and button size, reduced motion, vibration, sound and when the game pauses.\n- The game saves by itself when you leave the app.\n- Rebalanced economy, rivals and offers.\n- A real app icon, and the name Solderline under it.\n\nThis is a test version of the first two years (2000-2002). It has not been tried on a real iPhone yet.",
+      "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.1.0/DeviceForge-0.1.0-ios-unsigned.ipa",
+      "size": 40121688,
+      "sha256": "821f3a775d68928d6b3aa4e58e3b5d2350d364cc44cac8e48a9d3de6138d9b8e",
+      "minOSVersion": "16.0"
+    }
+  ],
+  "news": []
+}
