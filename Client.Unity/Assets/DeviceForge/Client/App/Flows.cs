@@ -17,6 +17,16 @@ namespace DeviceForge.Client.App
         /// <summary>Optional handlers screens install for richer presentation (review reveal, dilemma modal, ...).</summary>
         public static readonly Dictionary<EventKind, Action<Shell, GameEvent>> Handlers = new Dictionary<EventKind, Action<Shell, GameEvent>>();
 
+        // Cross-screen entry points, installed by the file that owns each dialog (via [AppInit]).
+        // Callers must null-check: the owner may not be built yet.
+        public static Action<Shell, int> OpenLaunch;    // product id: price, venue, marketing, focus group, commit (Screens/LaunchModal.cs)
+        public static Action<Shell, int> OpenOrder;     // product id: batch size, rush, forecast fan (Screens/OrderModal.cs)
+        public static Action<Shell, int> OpenReview;    // product id: reviews, rating waterfall, counterfactuals, shelf view (Screens/Review*.cs)
+        public static Action<Shell, int> OpenProduct;   // product id: product detail (Screens/Products*.cs)
+        public static Action<Shell, int> OpenDilemma;   // dilemma id (Screens/DilemmaModal.cs)
+        public static Action<Shell> OpenMiniPick;       // the Assembly miniaturise pick (Screens/Research*.cs)
+        public static Action<Shell> OpenYearEnd;        // last year's report (SetPieces/YearEnd.cs)
+
         public static void HandleEvents(Shell shell, List<GameEvent> evs)
         {
             foreach (var e in evs)

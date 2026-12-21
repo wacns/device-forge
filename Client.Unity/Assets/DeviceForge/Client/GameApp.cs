@@ -57,6 +57,7 @@ namespace DeviceForge.Client
             Shell.Register(ScreenId.Company, Make("CompanyScreen"));
             Shell.Register(ScreenId.Finance, Make("FinanceScreen"));
             Shell.MenuRequested += () => Flows.OpenMenu(Shell);
+            AppInits.RunAll(Shell);
 
             Session.OnChanged += () => Shell.RefreshAll();
             Session.OnWeek += OnWeek;

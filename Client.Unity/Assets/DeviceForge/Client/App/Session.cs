@@ -22,6 +22,11 @@ namespace DeviceForge.Client.App
         public static string SaveDir { get { return Path.Combine(Application.persistentDataPath, "saves"); } }
         public static string OverrideSaveDir;     // smoke runs write into their own folder
 
+        // cross-screen selection (Bench edits SelectedDesign; Products/Reviews show SelectedProduct)
+        public static int SelectedDesignId = -1;
+        public static int SelectedProductId = -1;
+        public static int MarketBand = 1;
+
         // auto-pause toggles (Settings)
         public static bool PauseOnOffer = true, PauseOnDilemma = true, PauseOnPrototype = true, PauseOnLaunch = true, PauseOnLowStock = true, PauseOnYearEnd = true;
 

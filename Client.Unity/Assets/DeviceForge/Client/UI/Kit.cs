@@ -9,7 +9,7 @@ namespace DeviceForge.Client.UI
     /// Element builders for every screen, so the whole UI shares one look. Everything is styled inline
     /// from <see cref="Theme"/>; interaction states come from Main.uss classes (df-btn, df-card, ...).
     /// </summary>
-    public static class Kit
+    public static partial class Kit
     {
         // ---------------------------------------------------------------- layout
 

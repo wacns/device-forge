@@ -167,6 +167,40 @@ namespace DeviceForge.Client
 
         public void SetYaw(float yaw) { _yaw = yaw; }
 
+        /// <summary>
+        /// Rebuilds the device on the turntable from a design: body W x H x T (mm), screen size from the
+        /// diagonal, shell colour index (Theme.Shells), the display tier (screen look) and the input kind.
+        /// Cheap enough to call on every bench edit. (The rendering pass refines the look.)
+        /// </summary>
+        public void ShowDesign(DeviceForge.Core.Design d, Color shell)
+        {
+            if (_device == null || d == null) return;
+            for (int i = _device.childCount - 1; i >= 0; i--) Destroy(_device.GetChild(i).gameObject);
+            if (BodyMaterial != null) BodyMaterial.SetColor("_BaseColor", shell);
+            float s = 1f / 36f;   // mm to scene units: a 115 mm phone is ~3.2 units tall
+            float w = (float)d.W * s, h = (float)d.H * s, t = (float)d.T * s;
+            float r = Mathf.Min(w, h) * 0.16f;
+            Part(_device, "Body", DeviceMesh.Slab(w, h, t, r, t * 0.3f), BodyMaterial, Vector3.zero);
+            double diag = d.Diagonal * 25.4;
+            float sw = (float)(diag * 0.6) * s, sh = (float)(diag * 0.8) * s;
+            float zone = (float)DeviceForge.Core.Defs.InputZoneMm[Mathf.Clamp(d.Input, 0, 2)] * s;
+            float sy = h * 0.5f - 0.12f - sh * 0.5f - (h - zone - sh) * 0.08f;
+            Part(_device, "Glass", DeviceMesh.Plate(sw + 0.08f, sh + 0.08f, 0.04f), GlassMaterial, new Vector3(0, sy, -t * 0.5f - 0.002f));
+            Part(_device, "Screen", DeviceMesh.Plate(sw, sh, 0.02f), ScreenMaterial, new Vector3(0, sy, -t * 0.5f - 0.004f));
+            SetLayer(_device, StageLayer);
+        }
+
+        public bool Spinning { get { return Spin; } set { Spin = value; } }
+
+        /// <summary>X-ray view (§5): fades the shell to 15% and shows the board layout inside. Set by the Bench.</summary>
+        public bool XRay;
+
+        /// <summary>
+        /// A cached still of a design for cards and lists (front three-quarter view), or null when not available.
+        /// Implemented by the device rendering pass; callers must handle null.
+        /// </summary>
+        public Texture2D Thumbnail(DeviceForge.Core.Design d, Color shell, int size = 256) { return null; }
+
         private void Update()
         {
             if (Spin) _yaw += Time.unscaledDeltaTime * 18f;
