@@ -23,3 +23,8 @@ node_modules/
 # It belongs to their makers: it is never committed or shipped.
 research/_extracted/
 *.ipa
+
+# Reference-game analysis: private, kept in wacns/device-forge-research
+research/ANALYSIS.md
+research/notes/
+research/scripts/

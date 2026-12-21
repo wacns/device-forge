@@ -13,5 +13,4 @@ Unity 6 (6000.7.0f1), for Windows, Android and iOS.
 | `Client.Unity/` | The game |
 | `tools/` | Build, check and release scripts |
 
-`research/_extracted/` holds material pulled from reference games for local study. It is
-git-ignored and must never be committed or shipped.
+Reference-game study material is not part of this repository.
