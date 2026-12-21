@@ -83,6 +83,8 @@ namespace DeviceForge.Client.Screens
 
         private bool Stacked { get { return _look == Look.Stack; } }
         private bool Dense { get { return _look == Look.Dense; } }
+        /// <summary>A Regular strip card is about 170 u wide inside: shorter words, slightly smaller figures.</summary>
+        private bool Tight { get { return !Stacked && !Layout.Wide; } }
 
         private VisualElement GaugeCard(string title, Func<string> why, out VisualElement body, float grow = 1)
         {
@@ -109,7 +111,7 @@ namespace DeviceForge.Client.Screens
 
         private Label Big(Color c)
         {
-            var l = Kit.Display("", Dense ? 26 : 34, c, true);
+            var l = Kit.Display("", Dense ? 26 : Tight ? 30 : 34, c, true);
             l.style.whiteSpace = WhiteSpace.NoWrap;
             return l;
         }
@@ -150,7 +152,7 @@ namespace DeviceForge.Client.Screens
             var row = Kit.Row(10, Align.FlexEnd);
             _costValue = Big(Theme.Text);
             row.Add(_costValue);
-            _costMargin = Kit.Display("", Theme.FsSmall, Theme.Lime);
+            _costMargin = Kit.Display("", Tight ? Theme.FsTiny : Theme.FsSmall, Theme.Lime);
             _costMargin.style.marginBottom = 6;
             _costMargin.style.whiteSpace = WhiteSpace.NoWrap;
             _costMargin.style.flexShrink = 1;
@@ -240,13 +242,13 @@ namespace DeviceForge.Client.Screens
                 int kk = k;
                 var col = new VisualElement();
                 col.style.flexGrow = 1; col.style.flexBasis = 0; col.style.minWidth = 0;
-                if (k > 0) col.style.marginLeft = Layout.Wide ? 10 : 6;
+                if (k > 0) col.style.marginLeft = Layout.Wide ? 10 : 4;
                 var name = Kit.Caps(AxisShort[k], Theme.Axis[k]);
                 name.style.fontSize = Mathf.Max(12, Theme.T.FsTiny - 1);
                 name.style.letterSpacing = 0.5f;
                 col.Add(name);
-                var vr = Kit.Row(4, Align.FlexEnd);
-                _axisValue[k] = Kit.Display("", Theme.FsSmall, Theme.Text, true);
+                var vr = Kit.Row(Tight ? 2 : 4, Align.FlexEnd);
+                _axisValue[k] = Kit.Display("", Tight ? Theme.FsTiny : Theme.FsSmall, Theme.Text, true);
                 _axisValue[k].style.flexShrink = 0;
                 _axisMed[k] = Kit.Display("", 12, Theme.TextDim);
                 _axisMed[k].style.marginBottom = 1;
@@ -408,25 +410,30 @@ namespace DeviceForge.Client.Screens
             double margin = price > 0 ? (price - b.UnitCost) / price : 0;
             _costMargin.text = (margin * 100).ToString("0") + "% margin";
             _costMargin.style.color = margin >= 0.45 ? Theme.Lime : margin >= 0.25 ? Theme.Warn : Theme.Red;
-            _costSub.text = "Parts " + Kit.BenchMoney(b.PartsCost - b.AssemblyCost) + "  ·  assembly " + Kit.BenchMoney(b.AssemblyCost) + "  ·  contract ×" + (b.PartsCost > 0 ? b.UnitCost / b.PartsCost : 1).ToString("0.00");
+            if (Tight) _costSub.text = Kit.BenchMoney(b.PartsCost - b.AssemblyCost) + " parts + " + Kit.BenchMoney(b.AssemblyCost) + " build";
+            else _costSub.text = "Parts " + Kit.BenchMoney(b.PartsCost - b.AssemblyCost) + "  ·  assembly " + Kit.BenchMoney(b.AssemblyCost) + "  ·  contract ×" + (b.PartsCost > 0 ? b.UnitCost / b.PartsCost : 1).ToString("0.00");
             _costBar.Set(b.CostLines);
 
             _scoreSub.text = "vs " + Defs.BandNames[(int)s.Band] + " medians";
             for (int k = 0; k < 5; k++) _axisMed[k].text = "/" + s.Med[k].ToString("0");
 
-            _heatSub.text = "/ " + b.Cooling.ToString("0.00") + " W cooling";
+            _heatSub.text = "/ " + b.Cooling.ToString("0.00") + (Tight ? " W" : " W cooling");
             _heatBar.Hot = b.HotSpots;
             double ratio = b.HeatRatio;
             if (ratio > 1.4) { _heatStatus.text = "Fails heat certification: over 140% of cooling"; _heatStatus.style.color = Theme.Red; }
             else if (ratio > 1) { _heatStatus.text = "Runs hot: PERF throttles to " + (b.ThrottleFactor * 100).ToString("0") + "%"; _heatStatus.style.color = Theme.Hex(0xFF8A3D); }
             else if (b.CoolQuiet) { _heatStatus.text = "Cool and quiet: ×1.03 on every axis"; _heatStatus.style.color = Theme.Lime; }
             else { _heatStatus.text = "Margin " + ((1 / Math.Max(0.01, ratio) - 1) * 100).ToString("0") + "%: under 80% earns cool and quiet"; _heatStatus.style.color = Theme.TextDim; }
+            if (Tight)
+                _heatStatus.text = ratio > 1.4 ? "Fails heat certification" : ratio > 1 ? "Hot: PERF at " + (b.ThrottleFactor * 100).ToString("0") + "%"
+                    : b.CoolQuiet ? "Cool and quiet: ×1.03" : "Margin " + ((1 / Math.Max(0.01, ratio) - 1) * 100).ToString("0") + "%";
             if (b.HotSpots > 0) _heatStatus.text += "  ·  " + b.HotSpots + " hot spot" + (b.HotSpots > 1 ? "s" : "");
             int zone = ratio > 1.4 ? 3 : ratio > 1 ? 2 : b.CoolQuiet ? 0 : 1;
             if (_lastHeatZone >= 0 && zone != _lastHeatZone) Sfx.Tick(zone > _lastHeatZone ? 0.8f : 1.3f);
             _lastHeatZone = zone;
 
             _powerSub.text = "Draw " + b.Draw.ToString("0.000") + " W · " + b.Axis[(int)Axis.Stamina].ToString("0.0") + " pts · median " + s.MedianHours.ToString("0.0") + " h";   // fits the gauge at 1080p; the tip has the full sum
+            if (Tight) _powerSub.text = "Draw " + b.Draw.ToString("0.00") + " W · median " + s.MedianHours.ToString("0.0") + " h";
             _powerStatus.style.color = b.BatteryHotSpot ? Theme.Warn : Theme.TextDim;
 
             int total = b.Cols * b.Rows;
@@ -434,6 +441,7 @@ namespace DeviceForge.Client.Screens
             _spaceBar.Set(b.BatteryCells, b.PartCells, b.DeadCells, total);
             bool heavy = b.Mass > s.Comfort;
             _massLine.text = b.PartCells + " in parts  ·  " + b.DeadCells + " dead  ·  " + b.Mass.ToString("0") + " g" + (heavy ? " (over " + s.Comfort.ToString("0") + " g)" : " of " + s.Comfort.ToString("0") + " g comfort");
+            if (Tight) _massLine.text = b.DeadCells + " dead · " + b.Mass.ToString("0") + " g " + (heavy ? "(over " : "of ") + s.Comfort.ToString("0") + " g" + (heavy ? ")" : "");
             _massLine.style.color = heavy ? Theme.Warn : Theme.TextDim;
             Paint();
         }

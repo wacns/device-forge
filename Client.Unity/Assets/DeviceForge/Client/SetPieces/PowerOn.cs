@@ -130,11 +130,13 @@ namespace DeviceForge.Client.SetPieces
             right.pickingMode = PickingMode.Ignore;
             bool tight = st.Compact && H < 380;   // the 640 x 360 floor: the name joins the caps line
             var kicker = Kit.Caps("Prototype · " + g.DateLabel + (tight ? " · " + p.Name : ""), Theme.Amber);
+            kicker.style.marginBottom = 4;
             right.Add(kicker);
             var title = Kit.Display("POWERED ON", SetPiece.Fs(72, Theme.FsGiant), Theme.Text, true);
             title.style.letterSpacing = st.Compact ? 1.5f : 3;
             right.Add(title);
             var sub = Kit.Display(p.Name, Theme.FsBig, company, true);
+            sub.style.marginTop = 4;
             if (tight) sub.style.display = DisplayStyle.None;
             right.Add(sub);
             right.Add(Kit.Fixed(-1, Theme.Sp(20)));
@@ -319,7 +321,7 @@ namespace DeviceForge.Client.SetPieces
             Func<string, string, Color, Func<string>, VisualElement> stat = (label, value, col, tip) =>
             {
                 var s = Kit.Stat(label, value, col, statFs);
-                if (!st.Wide) { s.style.flexGrow = 1; s.style.flexBasis = 0; }
+                s.style.flexGrow = 1; s.style.flexBasis = 0;
                 Kit.Tip(s, tip);
                 stats.Add(s);
                 return s;

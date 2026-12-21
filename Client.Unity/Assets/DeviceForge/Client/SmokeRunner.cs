@@ -76,7 +76,31 @@ namespace DeviceForge.Client
                 Flows.OpenSettings(shell);
                 yield return Wait(0.6f);
                 yield return Shot("sheet_settings");
+                yield return TabShots(shell, "sheet_settings");
                 CloseAll(shell);
+                Flows.OpenSave(shell);
+                yield return Wait(0.5f);
+                yield return Shot("sheet_save");
+                CloseAll(shell);
+                Session.Save("smoke_start");   // so the load sheet has a row
+                Flows.OpenLoad(shell);
+                yield return Wait(0.5f);
+                yield return Shot("sheet_load");
+                CloseAll(shell);
+                Flows.OpenNewGame(shell, false);
+                yield return Wait(0.5f);
+                yield return Shot("sheet_newgame");
+                CloseAll(shell);
+                Flows.OpenBankrupt(shell);
+                yield return Wait(0.5f);
+                yield return Shot("modal_bankrupt");
+                CloseAll(shell);
+                shell.ToastLayer.Clear();
+                shell.Toast("Offer: Metro Mobile wants 28k Pip 1 units at $98 each", UI.Theme.Amber, UI.IconKind.Offers);
+                shell.Toast("Could not save", UI.Theme.Red, UI.IconKind.Warn);
+                yield return Wait(0.5f);
+                yield return Shot("shell_toasts", true);
+                shell.ToastLayer.Clear();
 
                 // UI size 150%: clamps at the 640 x 360 u floor on phones; on a desktop it crosses into Regular (a rebuild)
                 int before = UI.Layout.UserScale, gen = UI.Layout.Generation;
@@ -114,11 +138,14 @@ namespace DeviceForge.Client
                 shell.Show(ScreenId.Bench);
                 shell.RefreshAll();
                 yield return Wait(0.4f);   // let the Bench push its design (and its own x-ray state) first
+                (shell.CurrentScreen as BenchScreen)?.DevState("tab:shell");   // phones: the turntable is on the Shell tab
+                yield return Wait(0.3f);
                 GameApp.I.Preview.XRay = true;
                 yield return Wait(1.0f);
                 yield return Shot("bench_xray");
                 GameApp.I.Preview.XRay = false;
                 yield return Wait(0.4f);
+                yield return BenchDraft(shell);
             }
 
             // the guided opening (§12.2), played through the session
@@ -128,7 +155,7 @@ namespace DeviceForge.Client
             Session.Changed();
             if (extras)
             {
-                yield return Modal(shell, "modal_launch", Flows.OpenLaunch, p.Id);
+                yield return Modal(shell, "modal_launch", Flows.OpenLaunch, p.Id, 1.0f, UI.Layout.Compact);
                 yield return Modal(shell, "modal_order", Flows.OpenOrder, p.Id);
             }
             for (int w = 0; w < 30; w++)
@@ -137,15 +164,16 @@ namespace DeviceForge.Client
                 if (p.Stage == (int)ProductStage.Ready && !p.LaunchCommitted)
                 {
                     if (extras && !_done.Contains("poweron"))
-                        yield return Piece(shell, "poweron", "setpiece_poweron", () => SetPieces.PowerOn.Play(shell, p.Id), 2.8f, false);
+                        yield return Piece(shell, "poweron", "setpiece_poweron", () => SetPieces.PowerOn.Play(shell, p.Id), 4.0f, false);
                     g.CommitLaunch(p.Id, 149, 1, 4000, out err);
                 }
-                if (g.OnSale(p) && p.Batches.Count == 0 && g.WeeksOfStock(p) < 5) g.OrderBatch(p.Id, 10000, false, out err);
+                Restock(g, p);
                 Session.Step();
                 CloseAll(shell);
                 if (extras) yield return Moments(shell, g, p);
                 if (w % 5 == 0) yield return null;
             }
+            _checks.Add((p.Stock > 0 ? "PASS" : "FAIL") + " stock on the shelf at week 30 (" + p.Stock + ")");
             yield return AllScreens(shell, "wk30", only);
             if (extras) yield return States(shell);
             if (extras)
@@ -160,12 +188,13 @@ namespace DeviceForge.Client
             // a year later
             for (int w = 0; w < 30; w++)
             {
-                if (g.OnSale(p) && p.Batches.Count == 0 && g.WeeksOfStock(p) < 5) g.OrderBatch(p.Id, 10000, false, out err);
+                Restock(g, p);
                 Session.Step();
                 CloseAll(shell);
                 if (extras) yield return Moments(shell, g, p);
                 if (w % 5 == 0) yield return null;
             }
+            _checks.Add((p.Stock > 0 ? "PASS" : "FAIL") + " stock on the shelf at week 60 (" + p.Stock + ")");
             yield return AllScreens(shell, "wk60", only);
 
             if (extras)
@@ -177,8 +206,8 @@ namespace DeviceForge.Client
                 }
                 else _checks.Add("FAIL year-end report: no year closed by week 60");
                 if (g.LastAwards.Count > 0)
-                    yield return Piece(shell, "exponight", "setpiece_exponight", () => SetPieces.ExpoNight.Play(shell), 5f, false);
-                yield return Piece(shell, "tierup", "setpiece_tierup", () => { SetPieces.TierUp.Play(shell, 1, 2, null); return SetPieces.SetPiece.IsOpen; }, 4.2f, false);
+                    yield return Piece(shell, "exponight", "setpiece_exponight", () => SetPieces.ExpoNight.Play(shell), 6.2f, false, 0, 0, ExpoRest);
+                yield return Piece(shell, "tierup", "setpiece_tierup", () => { SetPieces.TierUp.Play(shell, 1, 2, null); return SetPieces.SetPiece.IsOpen; }, 5.0f, false);
                 foreach (var need in new[] { "modal_launch", "modal_order", "poweron", "launch", "reviewreveal", "reviews", "dilemma", "offer" })
                     if (!_done.Contains(need)) _checks.Add("FAIL never reached: " + need);
             }
@@ -193,6 +222,53 @@ namespace DeviceForge.Client
         }
 
         /// <summary>
+        /// Keeps the product on the shelf like a careful player: when stock plus batches on the way cover under 10 weeks of
+        /// the recent peak, order 10 more weeks (10k to 30k). Sold-out screens would hide most of the figures.
+        /// </summary>
+        private static void Restock(Game g, Product p)
+        {
+            if (!g.OnSale(p)) return;
+            double rate = 1000;
+            for (int i = Math.Max(0, p.Weekly.Count - 8); i < p.Weekly.Count; i++) rate = Math.Max(rate, p.Weekly[i]);
+            double covered = p.Stock - p.BulkReserved;
+            foreach (var b in p.Batches) covered += b.Units;
+            if (covered >= 10 * rate) return;
+            string err;
+            int units = Math.Min(30000, Math.Max(10000, (int)Math.Ceiling(10 * rate / 1000) * 1000));
+            while (units >= 5000 && !g.OrderBatch(p.Id, units, false, out err)) units -= 5000;   // less when the deposit is too much
+        }
+
+        /// <summary>Presses an element the way a tap would: a Button through its submit path, anything else with a ClickEvent.</summary>
+        private static bool Press(VisualElement e)
+        {
+            if (e == null || e.panel == null) return false;
+            if (e is Button) { using (var ev = NavigationSubmitEvent.GetPooled()) { ev.target = e; e.SendEvent(ev); } }
+            else using (var ev = ClickEvent.GetPooled()) { ev.target = e; e.SendEvent(ev); }
+            return true;
+        }
+
+        private static Button FindButton(VisualElement root, params string[] texts)
+        {
+            Button found = null;
+            root?.Query<Button>().ForEach(b => { if (found == null && b.worldBound.width > 1 && Array.IndexOf(texts, b.text) >= 0) found = b; });
+            return found;
+        }
+
+        /// <summary>Shoots the other tabs of the open sheet (its first tab bar); nothing happens on a sheet without one.</summary>
+        private IEnumerator TabShots(Shell shell, string name)
+        {
+            var bar = shell.TopModal?.Q(className: "df-tabs");
+            if (bar == null) yield break;
+            for (int i = 1; i < bar.childCount; i++)
+            {
+                if (bar.panel == null) yield break;
+                Press(bar[i]);
+                yield return Wait(0.45f);
+                yield return Shot(name + "_tab" + i);
+            }
+        }
+
+        /// <summary>
         /// The panes the default screenshots never show: Compact tabs (Bench, Company, Finance, Market) and the
         /// Bench's selection / armed states, so the layout audit covers them too.
         /// </summary>
@@ -202,18 +278,27 @@ namespace DeviceForge.Client
             shell.Show(ScreenId.Bench);
             yield return Wait(0.6f);
             var bench = shell.CurrentScreen as BenchScreen;
+            // the "arm" state takes a part off the board: snapshot every design and put it back afterwards, so the
+            // states pass never changes the game the rest of the run plays (wk60 numbers, set pieces)
+            var keep = new List<KeyValuePair<Design, Design>>();
+            foreach (var d in Session.G.S.Designs) keep.Add(new KeyValuePair<Design, Design>(d, d.Clone()));
             if (bench != null)
             {
-                foreach (var st in new[] { "tab:shell", "tab:specs", "tab:issues", "tab:designs", "tab:parts", "select", "arm" })
+                foreach (var st in new[] { "select", "tab:shell", "tab:specs", "tab:issues", "tab:designs", "tab:parts" })
                 {
                     bool ok = false;
                     try { ok = bench.DevState(st); } catch (Exception e) { _errors.Add("bench state " + st + ": " + e.Message); }
                     if (!ok) continue;
                     yield return Wait(0.5f);
-                    yield return Shot("state_bench_" + st.Replace("tab:", "tab_"));
+                    yield return Shot(st == "select" ? "state_bench_locked_select" : "state_bench_" + st.Replace("tab:", "tab_"));
+                    if (st == "select") try { bench.DevState("clear"); } catch (Exception) { }
                 }
                 try { bench.DevState("clear"); } catch (Exception) { }
             }
+            foreach (var kv in keep)
+                foreach (var f in typeof(Design).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                    if (!f.IsInitOnly) f.SetValue(kv.Key, f.GetValue(kv.Value));
+            Session.Changed();
             CloseAll(shell);
             shell.Show(ScreenId.Company);
             yield return Wait(0.5f);
@@ -229,19 +314,120 @@ namespace DeviceForge.Client
             var finance = shell.CurrentScreen as FinanceScreen;
             if (finance != null && UI.Layout.UseCompactFrame(shell.ContentSize))
             {
-                for (int i = 1; i < 4; i++) { finance.SelectTab(i); yield return Wait(0.5f); yield return Shot("state_finance_tab" + i); }
+                for (int i = 1; i < 4; i++) { finance.SelectTab(i); yield return Wait(1.2f); yield return Shot("state_finance_tab" + i); }
                 finance.SelectTab(0);
             }
             CloseAll(shell);
             shell.Show(ScreenId.Market);
             yield return Wait(0.5f);
             var market = shell.CurrentScreen as MarketScreen;
-            if (market != null && UI.Layout.UseCompactFrame(shell.ContentSize))
+            if (market != null && !UI.Layout.Wide)
             {
-                for (int i = 1; i < 5; i++) { market.SelectTab(i); yield return Wait(0.6f); yield return Shot("state_market_tab" + i); }
+                int panes = UI.Layout.UseCompactFrame(shell.ContentSize) ? 5 : 3;
+                for (int i = 1; i < panes; i++) { market.SelectTab(i); yield return Wait(0.6f); yield return Shot("state_market_tab" + i); }
                 market.SelectTab(0);
+                yield return Wait(0.4f);
+                if (UI.Layout.Touch)
+                {
+                    // the callout behind a tap on a shelf dot
+                    var chart = shell.Content.Q<MarketShelfChart>();
+                    if (chart != null && chart.Dots.Count > 0)
+                    {
+                        chart.Tapped?.Invoke(new List<int> { chart.Dots[0].Id }, chart.DotPx(chart.Dots[0]));
+                        yield return Wait(0.4f);
+                        yield return Shot("state_market_dot");
+                        market.CancelGesture();
+                    }
+                }
+            }
+
+            // Research: a selected tile (its drawer on Compact, the preview on Regular) and the sheets behind the strip
+            CloseAll(shell);
+            shell.Show(ScreenId.Research);
+            yield return Wait(0.5f);
+            if (UI.Layout.Touch)   // with a mouse a click on a tile starts the project, which would change the run
+            {
+                ResearchTile tile = null;
+                shell.Content.Query<ResearchTile>().ForEach(t => { if (tile == null && t.State == TileState.Available) tile = t; });
+                if (Press(tile)) { yield return Wait(0.6f); yield return Shot("state_research_tile"); shell.CurrentScreen.OnBack(); }
+            }
+            foreach (var n in new[] { "research-bays", "research-rp", "research-surcharge" })
+            {
+                var b = shell.Content.Q(n);
+                if (b == null || b.worldBound.width < 1) continue;
+                Press(b);
+                yield return Wait(0.5f);
+                if (shell.ModalOpen) yield return Shot("state_" + n.Replace('-', '_'));
+                var choose = shell.TopModal?.Q("bays-choose");
+                if (choose != null && Press(choose))
+                {
+                    yield return Wait(0.6f);
+                    yield return Shot("state_research_choose");
+                    _checks.Add((shell.Current == ScreenId.Research && !shell.ModalOpen ? "PASS" : "FAIL") + " Choose a project lands on the Research grid");
+                    CloseAll(shell);
+                    shell.CurrentScreen.OnBack();
+                }
+                CloseAll(shell);
+            }
+
+            // Products: the card's secondary actions and the price sheet (or the inline drawer on Wide)
+            shell.Show(ScreenId.Products);
+            yield return Wait(0.5f);
+            var more = shell.Content.Q("card-more");
+            if (Press(more)) { yield return Wait(0.5f); yield return Shot("state_products_more"); CloseAll(shell); }
+            if (Press(FindButton(shell.Content, "Price", "Change price"))) 
+            {
+                yield return Wait(0.6f);
+                yield return Shot("state_products_price");
+                // the price moved by about -10% (not applied): the before and after figures and the dot on the curve
+                var curve = shell.TopModal?.Q<ProductPriceCurve>();
+                bool moved = curve != null && curve.OnPrice != null;
+                if (moved) curve.OnPrice(curve.Price * 0.9);
+                else moved = Press(FindButton(shell.TopModal ?? shell.Content, "−10%"));
+                if (moved) { yield return Wait(0.4f); yield return Shot("state_products_price_moved"); }
             }
             CloseAll(shell);
+        }
+
+        /// <summary>
+        /// The Bench's editing states on an unlocked draft (before the first prototype), then a 7 x 13 cell body, which puts a
+        /// phone's board into zoom mode. The design is put back afterwards, so the run plays on unchanged.
+        /// </summary>
+        private IEnumerator BenchDraft(Shell shell)
+        {
+            var bench = shell.CurrentScreen as BenchScreen;
+            if (bench == null || Session.G.S.Designs.Count == 0) yield break;
+            var d = Session.G.S.Designs[0];
+            var keep = d.Clone();
+            bench.DevState("clear");
+            foreach (var st in new[] { "select", "arm", "battery", "big" })
+            {
+                bool ok = true;
+                try
+                {
+                    if (st == "big")
+                    {
+                        CopyDesign(keep, d);
+                        d.W = 64; d.H = 156;
+                        Session.Changed();
+                    }
+                    else ok = bench.DevState(st);
+                }
+                catch (Exception e) { ok = false; _errors.Add("bench state " + st + ": " + e.Message); }
+                if (!ok) continue;
+                yield return Wait(0.6f);
+                yield return Shot("state_bench_" + st);
+                try { bench.DevState("clear"); } catch (Exception) { }
+            }
+            CopyDesign(keep, d);
+            Session.Changed();
+        }
+
+        private static void CopyDesign(Design from, Design to)
+        {
+            var c = from.Clone();   // own parts list
+            foreach (var f in typeof(Design).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                if (!f.IsInitOnly) f.SetValue(to, f.GetValue(c));
         }
 
         private IEnumerator AllScreens(Shell shell, string tag, string only)
@@ -253,7 +439,7 @@ namespace DeviceForge.Client
                 CloseAll(shell);
                 shell.Show(id);
                 shell.RefreshAll();
-                yield return Wait(0.75f);
+                yield return Wait(id == ScreenId.Finance ? 1.2f : 0.75f);   // its figures count up and its chart draws in for up to 0.9 s
                 yield return Shot(tag + "_" + id.ToString().ToLowerInvariant());
             }
         }
@@ -271,12 +457,21 @@ namespace DeviceForge.Client
         {
             if (!_done.Contains("launch") && p.Review != null && p.LaunchWeek >= 0)
             {
-                yield return Piece(shell, "launch", "setpiece_launch", () => SetPieces.LaunchShow.PlayNow(shell, p.Id), 3.6f, false);
+                yield return Piece(shell, "launch", "setpiece_launch", () => SetPieces.LaunchShow.PlayNow(shell, p.Id), 3.6f, false, 0, 4.2f);
                 yield return Piece(shell, "reviewreveal", "setpiece_review_reveal", () => SetPieces.ReviewReveal.Play(shell, p.Id), 8.5f, false);
-                yield return Modal(shell, "reviews", Flows.OpenReview, p.Id, 1.6f);
+                yield return Modal(shell, "reviews", Flows.OpenReview, p.Id, 1.6f, UI.Layout.Compact);
             }
             if (!_done.Contains("dilemma") && g.S.Dilemmas.Count > 0)
-                yield return Modal(shell, "dilemma", Flows.OpenDilemma, g.S.Dilemmas[0].Id);
+            {
+                var dl = g.S.Dilemmas[0];
+                yield return Modal(shell, "dilemma", Flows.OpenDilemma, dl.Id);
+                // the same decision dressed as another type (never chosen, put back afterwards)
+                int type = dl.Type; string text = dl.Text;
+                dl.Type = (int)(type == (int)DilemmaType.DefectStory ? DilemmaType.ExamPromo : DilemmaType.DefectStory);
+                if (dl.Type == (int)DilemmaType.DefectStory) dl.Text = "A blog has found that 7% of " + p.Name + " units fail in the first month. Readers want to know what you will do.";
+                yield return Modal(shell, "dilemma_other", Flows.OpenDilemma, dl.Id);
+                dl.Type = type; dl.Text = text;
+            }
             if (!_done.Contains("offer"))
             {
                 Offer open = null;
@@ -290,6 +485,21 @@ namespace DeviceForge.Client
                     yield return Wait(1.0f);
                     yield return Shot("dealdesk_offer");
                     _checks.Add("PASS deal desk with an offer selected");
+                    // the same table after one refused ask; the offer is put back so the run plays on unchanged
+                    var keep = new List<KeyValuePair<System.Reflection.FieldInfo, object>>();
+                    foreach (var f in typeof(Offer).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)) keep.Add(new KeyValuePair<System.Reflection.FieldInfo, object>(f, f.GetValue(open)));
+                    var rounds = open.History;
+                    open.History = rounds == null ? null : new List<OfferRound>(rounds);
+                    var res = g.Ask(open.Id, open.Reservation * 1.08);
+                    if (res == AskResult.Countered)
+                    {
+                        shell.RefreshAll();
+                        yield return Wait(1.2f);
+                        yield return Shot("dealdesk_countered");
+                        foreach (var kv in keep) kv.Key.SetValue(open, kv.Value);
+                        shell.RefreshAll();
+                    }
+                    else _checks.Add("FAIL deal desk: the ask was not countered (" + res + ")");
                 }
             }
             if (!_done.Contains("expoinvite") && g.S.ExpoInviteOpen)
@@ -304,7 +514,7 @@ namespace DeviceForge.Client
         }
 
         /// <summary>Opens a modal through its Flows entry point, screenshots it and closes it.</summary>
-        private IEnumerator Modal(Shell shell, string key, Action<Shell, int> open, int id, float wait = 1.0f)
+        private IEnumerator Modal(Shell shell, string key, Action<Shell, int> open, int id, float wait = 1.0f, bool tabs = false)
         {
             _done.Add(key);
             CloseAll(shell);
@@ -313,6 +523,7 @@ namespace DeviceForge.Client
             bool shown = shell.ModalOpen;
             yield return Wait(wait);
             yield return Shot(key.StartsWith("modal_") ? key : "modal_" + key);
+            if (tabs) yield return TabShots(shell, key.StartsWith("modal_") ? key : "modal_" + key);
             _checks.Add((shown ? "PASS " : "FAIL ") + key + (shown ? " opened" : " did not open a modal"));
             CloseAll(shell);
             yield return null;
@@ -322,7 +533,7 @@ namespace DeviceForge.Client
         /// Plays a set piece (they are off in smoke runs unless allowed for this call), waits into it,
         /// optionally skips to its end state, screenshots it and closes it, so nothing waits for a click.
         /// </summary>
-        private IEnumerator Piece(Shell shell, string key, string shot, Func<bool> play, float wait, bool skip, int clickPages = 0)
+        private IEnumerator Piece(Shell shell, string key, string shot, Func<bool> play, float wait, bool skip, int clickPages = 0, float thenWait = 0, Func<IEnumerator> more = null)
         {
             _done.Add(key);
             CloseAll(shell);
@@ -337,6 +548,8 @@ namespace DeviceForge.Client
             yield return Wait(wait);
             if (skip) { var st = SetPieces.SetPiece.Current; if (st != null) st.Skip(); yield return Wait(0.6f); }
             yield return Shot(shot);
+            if (thenWait > 0 && SetPieces.SetPiece.Current != null) { yield return Wait(thenWait); if (SetPieces.SetPiece.Current != null) yield return Shot(shot + "_end"); }
+            if (more != null) yield return more();
             for (int pg = 0; pg < clickPages; pg++)
             {
                 var st = SetPieces.SetPiece.Current;
@@ -351,11 +564,34 @@ namespace DeviceForge.Client
             yield return Wait(0.3f);
         }
 
+        /// <summary>Expo night after its first shot: the end of the next award (with its "why you lost" line), then the finale.</summary>
+        private IEnumerator ExpoRest()
+        {
+            bool ended = false;
+            for (int i = 0; i < 30; i++)
+            {
+                var st = SetPieces.SetPiece.Current;
+                if (st == null) break;
+                if (FindButton(st.Root, "Back to the lab") != null)
+                {
+                    yield return Wait(0.6f);
+                    yield return Shot("setpiece_exponight_finale");
+                    yield break;
+                }
+                st.Advance();
+                yield return Wait(0.3f);
+                if (!ended && i > 0 && st.Finished && FindButton(st.Root, "Back to the lab") == null) { ended = true; yield return Shot("setpiece_exponight_end"); }
+            }
+            _checks.Add("FAIL Expo night never reached its finale");
+        }
+
         private static IEnumerator Wait(float s) { float t = Time.realtimeSinceStartup + s; while (Time.realtimeSinceStartup < t) yield return null; }
 
-        private IEnumerator Shot(string name)
+        private IEnumerator Shot(string name, bool toasts = false)
         {
-            GameApp.I.Shell.ToastLayer.Clear();   // toasts from the fast-forwarded weeks would cover the bottom right
+            if (!toasts) GameApp.I.Shell.ToastLayer.Clear();   // toasts from the fast-forwarded weeks would cover the bottom right
+            var strip = GameApp.I.Shell.SafeRoot.Q("wire-strip");
+            if (strip != null) strip.style.display = DisplayStyle.None;   // and the wire strip (phones) the top of the screen
             yield return null; yield return null;
             string file = Path.Combine(OutputDir, (++_shot).ToString("00") + "_" + name + ".png");
             if (Application.isMobilePlatform)
@@ -394,6 +630,13 @@ namespace DeviceForge.Client
                 var tip = root.panel?.visualTree.Q("tip");
                 if (tip != null) scopes.Add(tip);
                 _layout.AddRange(UI.LayoutAudit.Run(shot, scopes));
+                // R7: the parts on the Bench's board are drawn, not elements: their finger rects come from the board itself
+                var bench = shell.CurrentScreen as BenchScreen;
+                float pitch; bool zoom; List<Rect> parts;
+                if (top == null && UI.Layout.Touch && bench != null && bench.BoardReport(out pitch, out zoom, out parts))
+                    foreach (var r in parts)
+                        if (r.width < UI.Layout.MinTarget - UI.LayoutAudit.Tol || r.height < UI.Layout.MinTarget - UI.LayoutAudit.Tol)
+                            _layout.Add(new UI.LayoutViolation { Shot = shot, Rule = "R7", Path = "bench board part (pitch " + pitch.ToString("0.#") + (zoom ? ", zoom)" : ")"), Rect = r, Value = r.width.ToString("0") + "x" + r.height.ToString("0"), Limit = "44x44" });
             }
             catch (Exception e) { Debug.LogWarning("[DeviceForge] layout audit failed on " + shot + ": " + e); }
         }

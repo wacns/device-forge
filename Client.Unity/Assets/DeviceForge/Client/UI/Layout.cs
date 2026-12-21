@@ -176,6 +176,14 @@ namespace DeviceForge.Client.UI
             Poll();
         }
 
+        /// <summary>Index of the biggest UI size step that still changes something here (the canvas floor clamps the ones above).</summary>
+        public static int MaxUserScaleStep()
+        {
+            int i = UserScaleSteps.Length - 1;
+            while (i > 0 && Mathf.Approximately(RawScale(UserScaleSteps[i]), RawScale(UserScaleSteps[i - 1]))) i--;
+            return i;
+        }
+
         /// <summary>True when the UI size step would change anything (the canvas floor clamps big steps on small screens).</summary>
         public static bool UserScaleEffective(int percent)
         {

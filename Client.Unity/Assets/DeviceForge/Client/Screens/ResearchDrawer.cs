@@ -36,7 +36,7 @@ namespace DeviceForge.Client.Screens
             AddToClassList("df-card");
             style.position = Position.Absolute;
             style.left = 0; style.right = 0; style.bottom = 0;
-            style.height = height;
+            style.maxHeight = height;   // as tall as its lines, so more of the grid stays in view
             style.backgroundColor = Theme.Raised;
             Kit.Border(this, ResearchModel.A(Theme.Amber, 0.45f));
             Kit.Radius(this, Theme.T.Radius);
@@ -187,7 +187,7 @@ namespace DeviceForge.Client.Screens
 
             string gate = ResearchPreviewPanel.GateLine(t, td);
             if (can && !afford) gate = "Not enough cash: spending is blocked below the overdraft floor (" + Game.Money(g.OverdraftFloor) + ").";
-            else if (can) gate = td.Effect + (d != null ? " Numbers above: the " + d.Name + " with it fitted." : "");
+            else if (can) gate = td.Effect + (d != null ? ". Numbers above: the " + d.Name + " with it fitted." : "");
             _gate.text = gate;
             _gate.style.color = can && !afford ? Theme.Red : Tier <= owned ? Theme.Lime : Theme.TextDim;
         }

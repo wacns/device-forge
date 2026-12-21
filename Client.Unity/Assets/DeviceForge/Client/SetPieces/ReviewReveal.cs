@@ -119,7 +119,9 @@ namespace DeviceForge.Client.SetPieces
                 var c = new ReviewPersonaCard(f, i, cardW, false);
                 c.style.height = cardH;
                 c.style.minHeight = cardH;
-                if (!st.Wide) FitCard(c, compact);
+                if (!st.Wide || compact) FitCard(c, compact, cardW, cardH);
+                if (fan != 0)   // a rotated card's label boxes overlap only as bounding boxes: tell the layout audit
+                    c.Query<Label>().ForEach(l => l.AddToClassList("df-overlap-ok"));
                 holder.Add(c);
                 safe.Add(holder);
                 holders.Add(holder);
@@ -216,7 +218,7 @@ namespace DeviceForge.Client.SetPieces
                 var lower = new VisualElement();
                 lower.style.position = Position.Absolute;
                 lower.style.left = x0; lower.style.right = W - (x0 + total);
-                lower.style.top = cardTop + cardH + 28; lower.style.bottom = 0;
+                lower.style.top = cardTop + cardH + 40; lower.style.bottom = 0;
                 lower.pickingMode = PickingMode.Ignore;
                 var top = Kit.Row(24, Align.FlexStart);
                 top.pickingMode = PickingMode.Ignore;
@@ -248,7 +250,7 @@ namespace DeviceForge.Client.SetPieces
                 mid.pickingMode = PickingMode.Ignore;
                 pip.style.display = DisplayStyle.None;
                 mid.Add(pip);
-                if (cfRow != null) { cfRow.style.maxWidth = 480; mid.Add(cfRow); }
+                if (cfRow != null) { cfRow.style.maxWidth = 620; mid.Add(cfRow); }
                 rowB.Add(mid);
                 rowB.Add(actions);
                 safe.Add(rowB);
@@ -391,19 +393,27 @@ namespace DeviceForge.Client.SetPieces
 
         /// <summary>
         /// Fits a persona card (Screens/ReviewWidgets.cs builds it for the 1920 x 1080 layout) to a smaller card:
-        /// tighter padding, a 48 u stamp; on Compact only the outlet, the score and the pull quote (3 lines at 14).
+        /// tighter padding, a 48 u stamp; on Compact the outlet, the score, the pull quote (4 lines at 14)
+        /// and, when the card is tall enough, the outlet's one-line verdict.
         /// </summary>
-        private static void FitCard(ReviewPersonaCard c, bool compact)
+        private static void FitCard(ReviewPersonaCard c, bool compact, float cardW, float cardH)
         {
             Kit.Pad(c.Face, compact ? 10 : 16);
-            c.Face.style.overflow = Overflow.Hidden;
+            // no overflow clip on the face: a rounded clip on a rotated card leaves pinholes at its corners
             float stamp = compact ? 48 : 60;
             c.Stamp.style.width = stamp; c.Stamp.style.height = stamp;
             Kit.Radius(c.Stamp, stamp / 2);
             if (!compact) return;
             c.ButLine.style.display = DisplayStyle.None;
-            c.Closer.style.display = DisplayStyle.None;
-            c.Quote.style.maxHeight = 3 * 14 * 1.35f;
+            if (cardW < 230)
+            {
+                // the outlet's one-line description would wrap to three lines here and push the quote out
+                var names = c.Face.childCount > 0 && c.Face[0].childCount > 0 ? c.Face[0][0] : null;
+                if (names != null && names.childCount > 1) names[1].style.display = DisplayStyle.None;
+            }
+            if (cardH < 200) c.Closer.style.display = DisplayStyle.None;
+            else { c.Closer.style.marginTop = 6; c.Closer.style.maxHeight = 2 * Theme.T.FsSmall * 1.4f; c.Closer.style.overflow = Overflow.Hidden; }
+            c.Quote.style.maxHeight = 4 * 14 * 1.4f;
             c.Quote.style.overflow = Overflow.Hidden;
         }
 

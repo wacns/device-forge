@@ -124,8 +124,8 @@ namespace DeviceForge.Client.Screens
                 for (int i = 1; i < shown; i++) p.LineTo(new Vector2(X(i), YOf(r, History[i])));
                 p.Stroke();
                 // colour the last point by state
-                var last = History[nh - 1];
-                Circle(p, new Vector2(X(nh - 1), YOf(r, last)), 5, last < Floor ? Theme.Red : last < 0 ? Theme.Warn : Color);
+                var last = History[shown - 1];   // the dot rides the line's end while it draws in
+                Circle(p, new Vector2(X(shown - 1), YOf(r, last)), 5, last < Floor ? Theme.Red : last < 0 ? Theme.Warn : Color);
             }
             // now divider and the forecast
             if (nf >= 2 && Reveal >= 0.99f)

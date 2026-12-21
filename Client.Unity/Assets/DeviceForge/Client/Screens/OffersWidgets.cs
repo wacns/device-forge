@@ -38,7 +38,7 @@ namespace DeviceForge.Client.Screens
         protected override void Draw(Painter2D p, Rect r)
         {
             float mid = r.center.y;
-            float x0 = r.xMin + 7, x1 = r.xMax - 4;
+            float x0 = r.xMin + 7, x1 = r.xMax - 10;   // room for the spark, so it never touches the label beside it
             float burn = Mathf.Lerp(x0, x1, Fraction);
             float t = Tween.ReduceMotion ? 0 : Time.unscaledTime + _seed;
             Func<float, float> Y = x => mid + Mathf.Sin(x * 0.11f) * 1.6f;
@@ -168,10 +168,21 @@ namespace DeviceForge.Client.Screens
             return "Offer";
         }
 
+        /// <summary>The offer's kind in a word or two, for phone and tablet rows.</summary>
+        public static string ShortType(Offer o)
+        {
+            switch ((OfferType)o.Type)
+            {
+                case OfferType.BulkOrder: return "Bulk order";
+                case OfferType.BridgeInvestor: return "Investment";
+            }
+            return TypeName(o);
+        }
+
         public static string UnitPrice(double v)
         {
             if (v >= 1000) return Game.Money(v);
-            return "$" + v.ToString(v >= 100 ? "0.0" : "0.00");
+            return "$" + v.ToString("0.00");
         }
 
         /// <summary>The ask or counter in its own unit: per unit for orders, cash for the investor.</summary>

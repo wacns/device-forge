@@ -296,6 +296,8 @@ namespace DeviceForge.Client.UI
         public sealed class Stepper : VisualElement
         {
             public float Min, Max, Step, BigStep;
+            /// <summary>False when the value is not a number to type (e.g. a list of steps): a tap on it does nothing.</summary>
+            public bool Typeable = true;
             private float _value;
             private readonly Func<float, string> _format;
             private readonly Action<float> _onChange;
@@ -393,7 +395,7 @@ namespace DeviceForge.Client.UI
 
             private void OpenField()
             {
-                if (_field != null) return;
+                if (_field != null || !Typeable) return;
                 _field = new TextField { value = _value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) };
                 _field.AddToClassList("df-field");
                 _field.keyboardType = TouchScreenKeyboardType.DecimalPad;

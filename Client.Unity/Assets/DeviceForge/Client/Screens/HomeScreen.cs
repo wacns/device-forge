@@ -49,6 +49,7 @@ namespace DeviceForge.Client.Screens
         public override void Build(VisualElement root)
         {
             _frame = PickFrame();
+            root.RegisterCallback<GeometryChangedEvent>(OnRootGeometry);   // the same method registers once
             root.style.flexDirection = FlexDirection.Row;
 
             var left = new VisualElement();
@@ -76,9 +77,12 @@ namespace DeviceForge.Client.Screens
                 _labHost.Add(_lab);
             }
             _labHost.Add(BuildPlate());
+            var lv = _lab as Lab.LabView;
+            if (lv != null) _plate.RegisterCallback<GeometryChangedEvent>(e => lv.KeepClear = e.newRect);
             left.Add(_labHost);
 
-            _chips = new TimerChips(Shell, _frame == Frame.Compact ? 3 : 12, _frame == Frame.Compact);
+            _chips = new TimerChips(Shell, _frame != Frame.Compact ? 12 : Layout.Canvas.x < 700 ? 2 : 3, _frame == Frame.Compact);
+            _chips.HideWhenEmpty = _frame != Frame.Wide;   // no timers: the lab takes the row
             if (_frame != Frame.Wide)
             {
                 // Regular and Compact: the chips sit in their own 44 u row under the lab, so they never cover the art
@@ -103,6 +107,15 @@ namespace DeviceForge.Client.Screens
             root.Add(_column);
             _cards = new HomeCardsView(Shell);
             _cards.Mount(_column.contentContainer);
+        }
+
+        /// <summary>
+        /// Shell.ContentSize still holds the previous layout while Layout.Changed fires, so the frame is checked again
+        /// once the new size has really been laid out (a window resize, an iPad split view, a rotation).
+        /// </summary>
+        private void OnRootGeometry(GeometryChangedEvent e)
+        {
+            if (Root != null && e.oldRect.size != e.newRect.size) Root.schedule.Execute(() => { if (Root != null && Root.panel != null) OnLayout(); });
         }
 
         public override void OnLayout()
@@ -204,7 +217,7 @@ namespace DeviceForge.Client.Screens
     }
 
     /// <summary>
-    /// The timers along the bottom of the lab (§13.2 sketch): "[Pip 1 batch · 2 wks] [Li-ion 60%]".
+    /// The timers along the bottom of the lab (§13.2 sketch): "[Pip 1 batch · 2 wks] [Li-ion · 60%]".
     /// Each chip has a thin progress line, a tip with the numbers behind it, and opens its screen.
     /// </summary>
     internal sealed class TimerChips
@@ -215,11 +228,13 @@ namespace DeviceForge.Client.Screens
         private string _keys = "";
         private readonly int _max;
         private readonly bool _compact;
+        /// <summary>Take no space while nothing is running.</summary>
+        public bool HideWhenEmpty;
 
         private sealed class Chip
         {
             public VisualElement Root;
-            public Label Text;
+            public Label Text, Time;   // Time: Compact only, the second line
             public Kit.Bar Bar;
             public Func<string> Tip;
         }
@@ -234,7 +249,7 @@ namespace DeviceForge.Client.Screens
         }
 
         /// <param name="max">Most chips shown (3 on Compact: LAYOUT §4.1); the rest are in the Home cards.</param>
-        /// <param name="compact">One row that never wraps; chips shrink and ellipsize their text.</param>
+        /// <param name="compact">One row that never wraps; two-line chips (name, time left) that shrink and ellipsize the name.</param>
         public TimerChips(Shell shell, int max = 12, bool compact = false)
         {
             _shell = shell;
@@ -284,7 +299,7 @@ namespace DeviceForge.Client.Screens
                 if (td == null || td.Rp <= 0) continue;
                 float v = Mathf.Clamp01((float)(b.RpDone / td.Rp));
                 var bay = b;
-                list.Add(new Item { Key = "rs" + b.Track + "_" + b.Tier, Icon = IconKind.Flask, Color = Theme.Teal, Text = td.Name + " " + (v * 100).ToString("0") + "%", Progress = v,
+                list.Add(new Item { Key = "rs" + b.Track + "_" + b.Tier, Icon = IconKind.Flask, Color = Theme.Teal, Text = td.Name + " · " + (v * 100).ToString("0") + "%", Progress = v,
                     Tip = Defs.Track((TrackId)b.Track).Name + " " + td.Name + ": " + bay.RpDone.ToString("0") + " of " + td.Rp + " RP, about " + HomeCards.Weeks(ResearchCard.Eta(g, bay)) + " to go. " + td.Effect + ".",
                     Open = sh => sh.Show(ScreenId.Research) });
             }
@@ -315,6 +330,7 @@ namespace DeviceForge.Client.Screens
         {
             var items = Items(g);
             if (items.Count > _max) items.RemoveRange(_max, items.Count - _max);
+            if (HideWhenEmpty) Root.style.display = items.Count == 0 ? DisplayStyle.None : DisplayStyle.Flex;
             var keys = new List<string>();
             foreach (var it in items) keys.Add(it.Key);
             string joined = string.Join("|", keys.ToArray());
@@ -339,12 +355,22 @@ namespace DeviceForge.Client.Screens
             {
                 Chip c;
                 if (!_chips.TryGetValue(it.Key, out c)) continue;
-                c.Text.text = it.Text;
+                SetText(c, it.Text);
                 string tip = it.Tip;
                 c.Tip = () => tip;
                 if (it.Progress >= 0) { c.Bar.style.display = DisplayStyle.Flex; c.Bar.SetValue(it.Progress); c.Bar.SetColor(it.Color); }
                 else c.Bar.style.display = DisplayStyle.None;
             }
+        }
+
+        /// <summary>"Pip 1 batch · 2 wks" on one line, or split at the last dot into the chip's two Compact lines.</summary>
+        private static void SetText(Chip c, string text)
+        {
+            int cut = c.Time != null ? text.LastIndexOf(" · ", StringComparison.Ordinal) : -1;
+            c.Text.text = cut > 0 ? text.Substring(0, cut) : text;
+            if (c.Time == null) return;
+            c.Time.text = cut > 0 ? text.Substring(cut + 3) : "";
+            c.Time.style.display = cut > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         private Chip Make(Item it)
@@ -369,7 +395,7 @@ namespace DeviceForge.Client.Screens
             row.style.flexDirection = FlexDirection.Row;
             row.style.alignItems = Align.Center;
             row.style.flexGrow = 1;
-            row.style.paddingLeft = 9; row.style.paddingRight = 11; row.style.paddingTop = big ? 4 : 6; row.style.paddingBottom = big ? 3 : 5;
+            row.style.paddingLeft = 9; row.style.paddingRight = 11; row.style.paddingTop = _compact ? 2 : big ? 4 : 6; row.style.paddingBottom = _compact ? 1 : big ? 3 : 5;
             var ic = new Icon(it.Icon, 16, it.Color);
             ic.style.flexShrink = 0;
             row.Add(ic);
@@ -383,7 +409,21 @@ namespace DeviceForge.Client.Screens
                 c.Text.style.textOverflow = TextOverflow.Ellipsis;
                 c.Text.AddToClassList("df-ellipsis");
             }
-            row.Add(c.Text);
+            if (_compact)
+            {
+                // two short lines: a long name is cut, the weeks left never are
+                var lines = new VisualElement();
+                lines.style.flexShrink = 1; lines.style.flexGrow = 1; lines.style.minWidth = 0;
+                lines.style.marginLeft = 7;
+                c.Text.style.marginLeft = 0;
+                c.Time = Kit.Display("", Theme.FsTiny, it.Color, true);
+                c.Time.style.whiteSpace = WhiteSpace.NoWrap;
+                lines.Add(c.Text);
+                lines.Add(c.Time);
+                row.Add(lines);
+                SetText(c, it.Text);
+            }
+            else row.Add(c.Text);
             e.Add(row);
             c.Bar = new Kit.Bar(it.Color, 2, new Color(1, 1, 1, 0.06f));
             Kit.Radius(c.Bar, 0);

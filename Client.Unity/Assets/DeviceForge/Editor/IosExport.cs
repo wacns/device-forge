@@ -63,7 +63,7 @@ namespace DeviceForge.EditorTools
         public static void ConfigureIos()
         {
             var ios = NamedBuildTarget.iOS;
-            PlayerSettings.productName = AppName;   // the name under the icon on the home screen
+            PlayerSettings.productName = "Solderline";   // the name under the icon on the home screen
             PlayerSettings.SetApplicationIdentifier(ios, BundleId);
             PlayerSettings.SetScriptingBackend(ios, ScriptingImplementation.IL2CPP);
             // Screens are found by name and [AppInit] methods by reflection (see Assets/link.xml): strip lightly.

@@ -180,7 +180,7 @@ namespace DeviceForge.Client.Screens
                     foreach (var d in new[] { -10, -1, 1, 10 })
                     {
                         int dd = d;
-                        nudge.Add(Kit.Button((dd > 0 ? "+" : "−") + "$" + Math.Abs(dd), () => SetPrice(_price + dd), Kit.BtnKind.Ghost, true));
+                        nudge.Add(Kit.Button((dd > 0 ? "+" : "−") + "$" + Math.Abs(dd), () => SetPrice(_price + dd), Kit.BtnKind.Normal, true));
                     }
                     fieldCol.Add(nudge);
                 }
@@ -220,7 +220,6 @@ namespace DeviceForge.Client.Screens
                 var c = Kit.Col(8);
                 _curve = new ProductPriceCurve { PMin = _pMin, PMax = _pMax, UnitCost = _bench.UnitCost };
                 _curve.style.marginBottom = 22;
-                _curve.style.marginTop = Theme.T.FsTiny + 4;   // room for the top unit label, drawn above the plot
                 _curve.style.height = height;
                 _curve.BandLo = new[] { 0.0, Market.Lo(Core.Band.Mainstream, _g.Year), Market.Lo(Core.Band.Flagship, _g.Year) };
                 foreach (var rp in _g.S.Products)
@@ -231,7 +230,17 @@ namespace DeviceForge.Client.Screens
                 _curve.OnPrice = SetPrice;
                 Kit.Hit(_curve);   // the curve has its own tap (set the price): its tip opens on a long-press, not on every tap
                 Kit.Tip(_curve, CurveTip);
-                c.Add(_curve);
+                var curveBox = new VisualElement();   // room for the top unit label, drawn above the plot (Kit.Col owns margins)
+                curveBox.style.paddingTop = Theme.T.FsTiny + 6;
+                curveBox.Add(_curve);
+                var keys = Kit.Row(14);   // beside the top unit label, in the space already kept for it
+                keys.style.position = Position.Absolute; keys.style.left = 0; keys.style.top = 0;
+                keys.pickingMode = PickingMode.Ignore;
+                keys.Add(ProductsUi.Key(Theme.Amber, "first week"));
+                keys.Add(ProductsUi.Key(Theme.TextDim, "week 13"));
+                keys.Add(Kit.Dim("units a week", Theme.FsTiny));
+                curveBox.Add(keys);
+                c.Add(curveBox);
 
                 _elastic = Kit.Text("", Theme.FsSmall, Theme.Text);
                 _elastic.style.flexShrink = 1;
@@ -256,7 +265,7 @@ namespace DeviceForge.Client.Screens
                 AddStats(stats);
                 left.Add(stats);
                 row.Add(left);
-                var right = CurveBlock(Mathf.Clamp(Layout.Safe.height - 230, 150, 300));
+                var right = CurveBlock(Mathf.Clamp(Layout.Safe.height - 238, 130, 300));
                 right.style.flexGrow = 1; right.style.flexShrink = 1; right.style.minWidth = 0;
                 row.Add(right);
                 return row;
@@ -291,10 +300,16 @@ namespace DeviceForge.Client.Screens
                 var top = Kit.Row(18, Align.FlexEnd);
                 top.style.flexWrap = Wrap.Wrap;
                 top.Add(PriceBlock(true));
-                top.Add(Kit.Spacer());
-                AddStats(top);
-                c.Add(top);
-                c.Add(CurveBlock(_sheet ? 300 : 280));
+                if (Layout.Wide) { top.Add(Kit.Spacer()); AddStats(top); c.Add(top); }
+                else
+                {
+                    // the figures get their own line: beside the stepper they wrapped into two ragged rows
+                    c.Add(top);
+                    var stats = ProductsUi.Flow(32);
+                    AddStats(stats);
+                    c.Add(stats);
+                }
+                c.Add(CurveBlock(_sheet ? Mathf.Clamp(Layout.Safe.height - 605, 250, 480) : 280));
                 c.Add(FocusBlock());
                 return c;
             }
@@ -402,7 +417,8 @@ namespace DeviceForge.Client.Screens
                 // "Mainstream buyers notice price: −10% ≈ +16% units."
                 double down = _curve.Interp(_units13, _price * 0.9), here = _curve.Interp(_units13, _price);
                 double du = here > 0 ? down / here - 1 : 0;
-                _elastic.text = Defs.BandNames[band] + " buyers notice price (sensitivity " + Defs.Segments[band].Elasticity.ToString("0.0") + "): −10% ≈ " + ProductsMath.Signed(du * 100, "0") + "% units. " + (Layout.Touch ? "Drag the dot or tap the curve." : "Drag the dot on the curve.");
+                if (_tabs) _elastic.text = "−10% price ≈ " + ProductsMath.Signed(du * 100, "0") + "% units. Drag the dot or tap the curve.";
+                else _elastic.text = Defs.BandNames[band] + " buyers notice price (sensitivity " + Defs.Segments[band].Elasticity.ToString("0.0") + "): −10% ≈ " + ProductsMath.Signed(du * 100, "0") + "% units. " + (Layout.Touch ? "Drag the dot or tap the curve." : "Drag the dot on the curve.");
 
                 _glow.Set(est.Key, est.Value, true);
                 _glowText.text = (est.Key - est.Value).ToString("0.0") + " – " + (est.Key + est.Value).ToString("0.0");
@@ -412,7 +428,7 @@ namespace DeviceForge.Client.Screens
 
             private string CurveTip()
             {
-                return "Weekly units against price, from the share model with today's rivals. Bright: the first week, at launch awareness. Dim: week 13, after the venue push, marketing and word of mouth. The rating is re-estimated at every price: cheaper means more score per dollar (V), and crossing a band boundary changes the shelf you are judged on. Pins: rival products on sale. Red area: priced below cost after the shop's 25%.";
+                return "Weekly units against price, from the share model with today's rivals. Bright: the first week, at launch awareness. Dim: week 13, after the venue push, marketing and word of mouth. The rating is re-estimated at every price: cheaper means more score per dollar (V), and crossing a band boundary changes the shelf you are judged on. Pins: rival products on sale. Red area: priced below cost after the shop's 25%; demand there can run off the top of the chart.";
             }
 
             /// <summary>The focus group's range at the current price (steady: its error is measured once).</summary>

@@ -185,6 +185,8 @@ namespace DeviceForge.Client.Screens
                 if (d.Tag == null)
                 {
                     d.Tag = MarketDraw.TinyLabel(d.C);
+                    d.Tag.style.backgroundColor = new Color(Theme.Panel.r, Theme.Panel.g, Theme.Panel.b, 0.8f);   // readable over the median line
+                    Kit.Radius(d.Tag, 3);
                     if (d.Player) Fonts.ApplyDisplayBold(d.Tag);
                 }
                 d.Tag.text = d.Name;
@@ -249,7 +251,14 @@ namespace DeviceForge.Client.Screens
                 float xEnd = XMax, yEnd = Slope.Value * XMax;
                 if (yEnd > YMax) { xEnd = YMax / Mathf.Max(1e-6f, Slope.Value); yEnd = YMax; }
                 var px = DataPx(xEnd, yEnd, pr);
-                _lineTag.style.left = Mathf.Min(px.x - 104, pr.xMax - 104); _lineTag.style.top = Mathf.Max(pr.yMin + 4, px.y + 6);
+                // to the left of the line and above it, so the dashes never run through the words
+                float tagW = _lineTag.resolvedStyle.width;
+                if (float.IsNaN(tagW) || tagW < 1) tagW = 100;
+                float tagTop = Mathf.Max(pr.yMin + 4, px.y - 20);
+                var p0 = DataPx(XMin, Slope.Value * XMin, pr);
+                float rise = (p0.y - px.y) / Mathf.Max(1, px.x - p0.x);   // px up per px across
+                float xAtBottom = px.x - Mathf.Max(0, tagTop + 18 - px.y) / Mathf.Max(0.05f, rise);
+                _lineTag.style.left = Mathf.Max(pr.xMin + 10, Mathf.Min(xAtBottom - 8, pr.xMax - 4) - tagW); _lineTag.style.top = tagTop;
             }
             else if (HLine.HasValue)
             {

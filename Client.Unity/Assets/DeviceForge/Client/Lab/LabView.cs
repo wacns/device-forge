@@ -124,6 +124,14 @@ namespace DeviceForge.Client.Lab
             oy = (h - LabScene.H * s) * 0.62f;
         }
 
+        private Rect _keepClear;
+        /// <summary>The part of the view another element covers (the facility plate): hotspot rings move out from under it.</summary>
+        public Rect KeepClear
+        {
+            get { return _keepClear; }
+            set { if (_keepClear == value) return; _keepClear = value; Relayout(); }
+        }
+
         private readonly Shell _shell;
         private readonly LabModel _m = new LabModel();
         private readonly VisualElement _roomL, _propsL, _lightL, _fxL, _vigL, _hotL;
@@ -336,6 +344,15 @@ namespace DeviceForge.Client.Lab
                 float cx = ox + (a.x + a.width / 2) * s, cy = oy + (a.y + a.height / 2) * s;
                 h.Area.style.left = cx - w / 2; h.Area.style.top = cy - hh / 2;
                 h.Area.style.width = w; h.Area.style.height = hh;
+                // the ring stays whole: inside the view when the picture is cropped, and clear of the plate
+                float ring = Layout.Touch ? 20 : 14, half = ring / 2 + 6;
+                float mx = Mathf.Clamp(cx - Over, half, Mathf.Max(half, r.width - half));
+                float ay = cy - hh / 2 - Over, my = Layout.Touch ? 4 : -ring / 2;
+                var k = _keepClear;
+                if (k.width > 1 && mx + ring / 2 > k.xMin - 4 && mx - ring / 2 < k.xMax + 4 && ay + my < k.yMax + 4 && ay + my + ring > k.yMin)
+                    my = Mathf.Min(k.yMax + 4 - ay, hh - ring);
+                h.Marker.style.left = mx + Over - (cx - w / 2);
+                h.Marker.style.top = my;
             }
         }
 

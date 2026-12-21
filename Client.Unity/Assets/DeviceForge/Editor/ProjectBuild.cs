@@ -38,6 +38,24 @@ namespace DeviceForge.EditorTools
             return version;
         }
 
+        /// <summary>One 1024 px icon; Unity scales it for every platform.</summary>
+        public static void SetAppIcon()
+        {
+            const string path = Root + "/Art/Icon/AppIcon.png";
+            var imp = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (imp == null) throw new Exception("App icon missing: " + path);
+            if (imp.textureCompression != TextureImporterCompression.Uncompressed || imp.mipmapEnabled)
+            {
+                imp.textureCompression = TextureImporterCompression.Uncompressed;
+                imp.mipmapEnabled = false;
+                imp.npotScale = TextureImporterNPOTScale.None;
+                imp.maxTextureSize = 1024;
+                imp.SaveAndReimport();
+            }
+            PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown,
+                new[] { AssetDatabase.LoadAssetAtPath<Texture2D>(path) }, IconKind.Any);
+        }
+
         [MenuItem("DeviceForge/Setup Project")]
         public static void Setup()
         {
@@ -152,7 +170,8 @@ namespace DeviceForge.EditorTools
             QualitySettings.SetQualityLevel(currentLevel, false);
 
             PlayerSettings.companyName = "DeviceForge";
-            PlayerSettings.productName = "DeviceForge";
+            PlayerSettings.productName = "Solderline";   // the name under the icon
+            SetAppIcon();
             PlayerSettings.defaultScreenWidth = 1600;
             PlayerSettings.defaultScreenHeight = 900;
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;

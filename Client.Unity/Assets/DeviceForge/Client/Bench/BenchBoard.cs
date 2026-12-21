@@ -122,7 +122,13 @@ namespace DeviceForge.Client.Screens
             _hDim = MakeLabel(Theme.FsTiny, Theme.TextDim);
             _keypadLabel = MakeLabel(Theme.FsTiny, Theme.TextDim);
             _batteryLabel = MakeLabel(Theme.FsTiny, Theme.Hex(0xCFE2FF));
-            _displayLabel = MakeLabel(Theme.FsTiny, BenchArt.A(Theme.Teal, 0.9f));
+            _displayLabel = MakeLabel(Theme.FsTiny, Theme.Teal);
+            // both sit on busy artwork: a dark plate keeps them readable
+            foreach (var l in new[] { _batteryLabel, _displayLabel })
+            {
+                l.style.backgroundColor = new Color(0.05f, 0.08f, 0.12f, 0.82f);
+                Kit.Radius(l, 5);
+            }
             _cellsLabel = MakeLabel(Theme.FsTiny, Theme.TextDim);
             _caption = Kit.Text("", Theme.FsSmall, Theme.TextDim);
             _caption.pickingMode = PickingMode.Ignore;
@@ -187,11 +193,12 @@ namespace DeviceForge.Client.Screens
         {
             bool newDesign = D != d;
             D = d; B = b; ReadOnly = readOnly;
-            if (newDesign) { Selection = -1; BatteryTool = false; ArmedKind = -1; _zoom = 1; _pan = Vector2.zero; if (_drag != DragKind.None) CancelDrag(); }
+            if (newDesign) { Selection = -1; BatteryTool = false; ArmedKind = -1; _zoom = 1; _pan = Vector2.zero; ZoomMode = false; if (_drag != DragKind.None) CancelDrag(); }
             if (readOnly) { ArmedKind = -1; BatteryTool = false; }
             if (Selection >= (D != null ? D.Parts.Count : 0)) Selection = -1;
             Relayout();
             ComputeArmCells();
+            if (ArmedKind >= 0) UpdateCaption();
             Redraw();
         }
 
@@ -202,7 +209,9 @@ namespace DeviceForge.Client.Screens
             _flash = index;
             _flashUntil = _time + 1.2f;
             Selection = index;
+            ArmedKind = -1; BatteryTool = false; _armCells = null;   // picking a part ends tap-to-place
             if (ZoomMode) CentreOn(index);
+            UpdateCaption();
             SelectionChanged?.Invoke();
             Redraw();
         }
@@ -337,10 +346,16 @@ namespace DeviceForge.Client.Screens
             if (B != null && B.BatW > 0)
             {
                 var br = CellRect(B.BatX, B.BatY, B.BatW, B.BatH);
-                Place(_batteryLabel, br.center, B.Wh.ToString("0.0") + " Wh  ·  " + Defs.ChemistryName(D.CellsTier), br.width);
-                bool on = br.height >= 18;
+                float lw2 = Mathf.Min(br.width - 8, 116);
+                Place(_batteryLabel, br.center, lw2 >= 96 ? B.Wh.ToString("0.0") + " Wh · " + Defs.ChemistryName(D.CellsTier) : B.Wh.ToString("0.0") + " Wh", lw2);
+                bool on = br.height >= 18 && lw2 >= 40;
                 _batteryLabel.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
-                if (on) taken.Add(new Rect(br.center.x - br.width / 2, br.center.y - 8, br.width, 16));
+                if (on) taken.Add(new Rect(br.center.x - lw2 / 2, br.center.y - 8, lw2, 16));
+                if (D.BatteryX >= 0)
+                {
+                    var ac = CellRect(D.BatteryX, D.BatteryY, 1, 1).center;
+                    taken.Add(new Rect(ac.x - 9, ac.y - 9, 18, 18));
+                }
             }
             else _batteryLabel.style.display = DisplayStyle.None;
 
@@ -356,16 +371,31 @@ namespace DeviceForge.Client.Screens
                 l.style.display = big ? DisplayStyle.Flex : DisplayStyle.None;
                 Place(l, new Vector2(pr.center.x, pr.yMax - 13), BenchModel.PartShort[p.Kind], pr.width);
                 l.style.opacity = _drag == DragKind.MovePart && i == _dragIndex ? 0.3f : 1f;
-                if (big) taken.Add(new Rect(pr.x, pr.yMax - 21, pr.width, 16));
+                taken.Add(Shrink(pr, 3));   // the display label never covers a part
             }
 
             // display outline on the front face: its label only where it covers no other label
             var dr = DisplayRect();
-            float dw = Mathf.Max(dr.width, Schematic ? 90 : 140);
-            Place(_displayLabel, new Vector2(dr.center.x, dr.yMax - 9), D.Diagonal.ToString("0.0") + "\" DISPLAY" + (Schematic ? "" : " (FRONT)"), dw);
-            var dl = new Rect(dr.center.x - dw / 2, dr.yMax - 17, dw, 16);
-            bool free = dr.width > 4 && dr.height > 20;
-            foreach (var t in taken) if (free && t.Overlaps(dl)) free = false;
+            float dw = Schematic ? 82 : 92;
+            bool free = false;
+            if (dr.width >= dw && dr.height > 20)
+            {
+                // the first free spot inside the outline: bottom, top, then the rows between; centre, right, left
+                for (int row = 0; row < 5 && !free; row++)
+                {
+                    float cy = row == 0 ? dr.yMax - 11 : row == 1 ? dr.yMin + 11 : Mathf.Lerp(dr.yMin + 11, dr.yMax - 11, row == 2 ? 0.75f : row == 3 ? 0.25f : 0.5f);
+                    for (int side = 0; side < 3 && !free; side++)
+                    {
+                        float cx = side == 0 ? dr.center.x : side == 1 ? dr.xMax - dw / 2 - 2 : dr.xMin + dw / 2 + 2;
+                        var dl = new Rect(cx - dw / 2, cy - 8, dw, 16);
+                        bool hit = false;
+                        foreach (var t in taken) if (t.Overlaps(dl)) { hit = true; break; }
+                        if (hit) continue;
+                        free = true;
+                        Place(_displayLabel, new Vector2(cx, cy), D.Diagonal.ToString("0.0") + "\" DISPLAY", dw);
+                    }
+                }
+            }
             _displayLabel.style.display = free ? DisplayStyle.Flex : DisplayStyle.None;
 
             _zoomBox.style.display = ZoomMode ? DisplayStyle.Flex : DisplayStyle.None;
@@ -407,7 +437,12 @@ namespace DeviceForge.Client.Screens
             float fit = Mathf.Max(8, Sideways ? pS : pP);
             _fitCell = fit;
             bool zoom = fit < MinPitch;
-            if (zoom && !ZoomMode) _zoom = Mathf.Clamp(Mathf.Max(1.5f, 40f / fit), 1f, 3f);
+            if (zoom && !ZoomMode)
+            {
+                _zoom = Mathf.Clamp(Mathf.Max(1.5f, 40f / fit), 1f, 3f);
+                _pan = new Vector2(9999, 9999);   // open on the device's top, where the parts are (clamped below), not on the battery
+            }
+            if (zoom) _zoom = Mathf.Clamp(_zoom, Mathf.Max(1f, MinPitch / fit), Mathf.Max(3f, MinPitch / fit));   // the body may have grown since
             if (!zoom) { _zoom = 1; _pan = Vector2.zero; }
             ZoomMode = zoom;
             _cell = fit * (zoom ? _zoom : 1);
@@ -544,7 +579,9 @@ namespace DeviceForge.Client.Screens
             float rim = Schematic ? 4 : 1.5f * _px;
             var inner = new Rect(_body.x + rim, _body.y + rim, _body.width - 2 * rim, _body.height - 2 * rim);
             Drawn.FillRoundRect(p, inner, Mathf.Max(2, rad - rim), BenchArt.SubstrateDark);
-            Drawn.FillRoundRect(p, new Rect(_grid.x - 0.25f * _cell, _grid.y - 0.25f * _cell, _grid.width + 0.5f * _cell, _grid.height + 0.5f * _cell), 6, BenchArt.Substrate);
+            // the substrate margin stays inside the rim (at a big pitch a quarter cell is wider than the schematic's side margin)
+            float sm = Schematic ? Mathf.Min(0.25f * _cell, SSide - rim) : 0.25f * _cell;
+            Drawn.FillRoundRect(p, new Rect(_grid.x - sm, _grid.y - sm, _grid.width + 2 * sm, _grid.height + 2 * sm), 6, BenchArt.Substrate);
             Drawn.StrokeRoundRect(p, _body, rad, BenchArt.A(Theme.Text, 0.25f), 1.2f);
 
             DrawTraces(p);
@@ -615,9 +652,6 @@ namespace DeviceForge.Client.Screens
             if (Sideways) { p.MoveTo(c + new Vector2(-5, 0)); p.LineTo(c + new Vector2(4, -5)); p.LineTo(c + new Vector2(4, 5)); }
             else { p.MoveTo(c + new Vector2(0, -5)); p.LineTo(c + new Vector2(5, 4)); p.LineTo(c + new Vector2(-5, 4)); }
             p.ClosePath(); p.Fill();
-            // the device's top edge itself carries an amber hairline
-            if (Sideways) Drawn.Line(p, new Vector2(_body.xMin + 1, _body.yMin + 8), new Vector2(_body.xMin + 1, _body.yMax - 8), BenchArt.A(Theme.Amber, 0.8f), 2);
-            else Drawn.Line(p, new Vector2(_body.xMin + 8, _body.yMin + 1), new Vector2(_body.xMax - 8, _body.yMin + 1), BenchArt.A(Theme.Amber, 0.8f), 2);
         }
 
         private static void Arrow(Painter2D p, Vector2 tip, Vector2 dir, Color c)
@@ -847,11 +881,16 @@ namespace DeviceForge.Client.Screens
             float pulse = 0.10f + 0.10f * (0.5f + 0.5f * Mathf.Sin(_time * 5));
             if (ArmedKind >= 0 && _armCells != null)
             {
-                var c = BenchArt.PartAccent((PartKind)ArmedKind);
+                // lime = legal, as on the drag ghost; the outline keeps it readable over the blue battery
+                var c = Theme.Lime;
                 for (int y = 0; y < _rows; y++)
                     for (int x = 0; x < _cols; x++)
-                        if (y * _cols + x < _armCells.Length && _armCells[y * _cols + x])
-                            Drawn.FillRoundRect(p, Shrink(CellRect(x, y, 1, 1), 3), 4, BenchArt.A(c, pulse + 0.06f));
+                    {
+                        if (y * _cols + x >= _armCells.Length || !_armCells[y * _cols + x]) continue;
+                        var ar = Shrink(CellRect(x, y, 1, 1), 3);
+                        Drawn.FillRoundRect(p, ar, 4, BenchArt.A(c, pulse));
+                        Drawn.StrokeRoundRect(p, ar, 4, BenchArt.A(c, 0.45f + 2 * pulse), 1.5f);
+                    }
             }
             else if (BatteryTool && Schematic)
             {
@@ -1034,7 +1073,7 @@ namespace DeviceForge.Client.Screens
                 StartDrag(DragKind.MovePart, e.pointerId, (PartKind)pl.Kind, pl.W, pl.H, hit, new Vector2(f.x - pl.X, f.y - pl.Y));
                 _gx = pl.X; _gy = pl.Y; _ghostOn = false;
             }
-            else if (inside && BatteryAtCell(cx, cy))
+            else if (inside && BatteryAtCell(cx, cy) && !(ZoomMode && _touchPtr))   // zoomed in, a finger on the battery pans: it covers most of a big board
             {
                 _press = Press.Part;
                 StartDrag(DragKind.Battery, e.pointerId, PartKind.Soc, 1, 1, -1, new Vector2(0.5f, 0.5f));
@@ -1225,7 +1264,13 @@ namespace DeviceForge.Client.Screens
         /// <summary>A tap that hit no part: place the armed part or the battery, or deselect.</summary>
         private void Tap(Vector2 local)
         {
-            if (ReadOnly) { Deselect(); return; }
+            if (ReadOnly)
+            {
+                // frozen: a part can still be picked to read its figures
+                int part = PartAtLocal(local);
+                if (part >= 0) { Sfx.Click(); Select(part); } else Deselect();
+                return;
+            }
             int cx, cy;
             bool inside = CellAt(local, out cx, out cy);
             if (BatteryTool)
@@ -1262,6 +1307,7 @@ namespace DeviceForge.Client.Screens
                 EndDrag();
                 // a click or tap on a bin drawer without moving arms that part instead
                 if (kind == DragKind.NewPart) Arm((int)pk);
+                else if (kind == DragKind.Battery) Deselect();
                 Relayout();
                 Redraw();
                 return;
@@ -1344,6 +1390,7 @@ namespace DeviceForge.Client.Screens
             if (ArmedKind == kind) { Disarm(); return; }
             ArmedKind = kind;
             BatteryTool = false;
+            _msg = null;   // the placing hint replaces any older note
             Selection = -1;
             ComputeArmCells();
             Sfx.Click();
@@ -1533,6 +1580,7 @@ namespace DeviceForge.Client.Screens
         {
             if (ReadOnly) return;
             BatteryTool = !BatteryTool;
+            _msg = null;
             if (BatteryTool) { Selection = -1; ArmedKind = -1; _armCells = null; }
             SelectionChanged?.Invoke();
             UpdateCaption();
@@ -1573,12 +1621,12 @@ namespace DeviceForge.Client.Screens
             _caption.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
             _caption.style.top = Mathf.Max(0, _content.y);
             _caption.style.bottom = StyleKeyword.Auto;
-            _caption.style.height = SLabel + 2;
+            _caption.style.height = SLabel - 1;   // never over the body's top edge
             _caption.style.left = 4; _caption.style.right = ZoomMode ? 56 : 4;
             _caption.style.backgroundColor = new Color(0.08f, 0.094f, 0.114f, 0.94f);
             Kit.Radius(_caption, 6);
             _wDim.style.visibility = show ? Visibility.Hidden : Visibility.Visible;
-            _hDim.style.visibility = show ? Visibility.Hidden : Visibility.Visible;
+            _hDim.style.visibility = show || ZoomMode ? Visibility.Hidden : Visibility.Visible;   // zoomed, it would sit under [+]
         }
 
         private string CaptionText(out Color color, out bool important)
@@ -1587,7 +1635,12 @@ namespace DeviceForge.Client.Screens
             important = true;
             if (_drag != DragKind.None && _ghostOn)
             {
-                if (!_ghostFits || !_ghostLegal) { color = Theme.Red; return _ghostWhy ?? ""; }
+                if (!_ghostFits || !_ghostLegal)
+                {
+                    color = Theme.Red;
+                    // on its side the device's top and bottom are the view's left and right ends
+                    return Sideways ? (_ghostWhy ?? "").Replace("the top or bottom edge", "the left or right end here") : _ghostWhy ?? "";
+                }
                 if (_previewB != null && B != null)
                 {
                     int dc = _previewB.BatteryCells - B.BatteryCells;
@@ -1600,16 +1653,21 @@ namespace DeviceForge.Client.Screens
             if (_msg != null) { color = _msgColor; return _msg; }
             if (ReadOnly)
             {
-                // off Wide there is no frozen banner over the board: the strip carries the message (the header has Duplicate)
-                important = !Layout.Wide; color = Theme.TextDim;
-                return Layout.Wide ? "Read-only: this design has shipped" : "Frozen: duplicate this design to edit it";
+                color = Theme.TextDim;
+                return "Frozen: duplicate this design to edit it";
             }
             bool touch = Layout.Touch;
-            if (BatteryTool) { color = Theme.Blue; return touch ? "Battery: tap a free cell. It fills the largest free rectangle around it." : "Battery tool: click a free cell. The battery fills the largest free rectangle around it."; }
+            if (BatteryTool) { color = Theme.Blue; return touch ? "Tap a free cell: the battery fills the space around it" : "Battery tool: click a free cell. The battery fills the largest free rectangle around it."; }
             if (ArmedKind >= 0)
             {
                 color = Theme.Amber;
-                return (touch ? "Tap" : "Click") + " the board to place the " + Defs.Part((PartKind)ArmedKind).Name + ". " + BenchModel.PartRule[ArmedKind] + ".";
+                if (_armCells != null && Array.IndexOf(_armCells, true) < 0)
+                {
+                    color = Theme.Red;
+                    return "No legal spot for the " + Defs.Part((PartKind)ArmedKind).Name + ": make room or grow the body";
+                }
+                if (touch) return "Tap a glowing cell to place the " + Defs.Part((PartKind)ArmedKind).Name;
+                return "Click the board to place the " + Defs.Part((PartKind)ArmedKind).Name + ". " + BenchModel.PartRule[ArmedKind] + ".";
             }
             important = false;
             if (_hx >= 0)

@@ -183,6 +183,9 @@ namespace DeviceForge.Client.SetPieces
                 b.style.position = Position.Absolute;
                 b.style.right = 0; b.style.top = 0;
                 b.style.minWidth = Theme.T.MinTarget;
+                // readable over any backdrop (the lab, the spotlight), and it looks like a button
+                b.style.backgroundColor = new Color(0.05f, 0.06f, 0.08f, 0.6f);
+                b.style.color = Theme.Text;
                 b.RegisterCallback<ClickEvent>(e => e.StopPropagation());
                 Safe.Add(b);
                 return b;
@@ -530,6 +533,18 @@ namespace DeviceForge.Client.SetPieces
             float sy = h * 0.5f - 0.12f - sh * 0.5f - (h - zone - sh) * 0.08f;
             float cx = size / 2, cy = size / 2 - (sy - 0.15f) * px;
             return new Rect(cx - sw * px / 2, cy - sh * px / 2, sw * px, sh * px);
+        }
+
+        /// <summary>
+        /// How far down the turntable's (or a thumbnail's) square frame the device's base sits, 0..1, from the
+        /// framing in DevicePreview (FitDistance and Frame). Use it to stand a device on a pedestal.
+        /// </summary>
+        public static float BaseFraction(Design d)
+        {
+            if (d == null) return 0.8f;
+            const float s = 1f / 36f;
+            float hu = ((float)d.H + 7f) * s, half = Mathf.Max(hu * 0.5f / 0.8f, (float)d.W * s * 0.9f) + 0.2f;
+            return 0.5f + ((float)d.H * s * 0.5f - 0.06f * hu) / (2f * half);
         }
 
         /// <summary>The device body's outline inside a square DeviceView of the given size, facing front.</summary>

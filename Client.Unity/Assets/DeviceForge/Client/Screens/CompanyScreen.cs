@@ -80,6 +80,7 @@ namespace DeviceForge.Client.Screens
         public override void Build(VisualElement root)
         {
             _frame = PickFrame();
+            root.RegisterCallback<GeometryChangedEvent>(OnRootGeometry);   // the same method registers once
             _panes.Clear();
             _binders.Clear();
             _tabs = null;
@@ -246,6 +247,15 @@ namespace DeviceForge.Client.Screens
             if (_tab < _panes.Count) Tween.FadeIn(_panes[_tab], 0.14f);
         }
 
+        /// <summary>
+        /// Shell.ContentSize still holds the previous layout while Layout.Changed fires, so the frame is checked again
+        /// once the new size has really been laid out (a window resize, an iPad split view, a rotation).
+        /// </summary>
+        private void OnRootGeometry(GeometryChangedEvent e)
+        {
+            if (Root != null && e.oldRect.size != e.newRect.size) Root.schedule.Execute(() => { if (Root != null && Root.panel != null) OnLayout(); });
+        }
+
         public override void OnLayout()
         {
             if (Root == null || PickFrame() == _frame) return;
@@ -292,8 +302,8 @@ namespace DeviceForge.Client.Screens
             switch (_frame)
             {
                 case Frame.Wide: return 928 - 2 * t.CardPad;
-                case Frame.Regular: return w - 430 - Theme.Sp(16) - 2 * t.CardPad - 6;
-                default: return w - 2 * t.CardPad - 6;
+                case Frame.Regular: return w - 430 - Theme.Sp(16) - 2 * t.CardPad - 16;   // 16: the scroller, borders and rounding
+                default: return w - 2 * t.CardPad - 16;
             }
         }
 
@@ -337,6 +347,7 @@ namespace DeviceForge.Client.Screens
             for (int i = 0; i < n; i++)
             {
                 var card = SeatCard(i, w);
+                if (_frame != Frame.Wide) card.style.flexGrow = 1;   // full rows: the cards take up the rounding slack
                 card.style.marginRight = (i % cols) < cols - 1 ? Theme.Gap : 0;
                 card.style.marginBottom = i < n - cols ? Theme.Gap : 0;
                 _leadGrid.Add(card);
@@ -359,7 +370,7 @@ namespace DeviceForge.Client.Screens
             if (lead != null) { card.style.borderTopWidth = 2; card.style.borderTopColor = Theme.Amber; }
 
             var top = Kit.Row(12, Align.FlexStart);
-            var face = new LeadPortrait(lead != null ? lead.Portrait : seat * 101 + 7, _frame == Frame.Wide ? 72 : compact ? 48 : 56) { Locked = lead == null };
+            var face = new LeadPortrait(lead != null ? lead.Portrait : seat * 101 + 7, _frame == Frame.Wide ? 72 : compact ? 48 : 56) { Locked = lead == null, Empty = open };
             top.Add(face);
             var col = Kit.Col(3);
             col.style.flexShrink = 1;
@@ -439,6 +450,7 @@ namespace DeviceForge.Client.Screens
                     var c = CandidateCard(i, null, 0);
                     c.style.width = w;
                     c.style.flexShrink = 0;
+                    if (cols == 3) c.style.flexGrow = 1;   // a full row takes up the rounding slack, like the lead cards
                     c.style.marginRight = (i % cols) < cols - 1 ? Theme.Gap : 0;
                     c.style.marginBottom = Theme.Gap;
                     _candidates.Add(c);
@@ -476,7 +488,7 @@ namespace DeviceForge.Client.Screens
 
             var sk = Kit.Row(8);
             sk.style.marginTop = Theme.Sp(10);
-            if (Layout.Touch) sk.style.minHeight = Theme.T.MinTarget;   // a tap target for its tip
+            if (Layout.Touch) sk.style.minHeight = _frame == Frame.Compact ? 30 : Theme.T.MinTarget;   // room to tap for its tip; tighter on a phone so Hire stays on screen
             sk.Add(Kit.Caps("Skill"));
             var bar = new Kit.Bar(Theme.Teal, 6);
             bar.style.flexGrow = 1;
@@ -594,7 +606,7 @@ namespace DeviceForge.Client.Screens
 
             var sSkill = DeskUi.Stat("Pool skill", () => G == null ? "" : "Average skill of the engineers and you, 1 to 10. New hires join at " + NewHireSkill.ToString("0.0") + " this year. Each skill point is worth +10% of the base rate (0.5 + 0.1 × skill).", out _skill);
             var sMorale = DeskUi.Stat("Morale", () => G == null ? "" : "Morale runs 0.70 to 1.10 and drifts back toward 1.00 by 0.01 a week. " + (G.S.CrunchWeeks > 0 ? "Crunch takes 0.10 for " + G.S.CrunchWeeks + " more weeks. " : "") + "It multiplies research points directly.", out _morale);
-            var sPay = DeskUi.Stat(compact ? "Payroll" : "Engineer payroll", () => G == null ? "" : G.S.Engineers + " × " + Game.Money(SalaryEach) + " a week. Salary is $900 × (1 + 0.12 × (skill − 4)), +3% a year. Full payroll with you and the leads: " + Game.Money(G.WeeklyPayroll()) + " a week.", out _payroll);
+            var sPay = DeskUi.Stat(_frame != Frame.Wide ? "Payroll" : "Engineer payroll", () => G == null ? "" : G.S.Engineers + " × " + Game.Money(SalaryEach) + " a week. Salary is $900 × (1 + 0.12 × (skill − 4)), +3% a year. Full payroll with you and the leads: " + Game.Money(G.WeeklyPayroll()) + " a week.", out _payroll);
             var sRp = DeskUi.Stat("Research", () => G == null ? "" : RpExplain(), out _rpNow, Theme.FsBig, Theme.Teal);
 
             var chartBox = new VisualElement();
@@ -630,13 +642,26 @@ namespace DeviceForge.Client.Screens
                 var card = Kit.Card(18);
                 card.style.flexGrow = 1;
                 card.Add(DeskUi.Header("Engineers", "The founder counts as one"));
-                var top = Kit.Row(18);
-                top.style.flexWrap = _frame == Frame.Regular ? Wrap.Wrap : Wrap.NoWrap;
-                top.Add(stepper);
-                top.Add(Kit.Fixed(10));
-                top.Add(sSkill); top.Add(sMorale); top.Add(sPay); top.Add(sRp);
-                if (_frame == Frame.Regular) foreach (var c in new[] { sSkill, sMorale, sPay, sRp }) c.style.marginBottom = 6;
-                card.Add(top);
+                if (_frame == Frame.Regular)
+                {
+                    // the 430 u column: the stepper on its own line, the four stats in one row under it
+                    stepper.style.alignSelf = Align.Center;
+                    card.Add(stepper);
+                    var stats = new VisualElement();
+                    stats.style.flexDirection = FlexDirection.Row;
+                    stats.style.justifyContent = Justify.SpaceBetween;
+                    stats.style.marginTop = Theme.T.Gap;
+                    stats.Add(sSkill); stats.Add(sMorale); stats.Add(sPay); stats.Add(sRp);
+                    card.Add(stats);
+                }
+                else
+                {
+                    var top = Kit.Row(18);
+                    top.Add(stepper);
+                    top.Add(Kit.Fixed(10));
+                    top.Add(sSkill); top.Add(sMorale); top.Add(sPay); top.Add(sRp);
+                    card.Add(top);
+                }
                 card.Add(chartBox);
                 card.Add(_ticks);
                 card.Add(_nextLine);
@@ -659,12 +684,12 @@ namespace DeviceForge.Client.Screens
             lc.Add(stepper);
             var grid = new VisualElement();
             grid.style.flexDirection = FlexDirection.Row;
-            grid.style.flexWrap = Wrap.Wrap;
+            grid.style.justifyContent = Justify.SpaceBetween;
             grid.style.marginTop = t.Gap;
-            foreach (var c in new[] { sSkill, sMorale, sPay, sRp })
+            // one row of three, so the lab level and its Upgrade button fit above the fold; research a week is in the
+            // line under the chart (and in the top bar)
+            foreach (var c in new[] { sSkill, sMorale, sPay })
             {
-                c.style.width = Length.Percent(50);
-                c.style.marginBottom = t.GapS;
                 c.style.minHeight = t.MinTarget;   // each stat is a tap target for its tip
                 grid.Add(c);
             }
@@ -747,7 +772,9 @@ namespace DeviceForge.Client.Screens
             {
                 double add = RpAt(e + 1) - RpAt(e);
                 double pay = EngineerPayAt(e + 1) - EngineerPayAt(e);
-                _nextLine.text = "The next engineer adds +" + add.ToString("0.0") + " RP/week for " + Game.Money(pay) + " a week in salary.";
+                _nextLine.text = _frame == Frame.Compact
+                    ? G.RpPerWeek().ToString("0.0") + " RP/week now. The next engineer adds +" + add.ToString("0.0") + " for " + Game.Money(pay) + " a week."
+                    : "The next engineer adds +" + add.ToString("0.0") + " RP/week for " + Game.Money(pay) + " a week in salary.";
                 _nextLine.style.color = Theme.Text;
             }
             else
@@ -814,6 +841,21 @@ namespace DeviceForge.Client.Screens
             _labBuyWrap = DeskUi.Wrap(_labBuy, () => G == null || G.S.LabLevel >= LabCap ? "" : G.CanSpend(Defs.LabCost(G.S.LabLevel)) ? "Buy lab level " + (G.S.LabLevel + 1) + " for " + Game.Money(Defs.LabCost(G.S.LabLevel)) + "." : G.BelowFloor ? "Spending is frozen while cash is below the overdraft floor." : "It would take cash below the overdraft floor.");
             Kit.Tip(_labPips, () => G == null ? "" : "Level " + G.S.LabLevel + " of " + LabCap + ". The cap is 2 × facility tier + 2, so a bigger facility allows more.");
             if (!Layout.Touch) Kit.Tip(_labCost, () => G == null ? "" : "Level n costs $50k × 1.35^n. Paid once.");
+            if (compact && _frame == Frame.Compact)
+            {
+                // phone: level, price and Upgrade share the first line so the button is on screen without scrolling
+                _labPips.style.width = 84;
+                h.style.marginBottom = 0;
+                var one = Kit.Row(8);
+                one.Add(_labPips);
+                one.Add(Kit.Spacer());
+                one.Add(_labCost);
+                one.Add(_labBuyWrap);
+                card.Add(one);
+                _labLine.style.marginTop = 4;
+                card.Add(_labLine);
+                return card;
+            }
             if (compact)
             {
                 card.Add(_labLine);
@@ -893,12 +935,18 @@ namespace DeviceForge.Client.Screens
             nm.Add(new Icon(IconKind.Home, 26, Theme.Amber));
             nm.Add(Kit.Display(cur.Name, Theme.FsTitle, Theme.Text, true));
             now.Add(nm);
-            var chips = Kit.Row(8);
-            chips.style.flexWrap = Wrap.Wrap;
+            var chips = ChipRow();
             chips.Add(FacChip(cur.StaffCap + " engineers", "Room for " + cur.StaffCap + " engineers (you and your leads do not count)."));
             chips.Add(FacChip(cur.Bays + (cur.Bays == 1 ? " research bay" : " research bays"), "Research projects that can run at once."));
             chips.Add(FacChip(Game.Money(cur.WeeklyCost) + "/wk", cur.Tier == 1 ? "Garage rent, paid every week." : "Upkeep: 0.2% of the purchase price a week."));
-            now.Add(chips);
+            if (compact)
+            {
+                // one line on a phone, so the move button stays on screen
+                chips.style.flexShrink = 1; chips.style.flexGrow = 1;
+                chips.style.justifyContent = Justify.FlexEnd;
+                nm.Add(chips);
+            }
+            else now.Add(chips);
             _facility.Add(now);
 
             if (!compact)
@@ -966,8 +1014,7 @@ namespace DeviceForge.Client.Screens
             }
             else nx.Add(Kit.Dim("Unlock: " + next.Unlock + ". The move opens after this part of the campaign.", Theme.FsSmall));
 
-            var gains = Kit.Row(8);
-            gains.style.flexWrap = Wrap.Wrap;
+            var gains = ChipRow();
             gains.Add(FacChip(cur.StaffCap + " → " + next.StaffCap + " engineers", "More room on the RP curve."));
             gains.Add(FacChip(cur.Bays + " → " + next.Bays + " research bays", "Run more research at once."));
             gains.Add(FacChip("Lab cap " + (2 * cur.Tier + 2) + " → " + (2 * next.Tier + 2), "More lab levels to buy."));
@@ -997,11 +1044,21 @@ namespace DeviceForge.Client.Screens
             Tween.FadeIn(_facility, 0.25f);
         }
 
+        /// <summary>A wrapping row: the chips carry their own right margin, so a wrapped line is not indented.</summary>
+        private static VisualElement ChipRow()
+        {
+            var r = new VisualElement();
+            r.style.flexDirection = FlexDirection.Row;
+            r.style.alignItems = Align.Center;
+            r.style.flexWrap = Wrap.Wrap;
+            return r;
+        }
+
         private VisualElement FacChip(string text, string tip)
         {
             var c = Kit.Chip(text, Theme.TextDim);
             if (Layout.Touch) c.style.height = 32;   // read-only chips that open their tip on tap
-            c.style.marginBottom = 4;
+            c.style.marginBottom = 4; c.style.marginRight = 8;
             Kit.Tip(c, () => tip);
             return c;
         }

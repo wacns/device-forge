@@ -69,8 +69,8 @@ namespace DeviceForge.Client.Screens
         private ProductsUi.Panes _panes;
 
         /// <summary>Selects a pane of the current frame's tab bar (Compact: Shelf..Coming; Regular: Shelf, Rivals, Coming). For the smoke runner.</summary>
-        public void SelectTab(int i) { _panes?.SelectTab(i); }
-        private VisualElement _axisBtnHost;
+        public void SelectTab(int i) { _panes?.SelectTab(i); SyncAxisBtn(); }
+        private VisualElement _axisBtnHost, _wireBtn;
         private Label _axisBtnLabel;
         private int _expanded = -1;          // touch: the table row opened in place
         /// <summary>The pane shown on Compact (0 Shelf, 1 On sale, 2 Buyers, 3 Rivals, 4 Coming) and Regular (0 Shelf, 1 Rivals, 2 Coming).</summary>
@@ -81,6 +81,7 @@ namespace DeviceForge.Client.Screens
             _root = root;
             // Build runs again on a class change: forget everything tied to the old elements
             _rightTabShown = -1; _cols = null; _dots.Clear(); _rows.Clear(); _lastNorm.Clear(); _lastPrice.Clear();
+            _axisBtnHost = null; _axisBtnLabel = null; _wireBtn = null;
             _shownDemand = -1; _band = -1; _wireSeen = -1; _animate = true; _hoverRow = -1; _lastMode = -1; _expanded = -1;
             _rightTabsHost = null; _wireCard = null; _panes = null; _axisBtnHost = null; _axisBtnLabel = null;
             var area = Shell.ContentSize;
@@ -225,11 +226,25 @@ namespace DeviceForge.Client.Screens
             Kit.Tip(axisBtn, () => "What the shelf plots upward: the score index, or one axis in points.");
             _axisBtnHost.Add(axisBtn);
             head.Add(_axisBtnHost);
+            _wireBtn = Kit.Button("Wire", () => Shell.OpenWire(i => i.Kind == 1), Kit.BtnKind.Normal);   // Rivals tab: takes the axis picker's place
+            head.Add(_wireBtn);
             root.Add(head);
 
             _panes = new ProductsUi.Panes(new[] { "Shelf", "On sale", "Buyers", "Rivals", "Coming" }, Mathf.Clamp(CompactTab, 0, 4));
-            _panes.Bar.style.marginBottom = t.GapS + 2;
-            root.Add(_panes.Bar);
+            if (area.x >= 720)
+            {
+                // a landscape phone is short, not narrow: bands and panes share one 44 u row, the pane gets the height
+                _panes.Bar.style.marginBottom = 0;
+                _panes.Bar.style.marginLeft = t.Gap;
+                _panes.Bar.style.flexShrink = 1;
+                _panes.Bar.style.minWidth = 0;
+                head.Insert(1, _panes.Bar);
+            }
+            else
+            {
+                _panes.Bar.style.marginBottom = t.GapS + 2;
+                root.Add(_panes.Bar);
+            }
             _panes.Host.style.minHeight = 0;
             root.Add(_panes.Host);
 
@@ -261,12 +276,6 @@ namespace DeviceForge.Client.Screens
             // vertical page scroll around a horizontal card strip (different axes, LAYOUT §5.4)
             var rivalsPane = Kit.Scroll();
             rivalsPane.style.flexGrow = 1;
-            var rh = HRow();
-            rh.style.flexShrink = 0; rh.style.marginBottom = t.GapS;
-            rh.Add(Kit.Dim("Swipe for more", Theme.FsSmall));
-            rh.Add(Kit.Spacer());
-            rh.Add(Kit.Button("Wire", () => Shell.OpenWire(), Kit.BtnKind.Normal, true));
-            rivalsPane.Add(rh);
             var hs = new ScrollView(ScrollViewMode.Horizontal);
             hs.AddToClassList("df-scroll");
             hs.style.flexShrink = 0;
@@ -306,6 +315,7 @@ namespace DeviceForge.Client.Screens
         private void SyncAxisBtn()
         {
             if (_axisBtnHost != null) _axisBtnHost.style.display = _panes != null && _panes.Current == 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            if (_wireBtn != null) _wireBtn.style.display = _frame == Frame.Compact && _panes != null && _panes.Current == 3 ? DisplayStyle.Flex : DisplayStyle.None;
             if (_axisBtnLabel != null) _axisBtnLabel.text = YModes[_yMode] + " ▾";
         }
 
@@ -456,6 +466,7 @@ namespace DeviceForge.Client.Screens
             host.Add(_shelfEmpty);
             _shelfTip = new VisualElement();
             _shelfTip.AddToClassList("df-tip");
+            _shelfTip.name = "shelf-callout";
             _shelfTip.style.width = Layout.Touch ? 260 : 286;
             _shelfTip.pickingMode = Layout.Touch ? PickingMode.Position : PickingMode.Ignore;
             _shelfTip.style.display = DisplayStyle.None;
@@ -490,8 +501,9 @@ namespace DeviceForge.Client.Screens
             var table = Section("On sale", () => Layout.Touch ? "Tap a column title to sort. Tap a row to see its appeal, awareness and weeks on sale." : "Click a column title to sort. Hover a row to find its dot on the shelf.", out h);
             table.style.flexShrink = 0;
             _tableTitle = (Label)h[0];
+            if (_frame == Frame.Compact) h.style.display = DisplayStyle.None;   // the tabs above already say it: one more row fits
             _tableHead = HRow();
-            _tableHead.style.marginTop = 10;
+            _tableHead.style.marginTop = _frame == Frame.Compact ? 0 : 10;
             _tableHead.style.paddingLeft = 12; _tableHead.style.paddingRight = 12; _tableHead.style.paddingBottom = Layout.Wide ? 6 : 0;
             _tableHead.style.borderBottomWidth = 1; _tableHead.style.borderBottomColor = Theme.Hairline;
             table.Add(_tableHead);
@@ -528,7 +540,11 @@ namespace DeviceForge.Client.Screens
                 _animate = true;
                 _tabsHost.Clear();
                 var bandTabs = Kit.Tabs(_floor ? new[] { "V", "M", "F" } : Defs.BandNames, _band, i => { Session.MarketBand = i; Refresh(); });
-                if (_floor) Kit.Tip(bandTabs, () => "V Value · M Mainstream · F Flagship");
+                if (_floor)
+                {
+                    bandTabs.Query<Label>(null, "df-tab").ForEach(t => { t.style.minWidth = Theme.T.MinTarget; t.style.unityTextAlign = TextAnchor.MiddleCenter; });
+                    Kit.Tip(bandTabs, () => "V Value · M Mainstream · F Flagship");
+                }
                 _tabsHost.Add(bandTabs);
             }
             var band = (Band)_band;
@@ -945,11 +961,12 @@ namespace DeviceForge.Client.Screens
         /// <summary>Touch: a tap on the shelf opens a callout for the dot (or the cluster of dots) under the finger.</summary>
         private void ShelfTap(List<int> ids, Vector2 at)
         {
-            if (G == null || ids == null || ids.Count == 0) { _shelfTip.style.display = DisplayStyle.None; SetHoverRow(-1); return; }
+            if (G == null || ids == null || ids.Count == 0) { _shelfTip.style.display = DisplayStyle.None; SetHoverRow(-1); _shelf.HighlightId = -1; _shelf.Redraw(); return; }
             Sfx.Click();
             var p = G.ProductById(ids[0]);
             if (p == null) { _shelfTip.style.display = DisplayStyle.None; return; }
             SetHoverRow(p.Id);
+            _shelf.HighlightId = p.Id; _shelf.Redraw();   // show which dot the callout is about
             _shelfTip.Clear();
             if (ids.Count == 1)
             {
@@ -962,7 +979,7 @@ namespace DeviceForge.Client.Screens
                 head.Add(Kit.Spacer());
                 head.Add(Kit.Display(OwnerName(p.Owner), Theme.FsTiny, Theme.TextDim));
                 _shelfTip.Add(head);
-                var line = Kit.Text(Game.Money(p.Price) + " · review " + p.Review.R.ToString("0.0") + " · appeal " + p.Reff.ToString("0.0") + " · " + LastUnits(p).ToString("N0") + "/wk · " + (p.LastShare * 100).ToString("0.0") + "% share", Theme.FsSmall, Theme.Text);
+                var line = Kit.Text(Game.Money(p.Price) + " · review " + p.Review.R.ToString("0.0") + " · appeal " + p.Reff.ToString("0.0") + "\n" + LastUnits(p).ToString("N0") + " a week · " + (p.LastShare * 100).ToString("0.0") + "% share", Theme.FsSmall, Theme.Text);
                 line.style.marginTop = 4;
                 _shelfTip.Add(line);
             }
@@ -1172,6 +1189,12 @@ namespace DeviceForge.Client.Screens
                 var nm = Kit.Display(p.Name, Theme.FsSmall, p.Owner < 0 ? Theme.Text : oc, p.Owner < 0);
                 nm.style.marginLeft = 8;
                 nameCell.Add(nm);
+                if (_frame == Frame.Compact && !_floor)
+                {
+                    var mk = Kit.Dim(OwnerName(p.Owner), Theme.FsSmall);
+                    mk.style.marginLeft = 10; mk.style.whiteSpace = WhiteSpace.NoWrap;
+                    nameCell.Add(mk);
+                }
                 if (p.Bundle > 0) { var se = Kit.Display("SE", Theme.FsTiny, Theme.Warn, true); se.style.marginLeft = 6; nameCell.Add(se); if (!touch) Kit.Tip(se, () => "Special edition: +0.2 appeal while it runs."); }
                 if (p.Stage == (int)ProductStage.Clearance) { var cl = Kit.Display("CLR", Theme.FsTiny, Theme.TextDim, true); cl.style.marginLeft = 6; nameCell.Add(cl); if (!touch) Kit.Tip(cl, () => "In clearance: selling off the last stock."); }
                 row.Add(nameCell);

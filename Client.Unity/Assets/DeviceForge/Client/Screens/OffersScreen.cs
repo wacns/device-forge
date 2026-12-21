@@ -78,7 +78,9 @@ namespace DeviceForge.Client.Screens
         private bool _listOnly, _pushed;
         private VisualElement _root, _listPane, _detailPane;
         private Label _statsLine;
-        private float _rightW = 380;
+        private ScrollView _detailScroll;   // null on Wide
+        private float _rightW = 380, _askW = 400;
+        private VisualElement _actionBar;   // Compact: Send / Accept / Decline, pinned under the scrolling detail
 
         private bool Narrow { get { return _frame == Frame.Compact; } }
 
@@ -91,13 +93,16 @@ namespace DeviceForge.Client.Screens
             _listOnly = _frame == Frame.Compact && area.x < 700;
             _pushed = false;
             _statsLine = null;
+            _actionBar = null;
+            _detailScroll = null;
             root.style.flexDirection = FlexDirection.Column;
             if (_frame == Frame.Wide) { BuildWide(root); return; }
 
             var t = Theme.T;
             float listW = _frame == Frame.Regular ? (area.x < 1100 ? 320 : 360) : Mathf.Clamp(area.x * 0.38f, 280, 320);
-            float detailW = area.x - listW - t.Gap - 2 * t.Pad;
-            _rightW = _frame == Frame.Regular ? (detailW < 720 ? 248 : 300) : Mathf.Clamp(detailW * 0.36f, 150, 200);
+            float detailW = _listOnly ? area.x - 2 * t.Pad : area.x - listW - t.Gap - 2 * t.Pad;
+            _rightW = _frame == Frame.Regular ? (detailW < 720 ? 248 : 300) : Mathf.Clamp(detailW * 0.32f, 140, 200);
+            _askW = detailW - _rightW - t.Gap - 2 * t.CardPad - 24;   // inside the ask panel (Compact)
 
             var body = Kit.Row(0, Align.Stretch);
             body.style.flexGrow = 1; body.style.minHeight = 0;
@@ -126,10 +131,22 @@ namespace DeviceForge.Client.Screens
             // the detail scrolls as one page (its table log does not scroll on its own)
             var ds = Kit.Scroll();
             ds.style.flexGrow = 1; ds.style.flexShrink = 1; ds.style.minWidth = 0;
+            ds.style.minHeight = 0;
             _detailPane = ds;
+            _detailScroll = ds;
             _detail = ds.contentContainer;
-            if (_listOnly) ds.style.display = DisplayStyle.None;
-            body.Add(ds);
+            if (_frame == Frame.Compact)
+            {
+                var pane = new VisualElement();
+                pane.style.flexGrow = 1; pane.style.flexShrink = 1; pane.style.flexBasis = 0; pane.style.minWidth = 0; pane.style.minHeight = 0;
+                pane.Add(ds);
+                _actionBar = new VisualElement();
+                _actionBar.style.flexShrink = 0;
+                pane.Add(_actionBar);
+                _detailPane = pane;
+            }
+            if (_listOnly) _detailPane.style.display = DisplayStyle.None;
+            body.Add(_detailPane);
             _stats = new VisualElement();   // the Wide figures are not shown; the summary line replaces them
         }
 
@@ -348,7 +365,7 @@ namespace DeviceForge.Client.Screens
             mid.Add(Kit.Strong(o.Counterparty, Theme.Fs));
             bool tipsHere = !Layout.Touch;   // touch: no per-figure tips inside a tappable row (the detail explains them)
             var p = G.ProductById(o.ProductId);
-            mid.Add(Kit.Dim(DealText.TypeName(o) + (p != null ? " · " + p.Name : "")));
+            mid.Add(Kit.Dim((Layout.Wide ? DealText.TypeName(o) : DealText.ShortType(o)) + (p != null ? " · " + p.Name : "")));
             var tags = Kit.Row(8);
             var t = Kit.Chip(Game.TemperamentNames[Mathf.Clamp(o.Temperament, 0, 2)], DealText.TemperColor(o.Temperament));
             if (tipsHere) Kit.Tip(t, () => DealText.TemperTip(o.Temperament));
@@ -357,7 +374,7 @@ namespace DeviceForge.Client.Screens
             var pips = DealKit.Pips(cp.Relationship);
             if (tipsHere) Kit.Tip(pips, () => DealText.RelationTip(cp));
             tags.Add(pips);
-            if (o.Round > 0 && !Narrow) tags.Add(Kit.Chip("Round " + o.Round, Theme.TextDim));
+            if (o.Round > 0 && Layout.Wide) tags.Add(Kit.Chip("Round " + o.Round, Theme.TextDim));   // tablet: it ran under the fuse
             mid.Add(tags);
             row.Add(mid);
 
@@ -515,6 +532,7 @@ namespace DeviceForge.Client.Screens
             _shownSel = _sel;
             _sig = sig;
             _detail.Clear();
+            _actionBar?.Clear();
             _dFuse = null; _gauge = null; _slider = null; _speech = null; _lastLogRow = null; _pip = null;
             _building = animate;
             if (o == null) _detailCard = BuildEmpty();
@@ -525,9 +543,14 @@ namespace DeviceForge.Client.Screens
                 var back = Kit.LinkButton("‹ Deal desk", () => PopDetail(), Theme.Amber);
                 back.style.alignSelf = Align.FlexStart;
                 back.name = "detail-back";
-                _detail.Add(back);
+                var bar = Kit.Row(0);
+                bar.Add(back);
+                bar.Add(Kit.Spacer());
+                if (o != null && !o.Accepted) bar.Add(Kit.LinkButton("Rules ?", () => RulesSheet()));   // up here, so the ask panel starts higher
+                _detail.Add(bar);
             }
             _detail.Add(_detailCard);
+            if (animate && _detailScroll != null) _detailScroll.scrollOffset = Vector2.zero;   // another offer: from its top
             if (animate) Tween.SlideIn(_detailCard, 36, 0.3f);
             if (_fxCounter && o != null && !o.Accepted) PlayCounterFx(o);
             _fxCounter = false;
@@ -543,8 +566,48 @@ namespace DeviceForge.Client.Screens
             if (_dFuseLabel != null) _dFuseLabel.text = DealText.LeftLabel(left);
         }
 
+        /// <summary>Phone: monogram, name and tags on the left, the fuse on the right, in one 48 u band.</summary>
+        private VisualElement NarrowHeader(Offer o, bool order)
+        {
+            var head = Kit.Row(10);
+            head.style.marginBottom = Theme.T.GapS + 2;
+            head.Add(DealKit.Monogram(o.Counterparty, 40));
+            var col = Kit.Col(4);
+            col.style.flexGrow = 1; col.style.flexShrink = 1; col.style.minWidth = 0;
+            var name = Kit.Display(o.Counterparty, Theme.FsBig, Theme.Text, true);
+            name.style.whiteSpace = WhiteSpace.NoWrap; name.style.overflow = Overflow.Hidden; name.style.textOverflow = TextOverflow.Ellipsis;
+            col.Add(name);
+            var tags = ProductsUi.Flow(6);
+            tags.Add(Kit.Chip(DealText.ShortType(o), order ? Theme.Lime : Theme.Amber));
+            var p = G.ProductById(o.ProductId);
+            if (p != null) tags.Add(Kit.Chip(p.Name, Theme.TextDim));
+            var cp = G.CounterpartyNamed(o.Counterparty);
+            var t = Kit.Chip(Game.TemperamentNames[Mathf.Clamp(o.Temperament, 0, 2)], DealText.TemperColor(o.Temperament));
+            Kit.Tip(t, () => DealText.TemperTip(o.Temperament) + "\n" + DealText.RelationTip(cp));
+            tags.Add(t);
+            col.Add(tags);
+            head.Add(col);
+
+            int deadline = order ? o.DeliverBy : o.Deadline;
+            int created = order ? deadline - 6 : o.CreatedWeek;
+            int left = DealText.WeeksLeft(deadline, G.S.Week);
+            var fcol = Kit.Col(2);
+            fcol.style.alignItems = Align.FlexEnd; fcol.style.flexShrink = 0;
+            _dFuseLabel = Kit.Display(DealText.LeftLabel(left), Theme.FsSmall, left <= 0 ? Theme.Red : Theme.Text, true);
+            fcol.Add(_dFuseLabel);
+            _dFuse = new DealFuse(88, 18);
+            _dFuse.Set(DealText.FuseFraction(created, deadline, G.S.Week), left <= 0);
+            fcol.Add(_dFuse);
+            Kit.Tip(fcol, () => order
+                ? "Deliver by " + Game.DateString(o.DeliverBy) + ". The order ships the first week you hold all its units. Late, they take whatever you have at 20% off, and the relationship drops by 2."
+                : "The offer lapses after " + Game.DateString(o.Deadline) + " if you neither close nor decline.");
+            head.Add(fcol);
+            return head;
+        }
+
         private VisualElement DetailHeader(Offer o, bool order)
         {
+            if (Narrow) return NarrowHeader(o, order);
             var head = Kit.Row(16);
             head.style.marginBottom = Layout.Wide ? 18 : Theme.T.Gap;
             head.style.flexWrap = Narrow ? Wrap.Wrap : Wrap.NoWrap;
@@ -552,9 +615,8 @@ namespace DeviceForge.Client.Screens
             var col = Kit.Col(6);
             col.style.flexShrink = 1;
             col.Add(Kit.Display(o.Counterparty, 30, Theme.Text, true));
-            var tags = Kit.Row(8);
-            tags.style.flexWrap = Wrap.Wrap;
-            tags.Add(Kit.Chip(DealText.TypeName(o), order ? Theme.Lime : Theme.Amber));
+            var tags = ProductsUi.Flow(8, Layout.Wide ? 0 : 4);
+            tags.Add(Kit.Chip(Layout.Wide ? DealText.TypeName(o) : DealText.ShortType(o), order ? Theme.Lime : Theme.Amber));
             var p = G.ProductById(o.ProductId);
             if (p != null) tags.Add(Kit.Chip(p.Name, Theme.TextDim));
             var t = Kit.Chip(Game.TemperamentNames[Mathf.Clamp(o.Temperament, 0, 2)], DealText.TemperColor(o.Temperament));
@@ -562,7 +624,6 @@ namespace DeviceForge.Client.Screens
             tags.Add(t);
             var cp = G.CounterpartyNamed(o.Counterparty);
             var rel = Kit.Row(8);
-            rel.style.marginLeft = 6;
             rel.Add(Kit.Caps("Relationship"));
             rel.Add(DealKit.Pips(cp.Relationship));
             Kit.Tip(rel, () => DealText.RelationTip(cp));
@@ -612,14 +673,35 @@ namespace DeviceForge.Client.Screens
             body.Add(right);
             card.Add(body);
 
-            left.Add(DealKit.Note("Why you're getting this", string.IsNullOrEmpty(o.Why) ? "They approached you." : o.Why, Theme.Amber));
-            left.Add(Terms(o));
+            // Core quotes the live shelf appeal here, which is not the printed review the player knows
+            string whyText = string.IsNullOrEmpty(o.Why) ? "They approached you." : o.Why;
+            _speech = SpeechFor(o);
+            _speech.style.flexShrink = 0;
+            if (Narrow)
+            {
+                // phone: their answer (or, before the first ask, why they called) and the terms run full width above the
+                // ask and the ring; the verbs are pinned below, so a whole round of haggling needs no scrolling
+                var intro = Kit.Col(8);
+                intro.style.marginBottom = Theme.T.Gap;
+                if (o.Round > 0) intro.Add(_speech);
+                else
+                {
+                    var why = Kit.Text(whyText, Theme.FsSmall, Theme.Text);
+                    why.style.borderLeftWidth = 3; why.style.borderLeftColor = Theme.Amber; why.style.paddingLeft = 8;
+                    intro.Add(why);
+                }
+                intro.Add(Terms(o));
+                card.Insert(card.IndexOf(body), intro);
+            }
+            else
+            {
+                left.Add(DealKit.Note("Why you're getting this", whyText, Theme.Amber));
+                left.Add(Terms(o));
+            }
             left.Add(AskPanel(o));
 
             right.Add(PatiencePanel(o));
-            _speech = SpeechFor(o);
-            _speech.style.flexShrink = 0;
-            right.Add(_speech);
+            if (!Narrow || o.Round == 0) right.Add(_speech);
             right.Add(CounterLog(o));
 
             UpdateAsk(o, CurrentAsk(o), false);
@@ -628,9 +710,13 @@ namespace DeviceForge.Client.Screens
 
         private VisualElement Terms(Offer o)
         {
-            var row = Kit.Row(Layout.Wide ? 36 : 32);
-            row.style.paddingTop = 4; row.style.paddingBottom = 4;
-            row.style.flexWrap = Wrap.Wrap;
+            var row = ProductsUi.Flow(Layout.Wide ? 36 : Narrow ? 28 : 16);
+            // once they have countered, the live number is their counter: show that, and keep the opening in the tip
+            bool moved = o.Round > 0;
+            double their = moved ? o.LastCounter : o.Opening;
+            string theirCap = moved ? "Their counter" : "Their opening", totalCap = moved ? "Counter total" : "Opening total";
+            string opened = moved ? " They opened at " + DealText.Price(o, o.Opening) + "." : "";
+            if (!Narrow) { row.style.paddingTop = 4; row.style.paddingBottom = 4; }
             var p = G.ProductById(o.ProductId);
             switch ((OfferType)o.Type)
             {
@@ -638,10 +724,10 @@ namespace DeviceForge.Client.Screens
                 {
                     double weekly = p != null && p.Weekly.Count > 0 ? p.Weekly[p.Weekly.Count - 1] : 0;
                     row.Add(DealKit.Figure("Units", Game.Units(o.Units), "They want " + Game.Units(o.Units) + " units" + (weekly > 0 ? ", about " + (o.Units / weekly).ToString("0.0") + " weeks of your current retail sales." : ".") + " Retail keeps selling the stock above what you promise here."));
-                    row.Add(DealKit.Figure("Their opening", DealText.UnitPrice(o.Opening), p != null
-                        ? "Their opening price a unit. Your shelf price is " + DealText.UnitPrice(p.Price) + "; after the retailer's 25% a normal sale brings you " + DealText.UnitPrice(p.Price * (1 - Defs.ChannelCut)) + "."
-                        : "Their opening price a unit."));
-                    row.Add(DealKit.Figure("Opening total", Game.Money(DealText.Total(o, o.Opening)), Game.Units(o.Units) + " units × " + DealText.UnitPrice(o.Opening) + ". Paid when the order is delivered."));
+                    row.Add(DealKit.Figure(theirCap, DealText.UnitPrice(their), (p != null
+                        ? "Their price a unit. Your shelf price is " + DealText.UnitPrice(p.Price) + "; after the retailer's 25% a normal sale brings you " + DealText.UnitPrice(p.Price * (1 - Defs.ChannelCut)) + "."
+                        : "Their price a unit.") + opened));
+                    row.Add(DealKit.Figure(totalCap, Game.Money(DealText.Total(o, their)), Game.Units(o.Units) + " units × " + DealText.UnitPrice(their) + ". Paid when the order is delivered."));
                     if (p != null)
                     {
                         double margin = o.LastCounter - p.UnitCost;
@@ -653,18 +739,18 @@ namespace DeviceForge.Client.Screens
                 {
                     int units = p != null ? Math.Min(p.Stock, o.Units) : o.Units;
                     row.Add(DealKit.Figure("Units", Game.Units(units), "All the stock you hold. They take what is in the warehouse the day you close."));
-                    row.Add(DealKit.Figure("Their opening", DealText.UnitPrice(o.Opening), p != null
-                        ? "Their opening price a unit, against your unit cost of " + DealText.UnitPrice(p.UnitCost) + ". You take a loss, but the cash comes now and the stock stops tying it up."
-                        : "Their opening price a unit."));
-                    row.Add(DealKit.Figure("Opening total", Game.Money(o.Opening * units), Game.Units(units) + " units × " + DealText.UnitPrice(o.Opening) + ", paid the day you close."));
+                    row.Add(DealKit.Figure(theirCap, DealText.UnitPrice(their), (p != null
+                        ? "Their price a unit, against your unit cost of " + DealText.UnitPrice(p.UnitCost) + ". You take a loss, but the cash comes now and the stock stops tying it up."
+                        : "Their price a unit.") + opened));
+                    row.Add(DealKit.Figure(totalCap, Game.Money(their * units), Game.Units(units) + " units × " + DealText.UnitPrice(their) + ", paid the day you close."));
                     if (units > 20_000) row.Add(DealKit.Figure("Brand", "−0.02", "Dumping more than 20k units on the cheap tells buyers in this band that your devices do not hold their value.", Theme.Red));
                     break;
                 }
                 case OfferType.BridgeInvestor:
                 {
                     row.Add(DealKit.Figure("Stake", o.Units + "%", "The share of the company they want. It is fixed: you haggle over the cash, not the stake."));
-                    row.Add(DealKit.Figure("Their opening", Game.Money(o.Opening), "About 26 weeks of your current spending."));
-                    row.Add(DealKit.Figure("Implied value", Game.Money(o.Opening / Math.Max(0.01, o.Units / 100.0)), "What their opening says the whole company is worth: " + Game.Money(o.Opening) + " for " + o.Units + "%."));
+                    row.Add(DealKit.Figure(theirCap, Game.Money(their), "Their opening is about 26 weeks of your current spending." + opened));
+                    row.Add(DealKit.Figure("Implied value", Game.Money(their / Math.Max(0.01, o.Units / 100.0)), "What their number says the whole company is worth: " + Game.Money(their) + " for " + o.Units + "%."));
                     break;
                 }
             }
@@ -681,7 +767,7 @@ namespace DeviceForge.Client.Screens
 
         private VisualElement AskPanel(Offer o)
         {
-            var panel = DealKit.Panel(18);
+            var panel = DealKit.Panel(Narrow ? 12 : 18);
             var top = Kit.Row(10);
             top.Add(Kit.Caps("Your ask" + (DealText.PerUnit(o) ? ", a unit" : ", cash for " + o.Units + "%"), Theme.Amber));
             top.Add(Kit.Spacer());
@@ -691,7 +777,7 @@ namespace DeviceForge.Client.Screens
                 Kit.Tip(how, () => DealText.Rules);
                 top.Add(how);
             }
-            else top.Add(Kit.LinkButton("The rules", () => RulesSheet()));
+            else if (Layout.Wide) top.Add(Kit.LinkButton("The rules", () => RulesSheet()));   // else the list header has it
             panel.Add(top);
 
             var nums = Kit.Row(14, Align.FlexEnd);
@@ -702,19 +788,25 @@ namespace DeviceForge.Client.Screens
             _askDelta = Kit.Dim("", Theme.FsSmall);
             _askDelta.style.marginBottom = 10;
             nums.Add(_askDelta);
-            nums.Add(Kit.Spacer());
-            var tot = Kit.Col(2);
-            tot.style.alignItems = Align.FlexEnd;
-            tot.Add(Kit.Caps(DealText.PerUnit(o) ? "Projected total" : "Cash raised"));
-            _totalLabel = Kit.Display("", 30, Theme.Text, true);
+            VisualElement tot;
+            if (Layout.Wide)
+            {
+                nums.Add(Kit.Spacer());
+                tot = Kit.Col(2);
+                tot.style.alignItems = Align.FlexEnd;
+            }
+            else { tot = ProductsUi.Flow(8); tot.style.marginTop = Theme.T.GapS; }   // one line: total, then the gain
+            if (!Narrow) tot.Add(Kit.Caps(DealText.PerUnit(o) ? "Projected total" : "Cash raised"));
+            _totalLabel = Kit.Display("", Layout.Wide ? 30 : Theme.FsBig, Theme.Text, true);
             tot.Add(_totalLabel);
             _totalDelta = Kit.Dim("", Theme.FsSmall);
             tot.Add(_totalDelta);
             Kit.Tip(tot, () => DealText.PerUnit(o)
                 ? "Your ask times " + Game.Units(DealText.DealUnits(o)) + " units, if they accept it. The line below compares it with taking their current number."
                 : "The cash you raise for " + o.Units + "% of the company, if they accept.");
-            nums.Add(tot);
-            panel.Add(nums);
+            if (Layout.Wide) { nums.Add(tot); panel.Add(nums); }
+            else if (Narrow) { _askDelta.style.marginBottom = 0; top.Add(_askDelta); }   // the stepper shows the ask itself
+            else { panel.Add(nums); panel.Add(tot); }
 
             double lo = o.LastCounter, hi = Math.Max(1.5 * o.Opening, o.LastCounter + DealText.Step(o));
             _askStep = null;
@@ -722,14 +814,19 @@ namespace DeviceForge.Client.Screens
             {
                 // touch: [−$1][−10¢] value [+10¢][+$1] (LAYOUT §5.5); the slider stays as the coarse overview
                 double st = DealText.Step(o);
-                _askStep = new Kit.Stepper((float)CurrentAsk(o), (float)lo, (float)hi, (float)st, v => DealText.Price(o, v), v => UpdateAsk(o, v, true), Narrow ? 0 : (float)(st * 10), Narrow ? 72 : 96);
-                _askStep.style.marginTop = 10;
+                _askStep = new Kit.Stepper((float)CurrentAsk(o), (float)lo, (float)hi, (float)st, v => DealText.Price(o, v), v => UpdateAsk(o, v, true), Narrow && _askW < 252 ? 0 : (float)(st * 10), Narrow ? 64 : 96);
+                _askStep.style.marginTop = Narrow ? 4 : 10;
                 _askStep.style.alignSelf = Align.FlexStart;
                 panel.Add(_askStep);
+                if (Narrow) panel.Add(tot);
             }
-            _slider = Kit.Slider((float)lo, (float)hi, (float)CurrentAsk(o), v => UpdateAsk(o, v, true));
-            _slider.style.marginTop = 12;
-            panel.Add(_slider);
+            _slider = null;
+            if (!Narrow)   // phone: the stepper (hold to run, tap the value to type) covers the range and saves the height
+            {
+                _slider = Kit.Slider((float)lo, (float)hi, (float)CurrentAsk(o), v => UpdateAsk(o, v, true));
+                _slider.style.marginTop = Layout.Wide ? 12 : 4;
+                panel.Add(_slider);
+            }
             var scale = Kit.Row(0);
             scale.style.marginTop = 4;
             var l0 = Kit.Dim((o.Round > 0 ? "Their counter " : "Their opening ") + DealText.Price(o, lo), Theme.FsTiny);
@@ -738,12 +835,13 @@ namespace DeviceForge.Client.Screens
             var l1 = Kit.Dim("Cap " + DealText.Price(o, hi), Theme.FsTiny);
             Kit.Tip(l1, () => "You cannot ask for more than 1.5 times their opening (" + DealText.Price(o, o.Opening) + ").");
             scale.Add(l1);
-            panel.Add(scale);
+            if (!Narrow) panel.Add(scale);
 
             var cost = Kit.Row(10);
-            cost.style.marginTop = 14;
-            cost.style.minHeight = 28;
-            _costLabel = Kit.Strong("", Theme.Fs);
+            cost.style.marginTop = Narrow ? 2 : Layout.Wide ? 14 : 8;
+            cost.style.minHeight = Narrow ? 20 : 28;
+            _costLabel = Kit.Strong("", Narrow ? Theme.FsSmall : Theme.Fs);
+            _costLabel.style.flexShrink = 1;
             cost.Add(_costLabel);
             Kit.Tip(cost, () => "The patience this ask burns if they refuse it: 20, plus 2 for every 1% over the most they can pay. It is taken only if they refuse.");
             panel.Add(cost);
@@ -751,7 +849,7 @@ namespace DeviceForge.Client.Screens
             if (PlayerPrefs.GetInt(PipKey, 0) == 0)
             {
                 var pr = Kit.Row(10);
-                pr.style.marginTop = 10;
+                pr.style.marginTop = Narrow ? 4 : 10;
                 pr.Add(Kit.Caps("Pip", Theme.Amber));
                 _pip = Kit.Text("", Theme.FsSmall, Theme.Text);
                 _pip.style.flexShrink = 1;
@@ -772,7 +870,22 @@ namespace DeviceForge.Client.Screens
             var decline = Kit.Button("Decline", () => Decline(o.Id), Kit.BtnKind.Danger, true);
             Kit.Tip(decline, () => "Turn the offer down politely. The relationship does not change.");
             btns.Add(decline);
-            panel.Add(btns);
+            if (!Layout.Wide && _actionBar == null)
+            {
+                // tablet: the three do not fit one line, and Decline wrapped alone to an indented second one
+                btns.Clear();
+                btns.style.flexWrap = Wrap.NoWrap;
+                _send.style.flexGrow = 1; accept.style.flexGrow = 1;
+                btns.Add(_send); btns.Add(accept);
+                panel.Add(btns);
+                var low = Kit.Row(0);
+                low.style.marginTop = Theme.T.Gap;
+                low.Add(Kit.Spacer());
+                low.Add(decline);
+                panel.Add(low);
+            }
+            else if (_actionBar != null) { btns.style.marginTop = Theme.T.GapS + 2; btns.style.flexWrap = Wrap.NoWrap; _actionBar.Add(btns); }
+            else panel.Add(btns);
             return panel;
         }
 
@@ -782,7 +895,7 @@ namespace DeviceForge.Client.Screens
             panel.style.alignItems = Align.Center;
             var cap = Kit.Caps("Their patience");
             panel.Add(cap);
-            float gs = Layout.Wide ? 200 : Mathf.Clamp(_rightW - 40, 96, 200);
+            float gs = Layout.Wide ? 200 : Narrow ? 104 : Mathf.Clamp(_rightW - 40, 96, 200);
             _gaugeBox = new VisualElement();
             _gaugeBox.style.width = gs; _gaugeBox.style.height = gs;
             _gaugeBox.style.marginTop = 4;
@@ -821,7 +934,16 @@ namespace DeviceForge.Client.Screens
             else
                 line = "We'd take " + Game.Units(DealText.DealUnits(o)) + " units at " + DealText.UnitPrice(o.Opening) + " each.";
             var accent = o.Round == 0 ? Theme.TextDim : o.Tone.StartsWith("We're close") ? Theme.Lime : o.Tone.StartsWith("Well above") ? Theme.Red : Theme.Warn;
-            var s = DealKit.Speech(o.Counterparty, line, accent);
+            VisualElement s;
+            if (Narrow && o.Round > 0)
+            {
+                // phone: the header already carries their monogram, so the reply is one ruled line, not a bubble
+                var said = Kit.Text("\u201C" + line + "\u201D", Theme.FsSmall, Theme.Text);
+                said.style.unityFontStyleAndWeight = FontStyle.Italic;
+                said.style.borderLeftWidth = 3; said.style.borderLeftColor = accent; said.style.paddingLeft = 8;
+                s = said;
+            }
+            else s = DealKit.Speech(o.Counterparty, line, accent);
             if (o.Round > 0)
                 Kit.Tip(s, () => o.Tone.StartsWith("We're close") ? "\"We're close\": your last ask was under 5% above the most they can pay."
                     : o.Tone.StartsWith("Well above") ? "\"Well above what we can do\": your last ask was more than 15% above the most they can pay."
@@ -916,10 +1038,10 @@ namespace DeviceForge.Client.Screens
             bool walks = cost > 0 && after <= 0;
             _askLabel.text = DealText.Price(o, v);
             double pct = o.LastCounter > 0 ? (v / o.LastCounter - 1) * 100 : 0;
-            _askDelta.text = pct < 0.5 ? "their number" : "+" + pct.ToString("0") + "% over their " + (o.Round > 0 ? "counter" : "opening");
+            _askDelta.text = pct < 0.5 ? "their number" : Narrow ? "+" + pct.ToString("0") + "%" : "+" + pct.ToString("0") + "% over their " + (o.Round > 0 ? "counter" : "opening");
             double total = DealText.Total(o, v), base0 = DealText.Total(o, o.LastCounter);
-            _totalLabel.text = Game.Money(total);
-            _totalDelta.text = total - base0 >= 1 ? "+" + Game.Money(total - base0) + " over taking theirs" : "same as taking theirs";
+            _totalLabel.text = Game.Money(total) + (Narrow && DealText.PerUnit(o) ? " total" : "");
+            _totalDelta.text = total - base0 >= 1 ? "+" + Game.Money(total - base0) + (Narrow ? "" : " over taking theirs") : Narrow ? "" : "same as taking theirs";
 
             if (cost <= 0)
             {
@@ -1003,16 +1125,13 @@ namespace DeviceForge.Client.Screens
             if (AtTheirNumber(o, ask)) { AcceptTheirs(id); return; }
             double before = o.Patience;
             double cost = G.PatienceCost(o, ask);
-            var res = G.Ask(id, ask);
-            var log = DealLog.For(G, id);
+            var res = G.Ask(id, ask);   // Core records the round in o.History (read back through DealLog)
             switch (res)
             {
                 case AskResult.Accepted:
-                    log.Add(new DealRound { Ask = ask, Result = res, Week = G.S.Week });
                     Stamp("DEAL", Theme.Company(G.S.CompanyColor), true);
                     break;
                 case AskResult.Countered:
-                    log.Add(new DealRound { Ask = ask, Counter = o.LastCounter, Cost = cost, Tone = o.Tone, Result = res, Week = G.S.Week });
                     _fxCounter = true;
                     _fxFrom = before;
                     Session.Changed();

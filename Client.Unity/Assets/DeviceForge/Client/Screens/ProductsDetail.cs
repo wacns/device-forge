@@ -75,13 +75,20 @@ namespace DeviceForge.Client.Screens
             row.Add(Cf ? ProductThumb.Make(p.Design, 56, 78) : ProductThumb.Make(p.Design, 112, 156));
             var c = Kit.Col(6);
             c.style.flexGrow = 1; c.style.flexShrink = 1;
-            c.Add(Kit.Title(p.Name));
-            var chips = Kit.Row(8);
+            var price = ProductsUi.Num(Game.Money(p.Price), Theme.FsTitle, Theme.Amber);
+            Kit.Tip(price, () => "Shelf price. You keep 75% (" + Game.Money(p.Price * 0.75) + "); unit cost " + Game.Money(p.UnitCost) + ".");
+            var name = Kit.Title(p.Name);
+            name.style.flexShrink = 1;
+            var tr = Kit.Row(10);
+            tr.Add(name);
+            tr.Add(Kit.Spacer());
+            if (!Layout.Wide) tr.Add(price);
+            c.Add(tr);
+            var chips = ProductsUi.Flow(8);
             chips.Add(Kit.Chip(ProductsUi.StageName(p.Stage), ProductsUi.StageColor(p.Stage)));
             int band = p.LaunchWeek >= 0 ? p.Band : (int)Market.BandOf(p.Price, g.Year);
             chips.Add(Kit.Chip(Defs.BandNames[band], Theme.TextDim));
             chips.Add(Kit.Chip(Theme.ShellNames[Mathf.Clamp(p.Design.ShellColor, 0, Theme.ShellNames.Length - 1)], Theme.TextDim));
-            chips.style.flexWrap = Wrap.Wrap;
             c.Add(chips);
             string when;
             if (p.LaunchWeek >= 0) when = "On sale since " + Game.DateString(p.LaunchWeek) + " · " + (g.S.Week - p.LaunchWeek) + " weeks · " + Defs.Venues[Mathf.Clamp(p.Venue, 0, Defs.Venues.Length - 1)].Name;
@@ -91,9 +98,7 @@ namespace DeviceForge.Client.Screens
             var specs = Kit.Dim(p.Design.Diagonal.ToString("0.0") + "\" " + (p.Design.DisplayTier >= 3 ? "colour" : "mono") + " display · " + Defs.InputNames[Mathf.Clamp(p.Design.Input, 0, 2)] + " · " + p.Design.W.ToString("0") + " × " + p.Design.H.ToString("0") + " × " + p.Design.T.ToString("0") + " mm · defects " + ProductsMath.Pct(p.DefectRate, "0.0"), Theme.FsTiny);
             Kit.Tip(specs, () => "Defect rate: returned units cost unit cost + $5 each. Above 6% the press notices.");
             c.Add(specs);
-            var price = ProductsUi.Num(Game.Money(p.Price), Theme.FsTitle, Theme.Amber);
-            Kit.Tip(price, () => "Shelf price. You keep 75% (" + Game.Money(p.Price * 0.75) + "); unit cost " + Game.Money(p.UnitCost) + ".");
-            c.Add(price);
+            if (Layout.Wide) c.Add(price);
             row.Add(c);
             return row;
         }
@@ -103,7 +108,7 @@ namespace DeviceForge.Client.Screens
             var grid = new VisualElement();
             grid.style.flexDirection = FlexDirection.Row;
             grid.style.flexWrap = Wrap.Wrap;
-            grid.style.marginTop = 18;
+            grid.style.marginTop = Cf ? 10 : 18;
             void Cell(string label, string value, Color col, Func<string> tip)
             {
                 var cell = Kit.Col(2);
@@ -268,8 +273,9 @@ namespace DeviceForge.Client.Screens
             foreach (var x in g.S.Products) if (g.OnSale(x) && x.Band == band && x.LaunchWeek <= g.S.Week) list.Add(x);
             list.Sort((a, b) => b.LastShare.CompareTo(a.LastShare));
             if (list.Count == 0) { c.Add(Kit.Dim("Nothing on sale in this band.")); return c; }
-            var hdr = Kit.Row(8);
-            hdr.style.paddingLeft = 12; hdr.style.paddingRight = 12;
+            var hdr = Kit.Row();   // no gap and the rows' own padding, so each title stands over its column
+            hdr.style.marginTop = 4;
+            hdr.style.paddingLeft = hdr.style.paddingRight = Layout.Touch ? 8 : 12;
             float pw = Cf ? 140 : 190;
             Col(hdr, "", 18); Col(hdr, "Product", pw); Col(hdr, "Price", 70); Col(hdr, "Appeal", 64); if (!Cf) Col(hdr, "Aware", 60); Col(hdr, "Share", 60);
             c.Add(hdr);
@@ -298,7 +304,7 @@ namespace DeviceForge.Client.Screens
         private static void Col(VisualElement row, string t, float w)
         {
             var l = Kit.Caps(t);
-            l.style.width = w;
+            l.style.width = w; l.style.flexShrink = 0;
             row.Add(l);
         }
 

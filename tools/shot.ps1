@@ -7,6 +7,7 @@
 #   .\tools\shot.ps1 -Profiles -Presets phone,phone-min,laptop   any of the LAYOUT §1.2 presets
 param(
     [switch]$SkipBuild,
+    [switch]$BuildOnly,
     [Alias('Args')][string[]]$PlayerArgs = @(),   # -Args: extra player arguments ($Args itself is an automatic variable and never binds)
     [int]$Width = 1600,
     [int]$Height = 900,
@@ -56,6 +57,7 @@ if (-not $SkipBuild) {
     }
     Write-Host 'build ok'
 }
+if ($BuildOnly) { exit 0 }
 
 # A window taller or wider than the desktop's work area is shrunk by Windows mid-run. Scale such a preset down: the
 # window, -dpi and -safe by the same factor, so the canvas in u (what the layout sees) is unchanged.

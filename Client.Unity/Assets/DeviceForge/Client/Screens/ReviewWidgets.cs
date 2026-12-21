@@ -38,7 +38,7 @@ namespace DeviceForge.Client.Screens
 
             var rv = f.Rv;
             var steps = new List<KeyValuePair<string, double>>();
-            for (int t = 0; t < ReviewFacts.Terms.Length; t++) steps.Add(new KeyValuePair<string, double>(ReviewFacts.Terms[t], f.Term(t)));
+            for (int t = 0; t < ReviewFacts.Terms.Length; t++) steps.Add(new KeyValuePair<string, double>(ReviewFacts.TermShort[t], f.Term(t)));
             double clamp = rv.R - f.Raw;
             // domain
             double run = Defs.RatingBase, lo = Defs.RatingBase, hi = Defs.RatingBase;
@@ -134,6 +134,9 @@ namespace DeviceForge.Client.Screens
             var lab = Kit.Caps(name);
             lab.style.height = LabelH;
             lab.style.unityTextAlign = TextAnchor.MiddleCenter;
+            lab.style.whiteSpace = WhiteSpace.NoWrap;
+            lab.style.letterSpacing = 0;   // the words fit bars of about 64 u
+
             lab.pickingMode = PickingMode.Ignore;
             c.Root.Add(lab);
             if (tipFn != null) Kit.Tip(c.Root, tipFn);
@@ -303,9 +306,10 @@ namespace DeviceForge.Client.Screens
             names.Add(Kit.Text(pd.Voice, Theme.FsTiny, PaperDim));
             top.Add(names);
             Stamp = new VisualElement();
-            Stamp.style.width = 70; Stamp.style.height = 70;
+            float stamp = Layout.Compact ? 48 : 70;
+            Stamp.style.width = stamp; Stamp.style.height = stamp;
             Stamp.style.flexShrink = 0;
-            Kit.Radius(Stamp, 35);
+            Kit.Radius(Stamp, stamp / 2);
             var rc = Ink(Theme.RatingColor(Value));
             Kit.Border(Stamp, rc, 3);
             Stamp.style.alignItems = Align.Center; Stamp.style.justifyContent = Justify.Center;
@@ -315,16 +319,16 @@ namespace DeviceForge.Client.Screens
             top.Add(Stamp);
             Face.Add(top);
             var rule = new VisualElement();
-            rule.style.height = 1; rule.style.backgroundColor = PaperLine; rule.style.marginTop = 12; rule.style.marginBottom = 12;
+            rule.style.height = 1; rule.style.backgroundColor = PaperLine; rule.style.marginTop = Theme.Sp(12); rule.style.marginBottom = Theme.Sp(12);
             Face.Add(rule);
 
             Quote = Kit.Strong("\u201C" + Lines.Headline + "\u201D", 17, Theme.PaperInk);
             Face.Add(Quote);
             ButLine = Kit.Text(Lines.But, Theme.FsSmall, Theme.PaperInk);
-            ButLine.style.marginTop = 10;
+            ButLine.style.marginTop = Theme.Sp(10);
             Face.Add(ButLine);
             Closer = Kit.Strong(Lines.Closer, Theme.FsSmall, PaperDim);
-            Closer.style.marginTop = 10;
+            Closer.style.marginTop = Theme.Sp(10);
             Face.Add(Closer);
 
             double exact = Lines.Score;
@@ -419,9 +423,14 @@ namespace DeviceForge.Client.Screens
             double xMin = double.MaxValue, xMax = 0, yMax = 0;
             foreach (var d in dots) { xMin = Math.Min(xMin, d.Price); xMax = Math.Max(xMax, d.Price); yMax = Math.Max(yMax, d.Index); }
             if (dots.Count == 0) { xMin = Market.Lo(f.Band, f.G.Year); xMax = xMin + 100; yMax = 120; }
-            double lo = Math.Max(0, Math.Floor((Math.Min(xMin, Market.Ref(f.Band, f.G.Year)) * 0.8) / 10) * 10);
-            double hi = Math.Ceiling((Math.Max(xMax, Market.Ref(f.Band, f.G.Year)) * 1.15) / 10) * 10;
-            double yHi = Math.Ceiling(Math.Max(140, yMax * 1.15) / 20) * 20;
+            double lo = Math.Max(0, Math.Min(xMin, Market.Ref(f.Band, f.G.Year)) * 0.85);
+            double hi = Math.Max(xMax, Market.Ref(f.Band, f.G.Year)) * 1.12;
+            Nice(ref lo, ref hi);
+            double yLo = 100;
+            foreach (var d in dots) yLo = Math.Min(yLo, d.Index);
+            yLo = Math.Max(0, yLo * 0.85);
+            double yHi = Math.Max(120, yMax * 1.12);
+            Nice(ref yLo, ref yHi);
 
             const float left = 48, bottom = 34;
             var plot = new VisualElement();
@@ -429,7 +438,8 @@ namespace DeviceForge.Client.Screens
             plot.style.left = left; plot.style.right = 12; plot.style.top = 8; plot.style.bottom = bottom;
             Add(plot);
 
-            var sc = new Scatter { XMin = (float)lo, XMax = (float)hi, YMin = 0, YMax = (float)yHi, Slope = (float)slope };
+            var sc = new Scatter { XMin = (float)lo, XMax = (float)hi, YMin = (float)yLo, YMax = (float)yHi, Slope = (float)slope };
+            sc.style.overflow = Overflow.Hidden;   // the value line stops at the plot's edge
             sc.style.position = Position.Absolute;
             sc.style.left = 0; sc.style.right = 0; sc.style.top = 0; sc.style.bottom = 0;
             sc.pickingMode = PickingMode.Ignore;
@@ -445,7 +455,7 @@ namespace DeviceForge.Client.Screens
                 l.style.bottom = -26;
                 l.style.translate = new Translate(Length.Percent(i == 0 ? 0 : i == 4 ? -100 : -50), 0);
                 plot.Add(l);
-                double yv = yHi * i / 4;
+                double yv = yLo + (yHi - yLo) * i / 4;
                 var ly = Kit.Display(yv.ToString("0"), Theme.FsTiny, Theme.TextFaint);
                 ly.style.position = Position.Absolute;
                 ly.style.left = -40; ly.style.width = 32;
@@ -467,21 +477,23 @@ namespace DeviceForge.Client.Screens
             {
                 var vl = Kit.Caps("Median value");
                 vl.style.position = Position.Absolute;
-                double yy = Math.Min(yAtHi, yHi * 0.96);
-                double xx = yAtHi > yHi ? yHi * 0.96 / slope : hi;
+                double yCap = yHi - (yHi - yLo) * 0.04;
+                double yy = Math.Min(yAtHi, yCap);
+                double xx = yAtHi > yHi ? yCap / slope : hi;
                 vl.style.left = Length.Percent((float)((xx - lo) / (hi - lo) * 100));
-                vl.style.top = Length.Percent((float)(100 - yy / yHi * 100));
+                vl.style.top = Length.Percent((float)(100 - (yy - yLo) / (yHi - yLo) * 100));
                 vl.style.translate = new Translate(Length.Percent(-105), Length.Percent(-140));
                 vl.pickingMode = PickingMode.Ignore;
                 plot.Add(vl);
             }
 
+            var names = new List<KeyValuePair<Label, Vector2>>();   // each name with its dot (0..1 of the plot)
             foreach (var d in dots)
             {
                 var q = d.Product;
                 var col = Theme.OwnerColor(q.Owner, companyColor);
                 sc.Points.Add(new Scatter.Pt { X = (float)d.Price, Y = (float)d.Index, C = col, Ring = d.Subject, Label = q.Name });
-                float px = (float)((d.Price - lo) / (hi - lo) * 100), py = (float)(100 - d.Index / yHi * 100);
+                float px = (float)((d.Price - lo) / (hi - lo) * 100), py = (float)(100 - (d.Index - yLo) / (yHi - yLo) * 100);
                 var hit = new VisualElement();
                 hit.style.position = Position.Absolute;
                 hit.style.left = Length.Percent(px); hit.style.top = Length.Percent(py);
@@ -502,10 +514,53 @@ namespace DeviceForge.Client.Screens
                 name.style.left = Length.Percent(px); name.style.top = Length.Percent(py);
                 name.style.translate = new Translate(d.Subject ? 16 : 11, -9);
                 name.style.whiteSpace = WhiteSpace.NoWrap;
+                name.style.backgroundColor = new Color(0.086f, 0.102f, 0.125f, 0.8f);   // the panel colour: lines pass behind the name
                 name.pickingMode = PickingMode.Ignore;
                 plot.Add(name);
+                names.Add(new KeyValuePair<Label, Vector2>(name, new Vector2(px / 100f, py / 100f)));
             }
+            plot.RegisterCallback<GeometryChangedEvent>(_ => PlaceNames(names, plot.layout.size));
             sc.Redraw();
+        }
+
+        /// <summary>Widens lo..hi to four round steps, so all five axis labels are round numbers.</summary>
+        private static void Nice(ref double lo, ref double hi)
+        {
+            double[] steps = { 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000 };
+            foreach (var s in steps)
+            {
+                double a = Math.Floor(lo / s) * s;
+                if (a + 4 * s < hi && s < 5000) continue;
+                lo = a; hi = a + 4 * s;
+                return;
+            }
+        }
+
+        /// <summary>Names sit right of their dot; one that would cover another name or a dot goes below, above or left.</summary>
+        private static void PlaceNames(List<KeyValuePair<Label, Vector2>> names, Vector2 size)
+        {
+            if (float.IsNaN(size.x) || size.x < 10) return;
+            var taken = new List<Rect>();
+            foreach (var kv in names) taken.Add(new Rect(kv.Value.x * size.x - 7, kv.Value.y * size.y - 7, 14, 14));
+            float h = Theme.T.FsTiny * 1.3f;
+            foreach (var kv in names)
+            {
+                float w = kv.Key.text.Length * Theme.T.FsTiny * 0.62f + 4;
+                var c = new Vector2(kv.Value.x * size.x, kv.Value.y * size.y);
+                Vector2[] tries = { new Vector2(16, -h / 2), new Vector2(-w / 2, 13), new Vector2(-w / 2, -13 - h), new Vector2(-16 - w, -h / 2), new Vector2(-w / 2, 13 + h), new Vector2(-w / 2, -13 - 2 * h) };
+                var at = tries[0];
+                foreach (var t in tries)
+                {
+                    var r = new Rect(c + t, new Vector2(w, h));
+                    bool hit = r.xMin < 0 || r.xMax > size.x;
+                    foreach (var o in taken) if (o.Overlaps(r)) { hit = true; break; }
+                    if (hit) continue;
+                    at = t;
+                    break;
+                }
+                kv.Key.style.translate = new Translate(at.x, at.y);
+                taken.Add(new Rect(c + at, new Vector2(w, h)));
+            }
         }
     }
 
@@ -548,8 +603,9 @@ namespace DeviceForge.Client.Screens
             var pct = Kit.Display(ReviewFacts.Pct(rv.R_k[k]), Theme.FsSmall, rv.R_k[k] < 1 ? Theme.Warn : Theme.Text, true);
             pct.style.width = 58; pct.style.unityTextAlign = TextAnchor.MiddleRight;
             row.Add(pct);
-            var w = Kit.Dim("\u00d7" + ReviewFacts.Pct(f.Omega[k]), Theme.FsTiny);
-            w.style.width = 48; w.style.unityTextAlign = TextAnchor.MiddleRight;
+            var w = Kit.Dim("weight " + ReviewFacts.Pct(f.Omega[k]), Theme.FsTiny);
+            w.style.whiteSpace = WhiteSpace.NoWrap; w.style.flexShrink = 0;
+            w.style.width = 80; w.style.unityTextAlign = TextAnchor.MiddleRight;
             row.Add(w);
             Kit.Tip(row, () => Defs.AxisNames[k] + ": " + f.P.Axis[k].ToString("0") + " points against a " + f.BandName + " median of " + rv.Med[k].ToString("0") + " at launch (" + ReviewFacts.Pct(rv.R_k[k]) + ", capped at 200%).\n"
                 + f.BandName + " buyers weight it " + ReviewFacts.Pct(f.Omega[k]) + " of the Score index. The white tick is the median.");

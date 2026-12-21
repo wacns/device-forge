@@ -227,19 +227,44 @@ namespace DeviceForge.Client.Screens
             var p = f.P;
             var rv = f.Rv;
             var outer = Kit.Col();
-            outer.Add(Chips(g, p, "Launched " + Game.DateString(rv.Week)));
+            if (!tabs) outer.Add(Chips(g, p, "Launched " + Game.DateString(rv.Week)));
             const float gap = 16;   // a Wide value: Kit.Row / Col map it to the class
             ReviewWaterfall wf;
             if (tabs)
             {
                 var panes = new ProductsUi.Panes(new[] { "Reviews", "Why " + rv.R.ToString("0.0"), "What would move it", "vs median", "Shelf" });
-                outer.Add(panes.Bar);
-                var top = Kit.Row(gap, Align.Stretch);
-                var ring = RingPanel(g, f, 170, 110);
-                top.Add(ring);
-                top.Add(Cards(f, gap));
-                panes.Add(top);
-                float h = Mathf.Clamp(Layout.Safe.height - 210, 170, 300);
+                // phone: price, band and launch week share the tab row, so the cards start a line higher
+                var bar = Kit.Row(12, Align.FlexStart);
+                panes.Bar.style.flexShrink = 1; panes.Bar.style.minWidth = 0;
+                bar.Add(panes.Bar);
+                bar.Add(Kit.Spacer());
+                if (Layout.Safe.width >= 780)
+                {
+                    var facts = Kit.Dim(Defs.BandNames[Mathf.Clamp(p.Band, 0, 2)] + " · " + Game.Money(p.Price) + " · " + Game.DateString(rv.Week), Theme.FsSmall);
+                    facts.style.flexShrink = 0; facts.style.whiteSpace = WhiteSpace.NoWrap;
+                    facts.style.height = Theme.T.MinTarget; facts.style.unityTextAlign = TextAnchor.MiddleRight;
+                    Kit.Tip(facts, () => "Band, today's price and launch week. Reviews judged the launch price; shelf appeal uses today's.");
+                    bar.Add(facts);
+                }
+                outer.Add(bar);
+                if (Layout.Safe.width >= 700)
+                {
+                    var top = Kit.Row(gap, Align.Stretch);
+                    top.Add(RingPanel(g, f, 170, 100));
+                    top.Add(Cards(f, gap));
+                    panes.Add(top);
+                }
+                else
+                {
+                    // smallest phones: beside the ring the cards were so narrow that words broke in half
+                    var top = Kit.Col(gap);
+                    top.Add(Cards(f, gap));
+                    var ring = RingPanel(g, f, 170, 100);
+                    ring.style.width = StyleKeyword.Auto;
+                    top.Add(ring);
+                    panes.Add(top);
+                }
+                float h = Mathf.Clamp(Layout.Safe.height - 225, 130, 300);
                 var wfp = WaterfallPanel(f, h, out wf);
                 panes.Add(wfp);
                 panes.Add(CounterfactualPanel(f));
@@ -329,6 +354,7 @@ namespace DeviceForge.Client.Screens
         {
             var wfPanel = ReviewKit.Panel("Why " + f.Rv.R.ToString("0.0") + ": the rating from 5.5, term by term", 16);
             wf = new ReviewWaterfall(f, height);
+            wf.style.height = StyleKeyword.Auto; wf.style.minHeight = height; wf.style.flexGrow = 1;   // fill the panel beside a taller column
             wfPanel.Add(wf);
             wfPanel.Add(Kit.Dim((Layout.Touch ? "Tap a bar for its cause lines." : "Hover a bar for its cause lines.") + " Teal raises the rating, red lowers it.", Theme.FsTiny));
             return wfPanel;

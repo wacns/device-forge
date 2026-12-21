@@ -22,13 +22,16 @@ namespace DeviceForge.Client.Screens
         private readonly Button[] _prio = new Button[3];
         private float _shownRing = -1;
         private bool _idle;
+        private readonly bool _inSheet;
         private IVisualElementScheduledItem _breathe;
         private int _lastTrack = -2, _lastTier;
 
         private static Game G { get { return Session.G; } }
 
-        public ResearchBayCard(int index, Shell shell)
+        /// <param name="inSheet">In the Compact sheet: the sheet itself has the button that starts a project, so no hint line here.</param>
+        public ResearchBayCard(int index, Shell shell, bool inSheet = false)
         {
+            _inSheet = inSheet;
             _index = index;
             _shell = shell;
             AddToClassList("df-card");
@@ -133,7 +136,7 @@ namespace DeviceForge.Client.Screens
                 double rp = G.RpPerWeek();
                 _line1.text = rp.ToString("0.0") + " RP a week goes nowhere until this bay has a project.";
                 _line2.text = "";
-                _idleHint.text = Layout.Touch ? "Tap a bright tile, then Start." : "Click a bright tile below to start one.";
+                _idleHint.text = _inSheet ? "" : Layout.Touch ? "Tap a bright tile, then Start." : "Click a bright tile below to start one.";
                 _pct.text = "—";
                 _pct.style.color = Theme.Warn;
                 _ring.Color = Theme.Warn;
@@ -299,7 +302,7 @@ namespace DeviceForge.Client.Screens
             style.flexDirection = FlexDirection.Row;
 
             var left = new VisualElement();
-            left.style.width = Layout.Wide ? 150 : 120;
+            left.style.width = Layout.Wide ? 150 : fill ? 150 : 132;
             left.style.flexShrink = 0;
             left.Add(Kit.Caps("RP a week"));
             var row = new VisualElement();
@@ -338,7 +341,7 @@ namespace DeviceForge.Client.Screens
                 var r = new VisualElement();
                 r.style.flexDirection = FlexDirection.Row;
                 r.style.alignItems = Align.Center;
-                r.style.height = Layout.Compact ? 26 : 23;
+                r.style.height = fill && Layout.Touch ? 36 : Layout.Compact ? 26 : 23;   // a sheet has the room for finger-sized rows
                 _keys[i] = Kit.Text(keys[i], Theme.FsTiny, Theme.TextDim);
                 r.Add(_keys[i]);
                 r.Add(Kit.Spacer());
@@ -376,7 +379,7 @@ namespace DeviceForge.Client.Screens
                 _lost.style.display = DisplayStyle.Flex;
             }
             else _lost.style.display = DisplayStyle.None;
-            _next.text = b.AtCap ? "Staff at the " + G.Facility.Name + "'s cap" : "Next engineer: " + Kit.Signed(b.NextEngineer, "0.0") + " RP/wk";
+            _next.text = b.AtCap ? "Staff at the " + G.Facility.Name + "'s cap" : "Next hire: " + Kit.Signed(b.NextEngineer, "0.0") + " RP/wk";
         }
 
         private string LostTip()
@@ -410,22 +413,28 @@ namespace DeviceForge.Client.Screens
         private readonly Label[] _share = new Label[6];
         private readonly Label[] _sur = new Label[6];
         private readonly Label _caption;
+        private readonly bool _short;   // the narrow tablet card: the total is in the tip
         private static Game G { get { return Session.G; } }
 
-        public ResearchFocusCard()
+        /// <param name="fill">In a sheet: as tall as its rows (never squashed), with taller rows for a finger.</param>
+        public ResearchFocusCard(bool fill = false)
         {
             AddToClassList("df-card");
             Kit.Pad(this, Layout.Wide ? 14 : Theme.T.CardPad);
             Kit.Radius(this, Theme.T.Radius);
-            style.flexGrow = 1;
-            style.flexBasis = 0;
-            style.minWidth = Layout.Wide ? 380 : 260;
+            if (fill) style.flexShrink = 0;   // a zero basis here would flatten the card to nothing in the sheet's column
+            else { style.flexGrow = 1; style.flexBasis = 0; }
+            style.minWidth = fill ? 0 : Layout.Wide ? 380 : 260;
+            _short = !fill && !Layout.Wide;
             var head = new VisualElement();
             head.style.flexDirection = FlexDirection.Row;
             head.style.alignItems = Align.Center;
-            head.Add(Kit.Caps("Focus surcharge"));
+            var cap = Kit.Caps(fill ? "Share of research cash" : "Focus surcharge");
+            cap.style.flexShrink = 0;
+            head.Add(cap);
             head.Add(Kit.Spacer());
             _caption = Kit.Text("", Theme.FsTiny, Theme.TextFaint);
+            _caption.style.whiteSpace = WhiteSpace.NoWrap;
             head.Add(_caption);
             Kit.Tip(head, () => G == null ? "" : "Research cash costs more on a track that takes more than its fair share: 1 + (share − 1 / open tracks). Share is over the last 52 weeks; open tracks are those with a tier you could start. RP is never surcharged.");
             Add(head);
@@ -435,7 +444,7 @@ namespace DeviceForge.Client.Screens
                 var row = new VisualElement();
                 row.style.flexDirection = FlexDirection.Row;
                 row.style.alignItems = Align.Center;
-                row.style.height = Layout.Compact ? 24 : Layout.Regular ? 20 : 18;
+                row.style.height = fill && Layout.Touch ? 30 : Layout.Compact ? 24 : Layout.Regular ? 20 : 18;
                 row.style.marginTop = i == 0 ? 6 : 0;
                 var name = Kit.Display(Defs.Track(t).Name, 13, Theme.TextDim);
                 name.style.width = Layout.Wide ? 74 : 80;
@@ -472,7 +481,7 @@ namespace DeviceForge.Client.Screens
                 _sur[i].text = sur > 0.0005 ? "+" + (sur * 100).ToString("0") + "%" : "0%";
                 _sur[i].style.color = sur > 0.0005 ? Theme.Warn : Theme.TextFaint;
             }
-            _caption.text = total > 0 ? Game.Money(total) + " in 52 wks · fair share " + (100.0 / open).ToString("0") + "%" : "Nothing spent yet";
+            _caption.text = total > 0 && _short ? "fair share " + (100.0 / open).ToString("0") + "%" : total > 0 ? Game.Money(total) + " in 52 wks · fair share " + (100.0 / open).ToString("0") + "%" : "Nothing spent yet";
         }
     }
 }

@@ -8,7 +8,7 @@ namespace DeviceForge.Client.Screens
 {
     public enum TileState { Owned, InProgress, Available, BaysFull, GateDate, GateMastery, Locked }
 
-    /// <summary>Tile metrics per frame (docs/LAYOUT.md §4.3): Wide 120 x 72, Regular 120 x 64, Compact 112 x 48 (104 x 44 at the floor).</summary>
+    /// <summary>Tile metrics per frame (docs/LAYOUT.md §4.3): Wide 120 to 144 x 72, Regular 128 x 64, Compact 112 x 48 (104 x 44 at the floor).</summary>
     public struct TileSize
     {
         public float W, H, Gap;
@@ -18,8 +18,8 @@ namespace DeviceForge.Client.Screens
         public static TileSize For(bool compactFrame, bool floor)
         {
             if (compactFrame) return floor ? new TileSize { W = 104, H = 44, Gap = 4, Compact = true } : new TileSize { W = 112, H = 48, Gap = 4, Compact = true };
-            if (Layout.Wide) return new TileSize { W = 120, H = 72, Gap = 6 };
-            return new TileSize { W = 120, H = 64, Gap = 6 };
+            if (Layout.Wide) return new TileSize { W = 120, H = 70, Gap = 6 };   // six rows fit a 1080p window
+            return new TileSize { W = 128, H = 64, Gap = 6 };
         }
     }
 
@@ -63,7 +63,7 @@ namespace DeviceForge.Client.Screens
             style.width = size.W; style.height = size.H;
             style.flexShrink = 0;
             style.marginRight = size.Gap;
-            style.paddingLeft = style.paddingRight = size.Compact ? 7 : 8;
+            style.paddingLeft = style.paddingRight = 7;
             style.paddingTop = style.paddingBottom = size.Compact ? 4 : size.H < 70 ? 5 : 7;
             Kit.Radius(this, size.Compact ? 8 : 10);
             Kit.Border(this, Theme.Hairline);
@@ -85,6 +85,8 @@ namespace DeviceForge.Client.Screens
             _tag.style.letterSpacing = 1;
             _tag.style.marginRight = 4;
             top.Add(_tag);
+            // "T12 2.3k RP · $306M" does not fit: the column header already names the tier
+            if (!size.Compact && tier >= 10) _tag.style.display = DisplayStyle.None;
             if (!size.Compact) top.Add(Kit.Spacer());
             _cost = Kit.Display("", 12, Theme.TextDim);
             _cost.style.whiteSpace = WhiteSpace.NoWrap;
@@ -157,6 +159,15 @@ namespace DeviceForge.Client.Screens
         {
             if (!_selected) return;
             Kit.Border(this, Theme.Amber, 2);
+            PadFor(2);
+        }
+
+        /// <summary>The padding gives back what a thicker border takes, so the text never shifts or overlaps.</summary>
+        private void PadFor(int border)
+        {
+            float v = Size.Compact ? 4 : Size.H < 70 ? 5 : 7;
+            style.paddingTop = style.paddingBottom = v + 1 - border;
+            style.paddingLeft = style.paddingRight = 8 - border;
         }
 
         /// <summary>Works out the tile's state from the game and restyles it.</summary>
@@ -196,6 +207,7 @@ namespace DeviceForge.Client.Screens
             _right.text = "";
             RemoveFromClassList("df-card--hover");
             style.borderLeftWidth = style.borderRightWidth = style.borderTopWidth = style.borderBottomWidth = 1;
+            PadFor(State == TileState.InProgress ? 2 : 1);
             string rp = Def.Rp >= 1000 ? (Def.Rp / 1000.0).ToString("0.#") + "k" : Def.Rp.ToString();
             // 4-digit RP would run into the tier tag; on Compact the cash moves to the drawer
             if (Size.Compact) _cost.text = Def.Rp > 0 ? "· " + rp + " RP" : "· start";

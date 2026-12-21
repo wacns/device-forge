@@ -289,10 +289,9 @@ namespace DeviceForge.Client.Screens
                 top.Add(HomeCards.Badge(IconKind.Warn, Theme.Warn, 28));
                 var title = Kit.Strong(TypeName(d.Type), Theme.Fs);
                 title.style.marginLeft = 12;
-                title.style.flexShrink = 1; title.style.minWidth = 0;   // the fuse keeps its width; a long name ellipsizes
-                title.style.overflow = Overflow.Hidden; title.style.textOverflow = TextOverflow.Ellipsis; title.style.whiteSpace = WhiteSpace.NoWrap;
+                title.style.flexShrink = 1; title.style.minWidth = 0;   // the fuse keeps its width; a long name wraps
+                title.style.flexGrow = 1; title.style.whiteSpace = WhiteSpace.Normal;
                 top.Add(title);
-                top.Add(Kit.Spacer());
                 var fuseCol = new VisualElement();
                 fuseCol.style.width = 92;
                 fuseCol.style.marginLeft = 8;
@@ -669,7 +668,10 @@ namespace DeviceForge.Client.Screens
             card.name = "home-research";
             var head = HomeCards.Header("Research bays", Theme.Teal, Shell, ScreenId.Research, "Research");
             var rp = Kit.Display("", Theme.FsSmall, Theme.Teal);
-            rp.style.marginRight = 6;
+            rp.style.marginRight = 6; rp.style.marginLeft = 8;
+            rp.style.whiteSpace = WhiteSpace.NoWrap;
+            var rpLabel = rp;   // the smallest phones have no room for it beside the title (the top bar shows it too)
+            head.RegisterCallback<GeometryChangedEvent>(e => rpLabel.style.display = e.newRect.width < 280 ? DisplayStyle.None : DisplayStyle.Flex);
             Kit.Tip(rp, () => "Research points a week: founder and " + g.S.Engineers + " engineers at skill " + g.S.Skill.ToString("0") + ", morale " + (g.S.Morale * 100).ToString("0") + "%.");
             head.Insert(3, rp);
             Up.Add(gg => rp.text = gg.RpPerWeek().ToString("0.0") + " RP/wk");
@@ -864,7 +866,7 @@ namespace DeviceForge.Client.Screens
                 var stats = Row();
                 stats.style.marginTop = 14;
                 stats.style.alignItems = Align.FlexStart;
-                rev = Figure(stats, "Revenue, 52 wks", Theme.Text, () => "Revenue over the last 52 weeks. Lifetime: " + Game.Money(Session.G.S.Life.Revenue) + ".");
+                rev = Figure(stats, Layout.Wide ? "Revenue, 52 wks" : "Revenue, yr", Theme.Text, () => "Revenue over the last 52 weeks. Lifetime: " + Game.Money(Session.G.S.Life.Revenue) + ".");
                 rp = Figure(stats, "Research", Theme.Teal, () => "Research points a week from the founder and " + Session.G.S.Engineers + " engineers.");
                 team = Figure(stats, "Engineers", Theme.Text, () => Session.G.S.Engineers + " engineers beside the founder, and " + HomeCards.Plural(Session.G.S.Leads.Count, "lead") + ". The " + Session.G.Facility.Name + " has room for " + Session.G.Facility.StaffCap + " engineers. Payroll " + Game.Money(Session.G.WeeklyPayroll()) + " a week.");
                 card.Add(stats);
@@ -891,9 +893,9 @@ namespace DeviceForge.Client.Screens
                 if (canMove)
                 {
                     var b = Kit.Button("Move to the " + next.Name, () => Shell.Show(ScreenId.Company), Kit.BtnKind.Primary, true);
-                    if (compact)
+                    if (!Layout.Wide)
                     {
-                        // the column is about 300 u wide: the button takes its own line
+                        // the column is 300 to 380 u wide: the button takes its own line
                         b.style.marginTop = 8;
                         b.style.alignSelf = Align.Stretch;
                         facRow.Add(b);
@@ -904,7 +906,7 @@ namespace DeviceForge.Client.Screens
                 prog.style.marginTop = 8;
                 var pl = Kit.Dim("", Theme.FsTiny);
                 if (compact) { pl.style.flexShrink = 1; pl.style.flexGrow = 0; }
-                else pl.style.width = Layout.Regular ? 190 : 210;
+                else { pl.style.flexShrink = 0; pl.style.whiteSpace = WhiteSpace.NoWrap; }
                 prog.Add(pl);
                 var bar = new Kit.Bar(Theme.Lime, 5);
                 bar.style.flexGrow = 1; bar.style.marginLeft = 10;

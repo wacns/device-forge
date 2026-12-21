@@ -12,6 +12,8 @@ namespace DeviceForge.Client.Screens
     public sealed class ReviewFacts
     {
         public static readonly string[] Terms = { "Q", "V", "F", "M", "I", "C", "Hy" };
+        /// <summary>One short word per term, for the bars of the waterfall.</summary>
+        public static readonly string[] TermShort = { "Quality", "Value", "Breakers", "Musts", "New", "Context", "Hype" };
         public static readonly string[] TermNames = { "Quality", "Value", "Dealbreakers", "Must-haves", "Innovation", "Context", "Hype check" };
         /// <summary>Plain words for the axes in prose (the caps names are for labels).</summary>
         public static readonly string[] AxisWords = { "speed", "screen", "battery life", "build", "features" };

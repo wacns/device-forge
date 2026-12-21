@@ -551,14 +551,25 @@ namespace DeviceForge.Client.Tutorial
             if (Layout.Compact)
             {
                 var area = Area();
-                x = area.xMin + Theme.T.Pad;
-                y = area.yMax - Theme.T.Pad - bh;
+                x = area.xMin + Theme.T.Pad + 6;   // inside the lab's frame, not across its edge
+                y = area.yMax - Theme.T.Pad - 6 - bh;
                 side = -1;
             }
             else if (tr.xMax + gap + bw < safe.xMax - m) { x = tr.xMax + gap; y = tr.center.y - bh / 2; side = 0; }
             else if (tr.yMax + gap + bh < safe.yMax - m) { x = tr.center.x - bw / 2; y = tr.yMax + gap; side = 1; }
             else if (tr.yMin - gap - bh > safe.yMin + m) { x = tr.center.x - bw / 2; y = tr.yMin - gap - bh; side = 2; }
             else { x = tr.xMin - gap - bw; y = tr.center.y - bh / 2; side = 3; }
+            if (side == 0 && _shell.Current == ScreenId.Home && !_shell.ModalOpen)
+            {
+                // the upper rail items sit level with the lab's name plate: drop under it (the ring marks the target)
+                var plate = _shell.Root.Q("home-plate");
+                if (Usable(plate))
+                {
+                    var pb = plate.worldBound;
+                    var pp = _layer.WorldToLocal(pb.position);
+                    if (y < pp.y + pb.height + 8 && y + bh > pp.y - 8 && x < pp.x + pb.width) y = pp.y + pb.height + 10;
+                }
+            }
             x = Mathf.Clamp(x, safe.xMin + m, Mathf.Max(safe.xMin + m, safe.xMax - bw - m));
             y = Mathf.Clamp(y, safe.yMin + m, Mathf.Max(safe.yMin + m, safe.yMax - bh - m));
             float bob = Tween.ReduceMotion || Layout.Compact ? 0 : Mathf.Sin((Time.unscaledTime - _shownAt) * 2.2f) * 1.5f;

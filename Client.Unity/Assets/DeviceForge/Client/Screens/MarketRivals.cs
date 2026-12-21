@@ -156,9 +156,10 @@ namespace DeviceForge.Client.Screens
         private void ComingItem(IconKind icon, Color c, string title, string sub, string when, int index, Func<string> tip)
         {
             var row = HRow(Align.FlexStart);
-            row.style.marginTop = index == 0 ? 0 : 8;
+            row.style.marginTop = index == 0 ? 0 : Layout.Touch ? 0 : 8;
+            if (Layout.Touch) { row.style.minHeight = Theme.T.MinTarget; row.style.alignItems = Align.Center; }   // a tap opens the tip
             var ic = new Icon(icon, 18, c);
-            ic.style.marginTop = 2;
+            if (!Layout.Touch) ic.style.marginTop = 2;
             row.Add(ic);
             var col = new VisualElement();
             col.style.flexGrow = 1; col.style.flexShrink = 1; col.style.marginLeft = 10;
@@ -312,7 +313,7 @@ namespace DeviceForge.Client.Screens
                 if (_animate) { bar.SetValue(0); Tween.To(0.6f, t => bar.SetValue(v * t), Tween.OutCubic, null, 0.1f + 0.05f * b, bar); }
                 else bar.SetValue(v);
                 bc.Add(bar);
-                var nums = Kit.Display((rs.Brand[b] * 100).ToString("0") + "% · L " + rs.Loyalty[b].ToString("0.00"), Theme.FsTiny, b == (int)band ? Theme.TextDim : Theme.TextFaint);
+                var nums = Kit.Display((rs.Brand[b] * 100).ToString("0") + "% aware" + (rs.Loyalty[b] >= 0.005 ? "\n+" + rs.Loyalty[b].ToString("0.00") + " loyal" : ""), Theme.FsTiny, b == (int)band ? Theme.TextDim : Theme.TextFaint);
                 nums.style.marginTop = 4;
                 bc.Add(nums);
                 Kit.Tip(bc, () => def.Name + " in " + Defs.BandNames[bb] + ": brand awareness " + (rs.Brand[bb] * 100).ToString("0") + "% (its new products start at half of it), loyalty " + rs.Loyalty[bb].ToString("0.00") + " of 0.5 (added straight to buyers' appeal for everything it sells there).");
@@ -324,8 +325,26 @@ namespace DeviceForge.Client.Screens
             var mine = new List<Product>();
             foreach (var p in G.S.Products) if (p.Owner == i && G.OnSale(p) && p.Review != null) mine.Add(p);
             mine.Sort((a, b) => a.Band != b.Band ? a.Band.CompareTo(b.Band) : a.Price.CompareTo(b.Price));
-            var ph = Kit.Caps("On sale");
+            bool slim = _frame == Frame.Compact;   // a 300 u card: shelf appeal stays in the row's tip
+            float wName = slim ? 72 : 82, wPrice = slim ? 52 : 60, wScore = 52;
+            var ph = HRow();
             ph.style.marginTop = 14;
+            void Head(string t, float w, bool title = false)
+            {
+                var l = Kit.Caps(t, title ? Theme.TextDim : Theme.TextFaint);
+                l.style.whiteSpace = WhiteSpace.NoWrap;
+                if (w > 0) { l.style.width = w; l.style.flexShrink = 0; }
+                if (!title) { l.style.letterSpacing = 0; l.style.unityTextAlign = TextAnchor.MiddleRight; }
+                ph.Add(l);
+            }
+            Head("On sale", wName + 16, true);
+            if (mine.Count > 0)
+            {
+                Head("Price", wPrice); Head("Review", wScore);
+                if (!slim) Head("Appeal", wScore);
+                ph.Add(Kit.Spacer());
+                Head("Units", 0);
+            }
             card.Add(ph);
             if (mine.Count == 0)
             {
@@ -339,20 +358,20 @@ namespace DeviceForge.Client.Screens
                 r.style.marginTop = 5;
                 bool here = p.Band == (int)band;
                 var pn = Kit.Display(p.Name, Theme.FsSmall, here ? Theme.Text : Theme.TextDim, here);
-                pn.style.width = 82;
+                pn.style.width = wName;
                 r.Add(pn);
                 var bt = Kit.Display(Defs.BandNames[p.Band].Substring(0, 1), Theme.FsTiny, here ? c : Theme.TextFaint, true);
                 bt.style.width = 16;
                 r.Add(bt);
                 var pr = Kit.Display(Game.Money(p.Price), Theme.FsSmall, Theme.Text);
-                pr.style.width = 60; pr.style.unityTextAlign = TextAnchor.MiddleRight;
+                pr.style.width = wPrice; pr.style.unityTextAlign = TextAnchor.MiddleRight;
                 r.Add(pr);
                 var rv = Kit.Display(p.Review.R.ToString("0.0"), Theme.FsSmall, Theme.RatingColor(p.Review.R), true);
-                rv.style.width = 42; rv.style.unityTextAlign = TextAnchor.MiddleRight;
+                rv.style.width = wScore; rv.style.unityTextAlign = TextAnchor.MiddleRight;
                 r.Add(rv);
                 var ra = Kit.Display(p.Reff.ToString("0.0"), Theme.FsTiny, Theme.RatingColor(p.Reff));
-                ra.style.width = 46; ra.style.unityTextAlign = TextAnchor.MiddleRight;
-                r.Add(ra);
+                ra.style.width = wScore; ra.style.unityTextAlign = TextAnchor.MiddleRight;
+                if (!slim) r.Add(ra);
                 r.Add(Kit.Spacer());
                 var u = Kit.Display(LastUnits(p).ToString("N0") + "/wk", Theme.FsTiny, Theme.TextDim);
                 r.Add(u);

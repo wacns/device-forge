@@ -15,6 +15,7 @@ namespace DeviceForge.Client.Screens
     {
         public int Seed;
         public bool Locked;          // an empty or locked seat: a dim silhouette with no features
+        public bool Empty;           // an open seat nobody fills yet: the silhouette without the padlock
         public Color Accent = Theme.Amber;
 
         // Art palette for faces (skin, hair, clothes). Muted so it sits on the graphite panels.
@@ -186,7 +187,7 @@ namespace DeviceForge.Client.Screens
                 p.strokeColor = A(Theme.Paper, 0.35f); p.lineWidth = Mathf.Max(1, s * 0.012f);
                 p.BeginPath(); p.Arc(c, Mathf.Max(rx, ry) * 0.99f, 195, 255); p.Stroke();
             }
-            else
+            else if (!Empty)
             {
                 var lockC = new Vector2(c.x, c.y);
                 FillRoundRect(p, new Rect(lockC.x - hr * 0.35f, lockC.y - hr * 0.05f, hr * 0.7f, hr * 0.55f), hr * 0.08f, Theme.TextFaint);

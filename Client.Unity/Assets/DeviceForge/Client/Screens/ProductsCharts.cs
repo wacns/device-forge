@@ -194,7 +194,7 @@ namespace DeviceForge.Client.Screens
             {
                 float a = X(s.x), b = X(s.y);
                 if (b - a < 1) continue;
-                if (s.z > 0.5f) FillRoundRect(p, new Rect(a, track.yMin, b - a, track.height), 5, s.x < 0.01f ? col : new Color(Theme.Teal.r, Theme.Teal.g, Theme.Teal.b, 0.55f));
+                if (s.z > 0.5f) FillRoundRect(p, new Rect(a, track.yMin, b - a, track.height), 5, Stock > 0 && s.x < 0.01f ? col : new Color(Theme.Teal.r, Theme.Teal.g, Theme.Teal.b, 0.55f));
                 else
                 {
                     // the empty shelf: red hatching
@@ -203,7 +203,7 @@ namespace DeviceForge.Client.Screens
             }
             foreach (var b in Incoming)
             {
-                float x = X(b.Key);
+                float x = Mathf.Clamp(X(b.Key), r.xMin + 6, r.xMax - 6);
                 p.fillColor = Theme.Amber;
                 p.BeginPath();
                 p.MoveTo(new Vector2(x, r.center.y - 9)); p.LineTo(new Vector2(x + 6, r.center.y)); p.LineTo(new Vector2(x, r.center.y + 9)); p.LineTo(new Vector2(x - 6, r.center.y));
@@ -286,9 +286,16 @@ namespace DeviceForge.Client.Screens
         public void SetData(double[] prices, double[] units, double[] units13)
         {
             Prices = prices; Units = units; Units13 = units13;
+            // scale to the prices that make money: demand far below cost is huge and squashed the useful part flat
+            double from = UnitCost > 0 ? UnitCost / (1 - Defs.ChannelCut) : 0;
+            if (prices.Length > 0 && from > prices[prices.Length - 1] * 0.8) from = 0;
             _yMax = 1;
-            foreach (var u in units13) _yMax = Math.Max(_yMax, u);
-            foreach (var u in units) _yMax = Math.Max(_yMax, u);
+            for (int i = 0; i < prices.Length; i++)
+            {
+                if (prices[i] < from) continue;
+                if (i < units13.Length) _yMax = Math.Max(_yMax, units13[i]);
+                if (i < units.Length) _yMax = Math.Max(_yMax, units[i]);
+            }
             _yMax = NiceCeil(_yMax * 1.1);
             BuildLabels();
             Redraw();
@@ -299,8 +306,16 @@ namespace DeviceForge.Client.Screens
             if (v <= 0) return 1;
             double mag = Math.Pow(10, Math.Floor(Math.Log10(v)));
             double n = v / mag;
-            double nice = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10;
+            double nice = n <= 1 ? 1 : n <= 1.5 ? 1.5 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 3 ? 3 : n <= 4 ? 4 : n <= 5 ? 5 : n <= 6 ? 6 : n <= 8 ? 8 : 10;
             return nice * mag;
+        }
+
+        /// <summary>How many grid steps give round labels for a NiceCeil maximum (50k: five of 10k, not four of 12.5k).</summary>
+        public static int Divisions(double max)
+        {
+            if (max <= 0) return 4;
+            double n = max / Math.Pow(10, Math.Floor(Math.Log10(max) + 1e-9));
+            return n < 1.2 ? 5 : n < 1.8 ? 3 : n < 2.2 ? 4 : n < 2.8 ? 5 : n < 3.5 ? 3 : n < 4.5 ? 4 : n < 5.5 ? 5 : n < 6.5 ? 3 : 4;
         }
 
         private float FX(double price) { return (float)((price - PMin) / (PMax - PMin)); }
@@ -308,16 +323,18 @@ namespace DeviceForge.Client.Screens
         private void BuildLabels()
         {
             _labels.Clear();
-            for (int i = 0; i <= 4; i++)
+            int dv = Divisions(_yMax);
+            for (int i = 0; i <= dv; i++)
             {
-                double u = _yMax * i / 4;
+                double u = _yMax * i / dv;
                 var l = Kit.Display(Game.Units(u), Theme.FsTiny, Theme.TextFaint);
                 l.style.position = Position.Absolute;
-                l.style.left = 4; l.style.bottom = Length.Percent(100f * i / 4);
+                l.style.right = 4; l.style.bottom = Length.Percent(100f * i / dv);   // right: demand is high at the cheap (left) end
                 if (i == 0) continue;
                 _labels.Add(l);
             }
-            double step = PMax - PMin > 400 ? 100 : 50;
+            double span = PMax - PMin;
+            double step = span > 400 ? 100 : span > 140 ? 50 : span > 60 ? 20 : 10;
             // narrow plots (phones): at least ~64 u between price labels
             float pw = contentRect.width > 10 ? contentRect.width : (Layout.Wide ? 900 : 520);
             while ((PMax - PMin) / step > Math.Max(2, pw / 64)) step *= 2;
@@ -349,11 +366,13 @@ namespace DeviceForge.Client.Screens
                 var l = Kit.Display(pin.Name, Theme.FsTiny, pin.Color);
                 l.style.position = Position.Absolute;
                 l.style.whiteSpace = WhiteSpace.NoWrap;
-                l.style.left = Length.Percent(fx * 100); l.style.bottom = 24 + (Theme.T.FsTiny + 3) * level;   // one text line per level
+                l.style.left = Length.Percent(fx * 100); l.style.bottom = 24 + (Theme.T.FsTiny + 5) * level;   // one text line per level
+                l.style.backgroundColor = new Color(Theme.Ink.r, Theme.Ink.g, Theme.Ink.b, 0.75f);   // the curves pass behind the names
+                l.style.paddingLeft = l.style.paddingRight = 2; Kit.Radius(l, 3);
                 l.style.translate = new Translate(Length.Percent(-50), 0);
                 _labels.Add(l);
             }
-            for (int b = 0; b < 3; b++)
+            for (int b = 0; b < BandLo.Length; b++)
             {
                 double lo = b < BandLo.Length ? BandLo[b] : 0;
                 double hi = b + 1 < BandLo.Length ? BandLo[b + 1] : PMax;
@@ -372,7 +391,7 @@ namespace DeviceForge.Client.Screens
             float X(double price) { return r.xMin + r.width * FX(price); }
             float Y(double u) { return r.yMax - r.height * (float)(u / _yMax); }
             // band shading
-            for (int b = 0; b < 3; b++)
+            for (int b = 0; b < BandLo.Length; b++)
             {
                 double lo = b < BandLo.Length ? Math.Max(PMin, BandLo[b]) : PMin;
                 double hi = b + 1 < BandLo.Length ? Math.Min(PMax, BandLo[b + 1]) : PMax;
@@ -381,7 +400,8 @@ namespace DeviceForge.Client.Screens
                 p.BeginPath(); p.MoveTo(new Vector2(X(lo), r.yMin)); p.LineTo(new Vector2(X(hi), r.yMin)); p.LineTo(new Vector2(X(hi), r.yMax)); p.LineTo(new Vector2(X(lo), r.yMax)); p.ClosePath(); p.Fill();
                 if (b > 0) for (float y = r.yMin; y < r.yMax; y += 8) Line(p, new Vector2(X(lo), y), new Vector2(X(lo), Mathf.Min(r.yMax, y + 4)), Theme.TextFaint, 1);
             }
-            for (int i = 1; i <= 4; i++) Line(p, new Vector2(r.xMin, Y(_yMax * i / 4)), new Vector2(r.xMax, Y(_yMax * i / 4)), new Color(1, 1, 1, 0.04f), 1);
+            int dv = Divisions(_yMax);
+            for (int i = 1; i <= dv; i++) Line(p, new Vector2(r.xMin, Y(_yMax * i / dv)), new Vector2(r.xMax, Y(_yMax * i / dv)), new Color(1, 1, 1, 0.04f), 1);
             Line(p, new Vector2(r.xMin, r.yMax), new Vector2(r.xMax, r.yMax), Theme.Hairline, 1);
             // below cost: every unit loses money
             if (UnitCost > 0)
@@ -411,7 +431,7 @@ namespace DeviceForge.Client.Screens
             // the price dot
             if (Prices.Length >= 2)
             {
-                double u = Interp(Units, Price);
+                double u = Math.Min(_yMax, Interp(Units, Price));
                 var c = new Vector2(X(Price), Y(u));
                 for (float y = c.y; y < r.yMax; y += 6) Line(p, new Vector2(c.x, y), new Vector2(c.x, Mathf.Min(r.yMax, y + 3)), Theme.Amber, 1);
                 Circle(p, c, 11, new Color(Theme.Amber.r, Theme.Amber.g, Theme.Amber.b, 0.22f));
@@ -428,13 +448,37 @@ namespace DeviceForge.Client.Screens
             {
                 p.fillColor = new Color(c.r, c.g, c.b, 0.12f);
                 p.BeginPath(); p.MoveTo(new Vector2(X(Prices[0]), Y(0)));
-                for (int i = 0; i < n; i++) p.LineTo(new Vector2(X(Prices[i]), Y(ys[i])));
+                for (int i = 0; i < n; i++)
+                {
+                    if (i > 0 && (ys[i - 1] > _yMax) != (ys[i] > _yMax)) p.LineTo(new Vector2(CrossX(ys, i, X), Y(_yMax)));
+                    p.LineTo(new Vector2(X(Prices[i]), Y(Math.Min(_yMax, ys[i]))));
+                }
                 p.LineTo(new Vector2(X(Prices[n - 1]), Y(0))); p.ClosePath(); p.Fill();
             }
             p.strokeColor = c; p.lineWidth = w; p.lineJoin = LineJoin.Round; p.lineCap = LineCap.Round;
-            p.BeginPath(); p.MoveTo(new Vector2(X(Prices[0]), Y(ys[0])));
-            for (int i = 1; i < n; i++) p.LineTo(new Vector2(X(Prices[i]), Y(ys[i])));
+            // the line leaves through the top of the plot where demand is off the scale
+            p.BeginPath();
+            bool pen = ys[0] <= _yMax;
+            if (pen) p.MoveTo(new Vector2(X(Prices[0]), Y(ys[0])));
+            for (int i = 1; i < n; i++)
+            {
+                bool inside = ys[i] <= _yMax;
+                if (inside)
+                {
+                    if (!pen) p.MoveTo(new Vector2(CrossX(ys, i, X), Y(_yMax)));
+                    p.LineTo(new Vector2(X(Prices[i]), Y(ys[i])));
+                }
+                else if (pen) p.LineTo(new Vector2(CrossX(ys, i, X), Y(_yMax)));
+                pen = inside;
+            }
             p.Stroke();
+        }
+
+        /// <summary>Where the segment ending at sample i crosses the top of the scale.</summary>
+        private float CrossX(double[] ys, int i, Func<double, float> X)
+        {
+            double t = (_yMax - ys[i - 1]) / (ys[i] - ys[i - 1]);
+            return X(Prices[i - 1] + (Prices[i] - Prices[i - 1]) * t);
         }
 
         public double Interp(double[] ys, double price)
@@ -483,10 +527,11 @@ namespace DeviceForge.Client.Screens
             foreach (var v in p90) top = Math.Max(top, v);
             _yMax = ProductPriceCurve.NiceCeil(top * 1.08);
             _labels.Clear();
-            for (int i = 1; i <= 4; i++)
+            int dv = ProductPriceCurve.Divisions(_yMax);
+            for (int i = 1; i <= dv; i++)
             {
-                var l = Kit.Display(Game.Units(_yMax * i / 4), Theme.FsTiny, Theme.TextFaint);
-                l.style.position = Position.Absolute; l.style.left = 4; l.style.bottom = Length.Percent(100f * i / 4);
+                var l = Kit.Display(Game.Units(_yMax * i / dv), Theme.FsTiny, Theme.TextFaint);
+                l.style.position = Position.Absolute; l.style.left = 4; l.style.bottom = Length.Percent(100f * i / dv);
                 _labels.Add(l);
             }
             int n = Math.Max(1, p50.Length);
@@ -508,7 +553,8 @@ namespace DeviceForge.Client.Screens
             if (n < 2) return;
             float X(int i) { return r.xMin + r.width * (i + 1) / n; }
             float Y(double u) { return r.yMax - r.height * (float)(u / _yMax); }
-            for (int i = 1; i <= 4; i++) Line(p, new Vector2(r.xMin, Y(_yMax * i / 4)), new Vector2(r.xMax, Y(_yMax * i / 4)), new Color(1, 1, 1, 0.04f), 1);
+            int dv = ProductPriceCurve.Divisions(_yMax);
+            for (int i = 1; i <= dv; i++) Line(p, new Vector2(r.xMin, Y(_yMax * i / dv)), new Vector2(r.xMax, Y(_yMax * i / dv)), new Color(1, 1, 1, 0.04f), 1);
             Line(p, new Vector2(r.xMin, r.yMax), new Vector2(r.xMax, r.yMax), Theme.Hairline, 1);
             if (StartOffset > 0)
             {
@@ -621,6 +667,18 @@ namespace DeviceForge.Client.Screens
 
         public static Label Num(string text, int size = Theme.Fs, Color? color = null) { return Kit.Display(text, size, color ?? Theme.Text, true); }
 
+        /// <summary>A colour key for a chart line.</summary>
+        public static VisualElement Key(Color c, string text)
+        {
+            var r = Kit.Row(6);
+            var sw = new VisualElement();
+            sw.style.width = 14; sw.style.height = 3; sw.style.backgroundColor = c;
+            r.Add(sw);
+            r.Add(Kit.Dim(text, Theme.FsTiny));
+            r.pickingMode = PickingMode.Ignore;
+            return r;
+        }
+
         public static Color StageColor(int stage)
         {
             switch ((ProductStage)stage)
@@ -677,6 +735,28 @@ namespace DeviceForge.Client.Screens
         }
 
         public static void SetEnabled(Button b, bool on) { b.SetEnabled(on); }
+
+        /// <summary>
+        /// A wrapping row. Kit.Row puts its gap before every child but the first, so a wrapped line starts indented; here
+        /// the gap trails each child (all but the last), and every line starts flush left.
+        /// </summary>
+        public static VisualElement Flow(float gap, float lineGap = 0)
+        {
+            var e = new VisualElement();
+            e.style.flexDirection = FlexDirection.Row;
+            e.style.flexWrap = Wrap.Wrap;
+            e.style.alignItems = Align.Center;
+            float g = Theme.Sp(gap), lg = Theme.Sp(lineGap);
+            e.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                for (int i = 0; i < e.childCount; i++)
+                {
+                    e[i].style.marginRight = i == e.childCount - 1 ? 0 : g;
+                    if (lg > 0) e[i].style.marginBottom = lg;
+                }
+            });
+            return e;
+        }
 
         /// <summary>
         /// The action button Shell.OpenSheet made for `text` (in the Compact sheet header or the card's action row), so a

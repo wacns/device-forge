@@ -195,7 +195,7 @@ namespace DeviceForge.Client.Screens
 
             // parts bin
             var binCard = Kit.Card(12);
-            binCard.style.width = cs.x >= 1100 ? 260 : 240;
+            binCard.style.width = cs.x >= 1100 ? 288 : 256;
             binCard.style.flexShrink = 0;
             binCard.style.marginRight = t.Gap;
             var bh = Kit.Row(8);
@@ -229,7 +229,7 @@ namespace DeviceForge.Client.Screens
 
             // shell panel
             var card = Kit.Card(12);
-            card.style.width = Mathf.Clamp(cs.x * 0.36f, 316, 457);
+            card.style.width = Mathf.Clamp(cs.x * 0.335f, 316, 457);
             card.style.flexShrink = 0;
             var sh = Kit.Row(8);
             sh.Add(Kit.Caps("Shell"));
@@ -241,14 +241,14 @@ namespace DeviceForge.Client.Screens
             var scroll = Kit.Scroll();
             scroll.style.marginTop = 8;
             var top = Kit.Row(12, Align.FlexStart);
-            top.Add(BuildTurntable(cs.y < 700 ? 140 : 180));
+            top.Add(BuildTurntable(cs.y < 700 ? 132 : 156));
             top.Add(BuildSpecBlock(false));
             scroll.Add(top);
             var colours = BuildColours(28);
             colours.style.marginTop = 10;
             scroll.Add(colours);
             var controls = new VisualElement();
-            controls.style.marginTop = 12;
+            controls.style.marginTop = 2;   // the 44 u price caption brings its own air
             _controls = controls;
             BuildControls(controls);
             scroll.Add(controls);
@@ -460,14 +460,14 @@ namespace DeviceForge.Client.Screens
             // Shell
             var shellScroll = Kit.Scroll();
             var top = Kit.Row(10, Align.FlexStart);
-            top.Add(BuildTurntable(Mathf.Min(150, panelW * 0.45f)));
+            top.Add(BuildTurntable(Mathf.Min(118, panelW * 0.4f)));
             top.Add(BuildSpecBlock(true));
             shellScroll.Add(top);
             var colours = BuildColours(26);
             colours.style.marginTop = 10;
             shellScroll.Add(colours);
             var controls = new VisualElement();
-            controls.style.marginTop = 12;
+            controls.style.marginTop = 2;
             controls.style.paddingBottom = 8;
             _controls = controls;
             BuildControls(controls);
@@ -627,6 +627,7 @@ namespace DeviceForge.Client.Screens
             else
             {
                 _selName.text = _board.ArmedKind >= 0 ? "Placing the " + Defs.Part((PartKind)_board.ArmedKind).Name
+                    : _locked ? (Layout.Touch ? "Tap a part for its figures" : "Select a part for its figures")
                     : Layout.Touch ? "Tap a part to turn or remove it" : "Select a part to turn or remove it";
                 _selName.style.color = _board.ArmedKind >= 0 ? Theme.Amber : Theme.TextDim;
             }
@@ -634,6 +635,13 @@ namespace DeviceForge.Client.Screens
             _btnRemove.SetEnabled(sel && !_locked);
             _btnInfo.SetEnabled(sel);
             _btnDone.SetEnabled(sel);
+            if (_frame == Frame.Regular)
+            {
+                // the row under the board is about 380 u: the hint and the tools take turns (the row keeps its height)
+                foreach (var b in new[] { _btnInfo, _btnDone }) b.style.display = sel ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            // a frozen design's parts can be read, not turned or taken off
+            if (_frame != Frame.Wide) _btnRotate.style.display = _btnRemove.style.display = sel && !_locked ? DisplayStyle.Flex : DisplayStyle.None;
             if (_frame == Frame.Compact)
             {
                 _selBar.style.display = sel ? DisplayStyle.Flex : DisplayStyle.None;

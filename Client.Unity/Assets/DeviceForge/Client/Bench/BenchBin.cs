@@ -34,6 +34,8 @@ namespace DeviceForge.Client.Screens
         private VisualElement _battery;
         private Label _batteryLine, _batteryState, _batteryAction;
         private bool _readOnly;
+        private bool _narrow;              // rows under 300 u: no room for the model name and the heat figure (they are in the ⓘ tip)
+        private Action _reset;
         private readonly ScrollView _scroll;
         private static readonly string[] RuleBadge = { "ANYWHERE", "TOP/BOTTOM", "ANY EDGE", "ANYWHERE", "ANY EDGE" };
 
@@ -48,6 +50,7 @@ namespace DeviceForge.Client.Screens
             public Label Name, Tier, Foot, Cost, Heat, Draw, State;
             public Label[] Pts = new Label[3];
             public bool Placed;
+            public string Figures;
         }
 
         public BenchBin(bool rows)
@@ -76,6 +79,14 @@ namespace DeviceForge.Client.Screens
             }
             _scroll.Add(rows ? BuildBatteryRow() : BuildBattery());
 
+            if (rows) RegisterCallback<GeometryChangedEvent>(e =>
+            {
+                bool n = e.newRect.width > 0 && e.newRect.width < 300;
+                if (n == _narrow) return;
+                _narrow = n;
+                _reset?.Invoke();
+            });
+
             // drag-vs-scroll: watch the press from above the scroll view, which may capture the pointer to scroll
             RegisterCallback<PointerMoveEvent>(OnPendingMove, TrickleDown.TrickleDown);
             RegisterCallback<PointerUpEvent>(OnPendingUp, TrickleDown.TrickleDown);
@@ -88,8 +99,8 @@ namespace DeviceForge.Client.Screens
         {
             if (e.button != 0) return;
             if (FromInfo(e.target as VisualElement)) return;
-            if (_readOnly) { Sfx.Error(); return; }
             bool touch = Layout.Touch || e.pointerType != UnityEngine.UIElements.PointerType.mouse;
+            if (_readOnly && !touch) { if (d.Placed) PlacedTap?.Invoke(k); else Sfx.Error(); return; }
             if (!touch)
             {
                 if (d.Placed) { Sfx.Error(); Tween.Shake(d.Root, 3, 0.25f); PlacedTap?.Invoke(k); return; }
@@ -102,7 +113,7 @@ namespace DeviceForge.Client.Screens
             _pendingId = e.pointerId;
             _p0 = _pLast = e.position;
             _longPress?.Pause();
-            if (!d.Placed)
+            if (!d.Placed && !_readOnly)
                 _longPress = schedule.Execute(() =>
                 {
                     if (_pending != (int)k || _pendingId < 0) return;
@@ -122,7 +133,7 @@ namespace DeviceForge.Client.Screens
             int id = _pendingId;
             bool placed = _entries[_pending].Placed;
             ClearPending();
-            if (!placed && Mathf.Abs(d.x) > Mathf.Abs(d.y) && Mathf.Sign(d.x) == Mathf.Sign(TowardBoard))
+            if (!placed && !_readOnly && Mathf.Abs(d.x) > Mathf.Abs(d.y) && Mathf.Sign(d.x) == Mathf.Sign(TowardBoard))
             {
                 BeginDrag?.Invoke(k, id, e.position, true, true);
                 e.StopPropagation();
@@ -138,6 +149,7 @@ namespace DeviceForge.Client.Screens
             ClearPending();
             if (FromInfo(e.target as VisualElement)) return;
             if (placed) { Sfx.Click(); PlacedTap?.Invoke(k); return; }
+            if (_readOnly) { Sfx.Error(); return; }
             Arm?.Invoke(k);
         }
 
@@ -407,7 +419,7 @@ namespace DeviceForge.Client.Screens
         private string Explain(PartKind k, Entry d)
         {
             bool touch = Layout.Touch;
-            return BenchModel.PartBlurb[(int)k] + "\nPlacement: " + BenchModel.PartRule[(int)k] + "." +
+            return (d.Figures != null ? d.Figures + "\n\n" : "") + BenchModel.PartBlurb[(int)k] + "\nPlacement: " + BenchModel.PartRule[(int)k] + "." +
                    (d.Placed
                        ? (touch ? "\n\nAlready on the board: drag it there to move it, or tap it and use Remove." : "\n\nAlready on the board: drag it there to move it, or select it and press Del to take it off.")
                        : (touch ? "\n\nDrag it sideways onto the board, press and hold to pick it up, or tap it and then tap the board. The figures are what it adds to this design."
@@ -427,6 +439,7 @@ namespace DeviceForge.Client.Screens
         public void Set(BenchSnap s, bool readOnly, bool batteryTool, int armed)
         {
             _readOnly = readOnly;
+            _reset = () => Set(s, readOnly, batteryTool, armed);
             for (int k = 0; k < 5; k++)
             {
                 var d = _entries[k];
@@ -451,11 +464,13 @@ namespace DeviceForge.Client.Screens
                 SetPts(d.Pts[1], b2, bp);
                 d.Pts[2].text = bp.Hours < -0.05 ? "−" + (-bp.Hours).ToString("0.0") + " h" : "";
                 d.Pts[2].style.color = Theme.Blue;
-                d.State.text = isArmed ? "ARMED" : bp.Placed ? "ON BOARD" : RuleBadge[k];
+                d.State.text = isArmed ? "PLACING" : bp.Placed ? "ON BOARD" : RuleBadge[k];
                 d.State.style.color = isArmed ? Theme.Amber : bp.Placed ? Theme.Lime : Theme.TextDim;
                 if (Rows)
                 {
-                    d.Tier.text = tier + "  ·  " + bp.W + "×" + bp.H;
+                    d.Tier.text = (_narrow ? "" : tier + "  ·  ") + bp.W + "×" + bp.H;
+                    d.Heat.style.display = _narrow ? DisplayStyle.None : DisplayStyle.Flex;
+                    d.Figures = bp.TierName + "  ·  +" + Kit.BenchMoney(bp.Cost) + "  ·  " + d.Heat.text + "  ·  " + bp.Draw.ToString("0.00") + " W draw";
                     d.Root.style.backgroundColor = isArmed ? Theme.Hex(0x342C1E) : Theme.Raised;
                     Kit.Border(d.Root, isArmed ? Theme.Amber : Theme.Hairline);
                     d.Root.style.borderLeftWidth = 3;
@@ -469,14 +484,15 @@ namespace DeviceForge.Client.Screens
                     d.Root.style.borderLeftWidth = 3;
                     d.Root.style.borderLeftColor = BenchArt.PartAccent((PartKind)k);
                 }
-                d.Root.style.opacity = readOnly ? 0.5f : bp.Placed ? 0.62f : 1f;
+                d.Root.style.opacity = readOnly ? 0.7f : bp.Placed ? 0.82f : 1f;
             }
             var b = s.B;
             _batteryLine.text = Defs.ChemistryName(s.D.CellsTier) + "  ·  " + Kit.BenchMoney(Defs.CellCostPerWh(s.D.CellsTier)) + "/Wh";
             string state = b.BatW > 0 ? b.BatW + " × " + b.BatH + " = " + b.BatteryCells + " cells  ·  " + b.Wh.ToString("0.0") + " Wh" : "NO BATTERY YET";
             if (Rows)
             {
-                _batteryState.text = batteryTool ? "Tap a free cell on the board" : state + "  ·  " + Defs.ChemistryName(s.D.CellsTier);
+                _batteryState.text = _narrow ? (batteryTool ? "Tap a free cell" : b.BatW > 0 ? b.BatteryCells + " cells · " + b.Wh.ToString("0.0") + " Wh" : "NO BATTERY YET")
+                    : batteryTool ? "Tap a free cell on the board" : state + "  ·  " + Defs.ChemistryName(s.D.CellsTier);
                 _batteryAction.text = batteryTool ? "CANCEL" : "PLACE";
             }
             else _batteryState.text = batteryTool ? "PICK A FREE CELL…" : state;
@@ -484,7 +500,7 @@ namespace DeviceForge.Client.Screens
             Kit.Border(_battery, batteryTool ? Theme.Amber : Theme.Hairline);
             _battery.style.borderLeftWidth = 3;
             _battery.style.borderLeftColor = Theme.Blue;
-            _battery.style.opacity = readOnly ? 0.5f : 1f;
+            _battery.style.opacity = readOnly ? 0.7f : 1f;
         }
 
         private static void SetPts(Label l, int axis, BenchPart bp)

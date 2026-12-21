@@ -88,12 +88,24 @@ namespace DeviceForge.Client.Screens
             _scrolledToFront = false;
 
             _frame = PickFrame();
+            root.RegisterCallback<GeometryChangedEvent>(OnRootGeometry);   // the same method registers once
             var area = Shell.ContentSize;
             _ts = TileSize.For(_frame == Frame.Compact, area.x < 640 || area.y < 320);
+            // Wide: the 12 columns share the grid card's width, so the RP and cash line is not cut off
+            if (_frame == Frame.Wide) _ts.W = Mathf.Clamp(Mathf.Floor((area.x - 2 * Theme.T.Pad - 32 - 188) / MaxTiers()) - _ts.Gap, 120, 144);
             root.style.flexDirection = FlexDirection.Column;
             if (_frame == Frame.Compact) BuildCompact(root);
             else BuildFull(root);
             _built = true;
+        }
+
+        /// <summary>
+        /// Shell.ContentSize still holds the previous layout while Layout.Changed fires, so the frame is checked again
+        /// once the new size has really been laid out (a window resize, an iPad split view, a rotation).
+        /// </summary>
+        private void OnRootGeometry(GeometryChangedEvent e)
+        {
+            if (Root != null && e.oldRect.size != e.newRect.size) Root.schedule.Execute(() => { if (Root != null && Root.panel != null) OnLayout(); });
         }
 
         public override void OnLayout()
@@ -494,12 +506,12 @@ namespace DeviceForge.Client.Screens
 
             // header lines
             int ownedTotal = 0, totalTiers = 0, ready = 0;
-            for (int ti = 0; ti < 6; ti++) { ownedTotal += G.S.Tiers[ti] - 1; totalTiers += Defs.Tracks[ti].Tiers - 1; }
+            for (int ti = 0; ti < 6; ti++) { ownedTotal += G.S.Tiers[ti]; totalTiers += Defs.Tracks[ti].Tiers; }
             foreach (var tile in _tiles) if (tile.State == TileState.Available || tile.State == TileState.BaysFull) ready++;
             int busy = 0;
             foreach (var b in G.S.Bays) if (b.Track >= 0) busy++;
             if (_subtitle != null) _subtitle.text = busy + " of " + G.S.Bays.Count + (G.S.Bays.Count == 1 ? " bay" : " bays") + " busy · " + ready + (ready == 1 ? " tier" : " tiers") + " ready to start · " + G.RpPerWeek().ToString("0.0") + " RP a week";
-            if (_summary != null) _summary.text = ownedTotal + " of " + totalTiers + " tiers researched";
+            if (_summary != null) _summary.text = ownedTotal + " of " + totalTiers + " tiers known";
             if (_stripBay != null) RefreshStrip(busy, ownedTotal, totalTiers);
 
             // mini pick
@@ -574,8 +586,9 @@ namespace DeviceForge.Client.Screens
             var body = Kit.Col(0);
             for (int i = 0; i < G.S.Bays.Count; i++)
             {
-                var c = new ResearchBayCard(i, Shell);
+                var c = new ResearchBayCard(i, Shell, true);
                 c.style.marginRight = 0;
+                c.style.flexShrink = 0;
                 c.style.flexGrow = 0;
                 c.style.flexBasis = StyleKeyword.Auto;
                 if (i > 0) c.style.marginTop = Theme.T.Gap;
@@ -583,10 +596,25 @@ namespace DeviceForge.Client.Screens
                 _sheetBays.Add(c);
                 body.Add(c);
             }
-            var hint = Kit.Dim(Layout.Touch ? "To start a project, close this and tap a bright tile, then Start." : "To start a project, close this and pick a bright tile.", Theme.FsSmall);
-            hint.style.marginTop = Theme.T.Gap;
-            body.Add(hint);
-            Shell.OpenSheet(G.S.Bays.Count == 1 ? "Research bay" : "Research bays", body, 560);
+            // an idle bay: one tap back to the grid with the first tier that can start already open in the drawer
+            ResearchTile first = null;
+            if (ResearchModel.FreeBay(G) >= 0)
+                foreach (var x in _tiles) if (x.State == TileState.Available) { first = x; break; }
+            VisualElement sheet = null;
+            if (first != null)
+            {
+                var pick = Kit.Button("Choose a project", () =>
+                {
+                    Shell.CloseModal(sheet);
+                    if (_selected != first) Select(first);
+                }, Kit.BtnKind.Primary);
+                pick.name = "bays-choose";
+                pick.style.marginTop = Theme.T.Gap;
+                pick.style.alignSelf = Align.FlexStart;
+                pick.style.flexShrink = 0;
+                body.Add(pick);
+            }
+            sheet = Shell.OpenSheet(G.S.Bays.Count == 1 ? "Research bay" : "Research bays", body, 560);
         }
 
         private void OpenRpSheet()
@@ -600,12 +628,11 @@ namespace DeviceForge.Client.Screens
         private void OpenFocusSheet()
         {
             if (G == null) return;
-            _sheetFocus = new ResearchFocusCard();
-            _sheetFocus.style.minWidth = 0;
+            _sheetFocus = new ResearchFocusCard(true);
             _sheetFocus.Apply();
             var body = Kit.Col(0);
             body.Add(_sheetFocus);
-            var why = Kit.Dim("Research cash costs more on a track that takes more than its fair share of the last 52 weeks' research cash. RP is never surcharged.", Theme.FsSmall);
+            var why = Kit.Dim("Research cash costs more on a track that takes more than its fair share of the last 52 weeks' research cash. The white tick marks the fair share. RP is never surcharged.", Theme.FsSmall);
             why.style.marginTop = Theme.T.Gap;
             body.Add(why);
             Shell.OpenSheet("Focus surcharge", body, 560);

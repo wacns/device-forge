@@ -22,6 +22,8 @@ namespace DeviceForge.Client.UI
     ///                    element lies inside the screen. The only rule that fails a smoke run.
     ///   R6 overlap       two interactive elements (neither containing the other) overlap by more than 1 u²;
     ///   R6t              two texts overlap by more than 4 u² (unless one has df-overlap-ok)
+    ///   R8 squashed text a text with content whose box collapsed (under 60% of its font size tall): its container shrank
+    ///                    to nothing, so the lines are drawn on top of each other and R6t cannot see it
     /// Interactive = class df-hit (Kit adds it), or Button / Slider / Toggle / TextField, or df-btn, df-tab, df-rail-btn,
     /// df-card--hover; df-hit--exempt opts out. Elements inside scroll bars and inside fields are not counted.
     /// </summary>
@@ -39,6 +41,7 @@ namespace DeviceForge.Client.UI
             var hits = new List<Item>();
             var texts = new List<Item>();
             var drawn = new List<Item>();
+            var squashed = new List<VisualElement>();
             var canvas = new Rect(0, 0, Layout.Canvas.x, Layout.Canvas.y);
             foreach (var s in scopes)
             {
@@ -46,7 +49,7 @@ namespace DeviceForge.Client.UI
                 float op = 1;
                 for (var p = s.hierarchy.parent; p != null; p = p.hierarchy.parent) op *= p.resolvedStyle.opacity;
                 var clip = new Rect(-100000, -100000, 200000, 200000);   // the screen itself is not a clip: R5 looks past it
-                Walk(s, clip, op, false, hits, texts, drawn);
+                Walk(s, clip, op, false, hits, texts, drawn, squashed);
             }
 
             var list = new List<LayoutViolation>();
@@ -73,6 +76,7 @@ namespace DeviceForge.Client.UI
                 if (fs < 12 - 0.01f) add("R3", t.E, t.Vis, F(fs), "12");
                 if (!Inside(t.Vis, safe)) add("R4", t.E, t.Vis, RectStr(t.Vis), "safe " + RectStr(safe));
             }
+            foreach (var q in squashed) add("R8", q, q.worldBound, F(q.layout.height) + " tall", F(q.resolvedStyle.fontSize) + " font");
             foreach (var d in drawn)
                 if (!Inside(d.Vis, canvas)) add("R5", d.E, d.Vis, RectStr(d.Vis), "screen " + RectStr(canvas));
             for (int i = 0; i < hits.Count; i++)
@@ -95,7 +99,7 @@ namespace DeviceForge.Client.UI
             return list;
         }
 
-        private static void Walk(VisualElement e, Rect clip, float opacity, bool inside, List<Item> hits, List<Item> texts, List<Item> drawn)
+        private static void Walk(VisualElement e, Rect clip, float opacity, bool inside, List<Item> hits, List<Item> texts, List<Item> drawn, List<VisualElement> squashed)
         {
             var rs = e.resolvedStyle;
             if (rs.display == DisplayStyle.None) return;
@@ -115,10 +119,13 @@ namespace DeviceForge.Client.UI
                 if (text || IsHit(e) || rs.backgroundColor.a > 0.05f || e is Drawn || e is Image || rs.backgroundImage.texture != null)
                     drawn.Add(new Item { E = e, Vis = vis });
             }
+            var lt = e as TextElement;
+            if (!inside && lt != null && rs.visibility == Visibility.Visible && !string.IsNullOrWhiteSpace(lt.text)
+                && e.layout.width > 0.5f && e.layout.height < rs.fontSize * 0.6f && clip.Contains(wb.center)) squashed.Add(e);
             bool inner = inside || e is Scroller || e is BaseField<string> || e is BaseField<float> || e is BaseField<int> || e is BaseField<bool>;
             var childClip = rs.overflow == Overflow.Hidden ? Intersect(clip, wb) : clip;
             if (childClip.width <= 0 || childClip.height <= 0) return;
-            for (int i = 0; i < e.hierarchy.childCount; i++) Walk(e.hierarchy[i], childClip, opacity, inner, hits, texts, drawn);
+            for (int i = 0; i < e.hierarchy.childCount; i++) Walk(e.hierarchy[i], childClip, opacity, inner, hits, texts, drawn, squashed);
         }
 
         public static bool IsHit(VisualElement e)
@@ -129,7 +136,7 @@ namespace DeviceForge.Client.UI
                 || e.ClassListContains("df-btn") || e.ClassListContains("df-tab") || e.ClassListContains("df-rail-btn") || e.ClassListContains("df-card--hover");
         }
 
-        private static readonly HashSet<string> OverlayNames = new HashSet<string> { "pip-layer", "tip", "toast-layer", "wire-strip" };
+        private static readonly HashSet<string> OverlayNames = new HashSet<string> { "pip-layer", "tip", "toast-layer", "wire-strip", "research-drawer", "shelf-callout" };
 
         /// <summary>The floating layer an element belongs to (Pip, a tip, toasts, the wire strip), or null: layers float over content by design.</summary>
         private static VisualElement Overlay(VisualElement e)

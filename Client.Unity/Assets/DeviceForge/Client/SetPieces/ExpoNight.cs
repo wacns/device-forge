@@ -102,58 +102,74 @@ namespace DeviceForge.Client.SetPieces
 
         public Plinth() { pickingMode = PickingMode.Ignore; }
 
+        private static float Width(float w) { return w * 0.62f; }
+        /// <summary>Half height of the round top, for a stage box this wide.</summary>
+        public static float Round(float w) { return Mathf.Clamp(Width(w) * 0.075f, 8, 18); }
+
         protected override void Draw(Painter2D p, Rect r)
         {
             float cx = r.center.x;
             float top = r.yMin + r.height * PlinthTop;
-            float w = r.width * 0.62f;
-            // light shaft: stacked translucent trapezoids, widest and faintest outside
+            float w = Width(r.width), ry = Round(r.width);
+            float bottom = Mathf.Max(top + 8, r.yMax - 6 - ry);
+            // light shaft: many faint trapezoids, each starting a little lower than the last, so the beam
+            // fades in from above (no cut-off top edge) and has soft sides
             if (Shaft > 0.001f)
             {
-                for (int i = 0; i < 6; i++)
+                const int layers = 32;
+                for (int i = 0; i < layers; i++)
                 {
-                    float k = i / 5f;
-                    float tw = Mathf.Lerp(r.width * 0.10f, r.width * 0.28f, k);
-                    float bw = Mathf.Lerp(w * 0.55f, w * 0.95f, k);
-                    p.fillColor = new Color(1f, 0.95f, 0.82f, Shaft * 0.05f);
+                    float k = i / (layers - 1f), start = 0.55f * k;
+                    float tw = Mathf.Lerp(r.width * 0.04f, r.width * 0.28f, k);
+                    float bw = Mathf.Lerp(w * 0.30f, w * 0.95f, k);
+                    float y = Mathf.Lerp(r.yMin, top, start), sw = Mathf.Lerp(tw, bw, start);
+                    p.fillColor = new Color(1f, 0.95f, 0.82f, Shaft * 0.0105f);
                     p.BeginPath();
-                    p.MoveTo(new Vector2(cx - tw / 2, r.yMin)); p.LineTo(new Vector2(cx + tw / 2, r.yMin));
+                    p.MoveTo(new Vector2(cx - sw / 2, y)); p.LineTo(new Vector2(cx + sw / 2, y));
                     p.LineTo(new Vector2(cx + bw / 2, top)); p.LineTo(new Vector2(cx - bw / 2, top));
                     p.ClosePath(); p.Fill();
                 }
-                // pool of light on the plinth top
-                for (int i = 4; i >= 1; i--) Ellipse(p, new Vector2(cx, top), w * 0.5f * (0.6f + 0.12f * i), 14 + 4 * i, new Color(1f, 0.92f, 0.75f, Shaft * 0.06f));
             }
             float fade = 1 - 0.55f * Dim;
-            // floor shadow
-            Ellipse(p, new Vector2(cx, r.yMax - 6), w * 0.62f, 10, new Color(0, 0, 0, 0.45f * fade));
-            // plinth body
-            var body = new Rect(cx - w / 2, top, w, r.yMax - 10 - top);
-            p.fillColor = Mul(Theme.Hex(0x2A303A), fade);
+            // floor shadow, then the drum: straight sides and a round front edge
+            Ellipse(p, new Vector2(cx, bottom + 4), w * 0.57f, ry * 1.15f, new Color(0, 0, 0, 0.45f * fade));
+            Band(p, cx, w / 2, ry, top, bottom, -1, 1, Mul(Theme.Hex(0x2A303A), fade));
+            // key light from the top left: thin overlapping bands, so the round side shades without steps
+            const int steps = 9;
+            for (int i = 0; i < steps; i++)
+            {
+                float u = i / (float)steps;
+                Band(p, cx, w / 2, ry, top, bottom, -1, -0.9f + 0.7f * u, new Color(1, 1, 1, 0.009f * fade));
+                Band(p, cx, w / 2, ry, top, bottom, 0.1f + 0.85f * u, 1, new Color(0, 0, 0, 0.045f));
+            }
+            // the owner's light strip around the foot, with a soft spill
+            float sh = Mathf.Clamp((bottom - top) * 0.05f, 2.5f, 5), sy = bottom - sh * 2.2f;
+            Band(p, cx, w / 2, ry, sy - sh * 1.5f, sy + sh * 2.2f, -1, 1, new Color(Owner.r, Owner.g, Owner.b, 0.12f * fade));
+            Band(p, cx, w / 2, ry, sy, sy + sh, -1, 1, new Color(Owner.r, Owner.g, Owner.b, 0.85f * fade));
+            Ellipse(p, new Vector2(cx, top), w / 2, ry, Mul(Theme.Hex(0x3A424F), fade));
+            // the pool of light on the top
+            if (Shaft > 0.001f)
+                for (int i = 12; i >= 1; i--) Ellipse(p, new Vector2(cx, top), w * 0.5f * (0.36f + 0.05f * i), ry * (0.36f + 0.05f * i), new Color(1f, 0.92f, 0.75f, Shaft * 0.022f));
+        }
+
+        /// <summary>Part of the drum's side between two heights and two positions across it (-1 left edge .. 1 right edge).</summary>
+        private static void Band(Painter2D p, float cx, float rx, float ry, float y0, float y1, float u0, float u1, Color col)
+        {
+            const int n = 20;
+            p.fillColor = col;
             p.BeginPath();
-            p.MoveTo(new Vector2(body.xMin, body.yMin)); p.LineTo(new Vector2(body.xMax, body.yMin));
-            p.LineTo(new Vector2(body.xMax - 8, body.yMax)); p.LineTo(new Vector2(body.xMin + 8, body.yMax));
+            for (int i = 0; i <= n; i++)
+            {
+                float u = Mathf.Lerp(u0, u1, i / (float)n);
+                var v = new Vector2(cx + rx * u, y0 + ry * Mathf.Sqrt(Mathf.Max(0, 1 - u * u)));
+                if (i == 0) p.MoveTo(v); else p.LineTo(v);
+            }
+            for (int i = n; i >= 0; i--)
+            {
+                float u = Mathf.Lerp(u0, u1, i / (float)n);
+                p.LineTo(new Vector2(cx + rx * u, y1 + ry * Mathf.Sqrt(Mathf.Max(0, 1 - u * u))));
+            }
             p.ClosePath(); p.Fill();
-            // lit left face, shaded right face (key light from the top left)
-            p.fillColor = new Color(1, 1, 1, 0.05f * fade);
-            p.BeginPath();
-            p.MoveTo(new Vector2(body.xMin, body.yMin)); p.LineTo(new Vector2(body.xMin + w * 0.3f, body.yMin));
-            p.LineTo(new Vector2(body.xMin + w * 0.3f, body.yMax)); p.LineTo(new Vector2(body.xMin + 8, body.yMax));
-            p.ClosePath(); p.Fill();
-            p.fillColor = new Color(0, 0, 0, 0.2f);
-            p.BeginPath();
-            p.MoveTo(new Vector2(body.xMax - w * 0.25f, body.yMin)); p.LineTo(new Vector2(body.xMax, body.yMin));
-            p.LineTo(new Vector2(body.xMax - 8, body.yMax)); p.LineTo(new Vector2(body.xMax - w * 0.25f, body.yMax));
-            p.ClosePath(); p.Fill();
-            // top face and the owner's light strip
-            Ellipse(p, new Vector2(cx, top), w / 2, 12, Mul(Theme.Hex(0x3A424F), fade));
-            p.fillColor = new Color(Owner.r, Owner.g, Owner.b, 0.85f * fade);
-            p.BeginPath();
-            float sy = top + (body.height) * 0.28f;
-            p.MoveTo(new Vector2(body.xMin + 4, sy)); p.LineTo(new Vector2(body.xMax - 4, sy));
-            p.LineTo(new Vector2(body.xMax - 5, sy + 4)); p.LineTo(new Vector2(body.xMin + 5, sy + 4));
-            p.ClosePath(); p.Fill();
-            Ellipse(p, new Vector2(cx, sy + 2), w * 0.5f, 10, new Color(Owner.r, Owner.g, Owner.b, 0.12f * fade));
         }
 
         private static Color Mul(Color c, float k) { return new Color(c.r * k, c.g * k, c.b * k, c.a); }
@@ -237,7 +253,8 @@ namespace DeviceForge.Client.SetPieces
             var g = Session.G;
             if (g == null || g.LastAwards.Count == 0) return false;
             var awards = new List<Game.AwardResult>(g.LastAwards);
-            int year = g.Year;
+            // the awards' own year: a replay after the new year still belongs to the show it came from
+            int year = g.S.AwardLog.Count > 0 ? g.S.AwardLog[g.S.AwardLog.Count - 1].Year : g.Year;
             return SetPiece.Run(shell, stage => Build(stage, g, awards, year));
         }
 
@@ -263,7 +280,7 @@ namespace DeviceForge.Client.SetPieces
         {
             public bool Full, Compact;
             public Vector2 O;            // the 1920 x 1080 frame's origin in Safe (Full only)
-            public float TitleTop, TitleFs, RowBottom, WhyBottom, WhySide, ColW, ColMargin, StageH, DevView, Env;
+            public float TitleTop, TitleFs, RowBottom, WhyBottom, WhySide, ColW, ColMargin, StageH, DevView, Env, PlinthTop;
         }
 
         private static Geo Measure(SetPieceStage st)
@@ -276,17 +293,20 @@ namespace DeviceForge.Client.SetPieces
             {
                 g.O = new Vector2((W - 1920) / 2, (H - 1080) / 2);
                 g.TitleTop = g.O.y + 84; g.TitleFs = 60; g.RowBottom = H - (g.O.y + 930); g.WhyBottom = H - (g.O.y + 1000); g.WhySide = g.O.x + 200;
-                g.ColW = 360; g.ColMargin = 30; g.StageH = 470; g.DevView = 280; g.Env = 1;
+                g.ColW = 400; g.ColMargin = 30; g.StageH = 560; g.DevView = 360; g.Env = 1; g.PlinthTop = 0.76f;
                 return g;
             }
-            g.TitleFs = Theme.FsGiant;   // 48 Compact, 72 Regular (never below 32: it wraps instead)
+            // 48 Compact, 72 Regular; smaller when the longest award name would wrap (never below 32), because a second
+            // line would run into the devices
+            g.TitleFs = Mathf.Clamp((W - 2 * st.SkipReserve) / ("DEVICE OF THE YEAR".Length * 0.6f), Mathf.Min(32, Theme.FsGiant), Theme.FsGiant);
             float titleBlock, captions;
             if (g.Compact)
             {
-                g.TitleTop = Theme.T.FsTiny * 1.3f + 4; g.RowBottom = 40;   // under the caps line (they would touch at 640 u) g.WhyBottom = 0; g.WhySide = 0;
+                g.TitleTop = Theme.T.FsTiny * 1.3f + 4;   // under the caps line (they would touch at 640 u)
+                g.RowBottom = 28; g.WhyBottom = 0; g.WhySide = 0;
                 g.ColMargin = 6;
                 g.ColW = Mathf.Min(240, (W - 6 * g.ColMargin) / 3);
-                titleBlock = Theme.T.FsTiny * 1.3f + Theme.T.FsGiant * 1.15f + Theme.T.Fs * 1.3f + 8;
+                titleBlock = Theme.T.FsTiny * 1.3f + g.TitleFs * 1.3f + Theme.T.Fs * 1.4f + 8;
                 captions = Theme.T.FsBig * 1.2f + 2 * Theme.T.FsSmall * 1.3f + 8;
                 g.Env = 0.6f;
             }
@@ -294,13 +314,14 @@ namespace DeviceForge.Client.SetPieces
             {
                 g.TitleTop = 16; g.RowBottom = 84; g.WhyBottom = 16; g.WhySide = 80;
                 g.ColMargin = 20;
-                g.ColW = Mathf.Min(320, (W - 6 * g.ColMargin) / 3);
-                titleBlock = Theme.T.FsTiny * 1.3f + Theme.T.FsGiant * 1.15f + Theme.T.Fs * 1.3f + 16;
+                g.ColW = Mathf.Min(360, (W - 6 * g.ColMargin) / 3);
+                titleBlock = Theme.T.FsTiny * 1.3f + g.TitleFs * 1.3f + Theme.T.Fs * 1.4f + 16;
                 captions = Theme.T.FsBig * 1.2f + 2 * Theme.T.FsSmall * 1.3f + 12;
                 g.Env = 0.85f;
             }
-            g.StageH = Mathf.Clamp(H - g.RowBottom - captions - g.TitleTop - titleBlock - 8, 110, 470);
-            g.DevView = Mathf.Min(g.ColW * 0.95f, g.StageH * 0.78f, 280);
+            g.StageH = Mathf.Clamp(H - g.RowBottom - captions - g.TitleTop - titleBlock - 8, 110, 560);
+            g.PlinthTop = g.Compact ? 0.72f : 0.76f;
+            g.DevView = Mathf.Min(g.ColW * 0.95f, g.StageH * 0.78f, 360);
             return g;
         }
 
@@ -468,6 +489,7 @@ namespace DeviceForge.Client.SetPieces
             var cols = new List<VisualElement>();
             var plinths = new List<Plinth>();
             var devices = new List<VisualElement>();
+            var captions = new List<VisualElement[]>();
             var winChips = new List<VisualElement>();
             int winIdx = 0;
             for (int i = 0; i < noms.Count; i++)
@@ -482,23 +504,30 @@ namespace DeviceForge.Client.SetPieces
                 var stageBox = new VisualElement();
                 stageBox.style.width = sw; stageBox.style.height = sh;
                 stageBox.pickingMode = PickingMode.Ignore;
-                var pl = new Plinth { Owner = oc };
+                var pl = new Plinth { Owner = oc, PlinthTop = geo.PlinthTop };
                 pl.style.position = Position.Absolute; pl.style.left = 0; pl.style.right = 0; pl.style.top = 0; pl.style.bottom = 0;
                 stageBox.Add(pl);
-                var dev = new SetPieceDeviceFront { Design = p.Design };
+                // the same studio render the cards use; the drawn front only when there is no 3D
+                var thumb = SetPiece.Preview != null && p.Design != null ? SetPiece.Preview.Thumbnail(p.Design, SetPiece.ShellColor(p.Design), 512) : null;
+                VisualElement dev;
+                if (thumb != null)
+                {
+                    dev = new VisualElement();
+                    dev.style.backgroundImage = new StyleBackground(thumb);
+                }
+                else dev = new SetPieceDeviceFront { Design = p.Design };
                 dev.style.position = Position.Absolute;
                 dev.style.width = dv; dev.style.height = dv;
                 dev.style.left = (sw - dv) / 2;
-                dev.style.top = sh * pl.PlinthTop + 4 - (p.Design != null ? SetPiece.BodyRect(p.Design, dv).yMax : dv * 0.93f);
+                dev.style.top = sh * pl.PlinthTop + 4 - (thumb != null ? dv * SetPiece.BaseFraction(p.Design) : p.Design != null ? SetPiece.BodyRect(p.Design, dv).yMax : dv * 0.93f);
                 dev.pickingMode = PickingMode.Ignore;
                 stageBox.Add(dev);
+                // on the front of the plinth like a plaque: above the device it would cover the lifted winner
                 var chip = Kit.Chip("WINNER", Theme.Amber, true);
-                chip.style.position = Position.Absolute; chip.style.top = geo.Compact ? 0 : 30;
                 var chipWrap = new VisualElement();
-                chipWrap.style.position = Position.Absolute; chipWrap.style.left = 0; chipWrap.style.right = 0; chipWrap.style.top = geo.Compact ? 0 : 30;
+                chipWrap.style.position = Position.Absolute; chipWrap.style.left = 0; chipWrap.style.right = 0; chipWrap.style.top = sh * pl.PlinthTop + Mathf.Max(Plinth.Round(sw) + 2, (sh * (1 - pl.PlinthTop) + Plinth.Round(sw) - 6 - Theme.T.Chip) / 2);
                 chipWrap.style.alignItems = Align.Center;
                 chipWrap.pickingMode = PickingMode.Ignore;
-                chip.style.position = Position.Relative; chip.style.top = 0;
                 chipWrap.Add(chip);
                 chipWrap.style.opacity = 0;
                 stageBox.Add(chipWrap);
@@ -506,16 +535,18 @@ namespace DeviceForge.Client.SetPieces
                 var nm = Kit.Display(p.Name, Theme.FsBig, Theme.Text, true);
                 nm.style.marginTop = Theme.Sp(8);
                 col.Add(nm);
-                col.Add(Kit.Display(g.OwnerName(p.Owner), Theme.FsSmall, oc));
+                var own = Kit.Display(g.OwnerName(p.Owner), Theme.FsSmall, oc);
+                col.Add(own);
                 var met = Kit.Display(Metric(a.Award, p) + " · " + Game.Money(p.Price), Theme.FsSmall, Theme.TextDim);
                 met.style.unityTextAlign = TextAnchor.MiddleCenter;
                 col.Add(met);
                 row.Add(col);
+                captions.Add(new VisualElement[] { nm, own, met });
                 cols.Add(col); plinths.Add(pl); devices.Add(dev); winChips.Add(chipWrap);
             }
 
             float ew = 180 * geo.Env, eh = 150 * geo.Env;
-            float envTop = geo.Full ? geo.O.y + 240 : geo.TitleTop + Theme.T.FsTiny * 1.3f + Theme.T.FsGiant * 1.15f + Theme.T.Fs * 1.3f + 12;
+            float envTop = geo.Full ? geo.O.y + 240 : geo.TitleTop + Theme.T.FsTiny * 1.3f + geo.TitleFs * 1.3f + Theme.T.Fs * 1.4f + 12;
             var env = new Envelope();
             env.style.position = Position.Absolute;
             env.style.width = ew; env.style.height = eh;
@@ -554,9 +585,17 @@ namespace DeviceForge.Client.SetPieces
                     }
                     else
                     {
-                        var c = cols[i];
-                        if (relay) { pl.Dim = 1; pl.Redraw(); c.style.opacity = 0.45f; }
-                        else Tween.To(0.5f, k => { pl.Dim = k; pl.Redraw(); c.style.opacity = 1 - 0.55f * k; }, Tween.OutCubic, null, 0, pl);
+                        // darken, do not fade: a see-through device would show the plinth behind it
+                        int li = i;
+                        Action<float> dim = k =>
+                        {
+                            pl.Dim = k; pl.Redraw();
+                            float v = 1 - 0.5f * k;
+                            if (dev is SetPieceDeviceFront) dev.style.opacity = v; else dev.style.unityBackgroundImageTintColor = new Color(v, v, v, 1);
+                            foreach (var cap in captions[li]) cap.style.opacity = 1 - 0.35f * k;
+                        };
+                        if (relay) dim(1);
+                        else Tween.To(0.5f, dim, Tween.OutCubic, null, 0, pl);
                     }
                 }
                 if (relay) return;
@@ -579,7 +618,7 @@ namespace DeviceForge.Client.SetPieces
             Action end = () =>
             {
                 if (n.AwardEnded) return;
-                foreach (var c in cols) { Tween.Cancel(c); c.style.opacity = c == cols[winIdx] ? 1 : 0.45f; c.style.translate = new Translate(0, 0); }
+                foreach (var c in cols) { Tween.Cancel(c); c.style.opacity = 1; c.style.translate = new Translate(0, 0); }
                 lift_();
                 Tween.Cancel(why);
                 if (!string.IsNullOrEmpty(whyText)) { why.text = whyText; why.style.opacity = 1; }

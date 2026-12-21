@@ -117,14 +117,16 @@ namespace DeviceForge.Client.SetPieces
             float W = st.W, H = st.H;
             bool compact = st.Compact || W < 760 || H < 480;
             float S, cx, vy, view, pedTop;
+            // the device stands on the pedestal: its base is at this fraction of the square view
+            float stand = SetPiece.Preview != null ? SetPiece.BaseFraction(d) : SetPiece.BodyRect(d, 1).yMax;
             var o = Vector2.zero;   // the 1920 x 1080 frame's origin in Safe (Wide / Regular)
             if (compact)
             {
-                view = Mathf.Round(H * 0.6f);
+                view = Mathf.Round(H * 0.64f);
                 S = view / 560f;
                 cx = W / 2;
                 vy = Mathf.Max(Theme.T.FsTiny + Theme.T.FsHuge * 1.15f + 6, H * 0.13f);
-                pedTop = vy + view - 40 * S;
+                pedTop = vy + view * stand - 4 * S;
             }
             else
             {
@@ -133,7 +135,7 @@ namespace DeviceForge.Client.SetPieces
                 view = 560 * S;
                 cx = o.x + 960 * S;
                 pedTop = o.y + 760 * S;
-                vy = pedTop - view + 40 * S;
+                vy = pedTop - view * stand + 4 * S;
             }
             Func<float, float, Vector2> F = (x, y) => new Vector2(o.x + x * S, o.y + y * S);
 
@@ -169,7 +171,7 @@ namespace DeviceForge.Client.SetPieces
             float calloutW;
             if (compact)
             {
-                float side = view * 0.5f + Mathf.Max(28, view * 0.14f);
+                float side = view * 0.42f + Mathf.Max(24, view * 0.12f);
                 ends = new[] { new Vector2(cx - side, vy + view * 0.34f), new Vector2(cx + side, vy + view * 0.62f) };
                 calloutW = Mathf.Min(220, cx - side - 8);
             }
@@ -204,7 +206,7 @@ namespace DeviceForge.Client.SetPieces
                 var anchor = anchors[bi];
                 bool leftSide = ends[i].x < cx;
                 leaders.Add(anchor, ends[i]);
-                var c = Callout(g, p, b, k, st.Wide);
+                var c = Callout(g, p, b, k, st.Wide, compact);
                 c.style.position = Position.Absolute;
                 c.style.top = ends[i].y - (compact ? 22 : 34);
                 c.style.maxWidth = calloutW;
@@ -218,7 +220,7 @@ namespace DeviceForge.Client.SetPieces
             var priceBox = new VisualElement();
             priceBox.style.position = Position.Absolute;
             priceBox.style.left = 0; priceBox.style.right = 0;
-            priceBox.style.top = compact ? pedTop + 66 * S : o.y + 830 * S;
+            priceBox.style.top = pedTop + (LaunchGarage.PedH + 26) * S + (compact ? 2 : 6 * S);   // under the pedestal, never on it
             priceBox.style.alignItems = Align.Center;
             priceBox.pickingMode = PickingMode.Ignore;
             var priceCaps = Kit.Caps("Launch price · " + Defs.BandNames[Mathf.Clamp(p.Band, 0, 2)], Theme.TextDim);
@@ -263,10 +265,11 @@ namespace DeviceForge.Client.SetPieces
 
             // the caps line, On sale now, and the name
             float reserve = st.SkipReserve;
-            var kicker = Kit.Caps(g.S.CompanyName + " presents", Theme.TextDim);
+            var kicker = Kit.Caps(g.S.CompanyName + " presents", Theme.Text);   // it sits in the spotlight: dim grey would vanish
             safe.Add(SetPiece.Centered(kicker, compact ? 0 : o.y + 60 * S, reserve));
             var onSale = SetPiece.Headline("ON SALE NOW", SetPiece.Fs(84, compact ? Theme.FsHuge : Theme.FsGiant), Theme.Amber);
             onSale.style.rotate = new Rotate(new Angle(-3));
+            onSale.AddToClassList("df-overlap-ok");   // tilted: only its bounding box reaches the line above
             onSale.style.opacity = 0;
             safe.Add(SetPiece.Centered(onSale, compact ? Theme.T.FsTiny + 4 : o.y + 96 * S, reserve));
             var name = SetPiece.Headline(p.Name.ToUpperInvariant(), SetPiece.Fs(44, Theme.FsTitle), Theme.Text);
@@ -408,7 +411,7 @@ namespace DeviceForge.Client.SetPieces
             }
         }
 
-        private static VisualElement Callout(Game g, Product p, BenchResult b, int k, bool wide)
+        private static VisualElement Callout(Game g, Product p, BenchResult b, int k, bool wide, bool compact)
         {
             var d = p.Design;
             string head, sub;
@@ -450,7 +453,7 @@ namespace DeviceForge.Client.SetPieces
             var c = Kit.Col(2);
             c.style.borderLeftWidth = 3; c.style.borderLeftColor = Theme.Axis[k];
             c.style.paddingLeft = Theme.Sp(12);
-            c.Add(Kit.Caps(Defs.AxisNames[k] + " · " + Math.Round(ratio * 100) + "% of the median", Theme.Axis[k]));
+            c.Add(Kit.Caps(Defs.AxisNames[k] + " · " + Math.Round(ratio * 100) + (compact ? "% of median" : "% of the median"), Theme.Axis[k]));
             c.Add(Kit.Display(head, wide ? 30 : Theme.FsBig, Theme.Text, true));   // Compact 18, Regular 22
             c.Add(Kit.Dim(sub, Theme.FsSmall));
             c.pickingMode = PickingMode.Ignore;
@@ -466,6 +469,8 @@ namespace DeviceForge.Client.SetPieces
     /// </summary>
     public sealed class LaunchGarage : Drawn
     {
+        /// <summary>Height of the pedestal's side (picture units); its front edge reaches 26 lower.</summary>
+        public const float PedH = 40;
         public float Lights = 1;   // 1 work lights on, 0 lights down
         public float Spot;         // spotlight 0..1
         public Vector2 Ped = new Vector2(960, 760);
@@ -491,8 +496,8 @@ namespace DeviceForge.Client.SetPieces
             Line(p, P(1500, 80), P(1500, 720), Color.Lerp(wall, Color.black, 0.5f), Mathf.Max(1.5f, 6 * s));
             // pegboard and shelf hints on the side walls
             for (float x = 90; x < 340; x += 26) for (float y = 210; y < 470; y += 26) Circle(p, P(x, y), Mathf.Max(0.8f, 2 * s), Color.Lerp(wall, Color.black, 0.4f));
-            FillRoundRect(p, new Rect(P(1590, 300), new Vector2(260 * s, 10 * s)), 2, Color.Lerp(wall, Theme.Copper, 0.25f));
-            FillRoundRect(p, new Rect(P(1590, 430), new Vector2(260 * s, 10 * s)), 2, Color.Lerp(wall, Theme.Copper, 0.25f));
+            FillRoundRect(p, new Rect(P(1590, 190), new Vector2(260 * s, 10 * s)), 2, Color.Lerp(wall, Theme.Copper, 0.25f));
+            FillRoundRect(p, new Rect(P(1590, 262), new Vector2(260 * s, 10 * s)), 2, Color.Lerp(wall, Theme.Copper, 0.25f));
             // floor, with perspective joints running to the bottom edge
             Quad(p, new Vector2(r.xMin, horizon), new Vector2(r.xMax, horizon), new Vector2(r.xMax, r.yMax), new Vector2(r.xMin, r.yMax), floor);
             Line(p, new Vector2(r.xMin, horizon), new Vector2(r.xMax, horizon), Color.Lerp(floor, Color.white, 0.08f), Mathf.Max(1, 2 * s));
@@ -507,23 +512,30 @@ namespace DeviceForge.Client.SetPieces
             if (Spot > 0.001f)
             {
                 // the cone, built from layered translucent trapezoids, from the top edge to the floor
-                var bottom = P(960, 790).y;
-                for (int i = 0; i < 10; i++)
+                // many thin layers with rounded feet, so neither the sides nor the floor edge show steps
+                const int n = 28;
+                for (int i = 0; i < n; i++)
                 {
-                    float k = i / 10f;
-                    float top = (40 + 30 * k) * s, bot = (300 - 18 * i) * s;
-                    Quad(p, new Vector2(ped.x - top, r.yMin), new Vector2(ped.x + top, r.yMin), new Vector2(ped.x + bot, bottom), new Vector2(ped.x - bot, bottom), new Color(1f, 0.93f, 0.78f, 0.022f * Spot));
+                    float k = i / (float)(n - 1);
+                    float top = Mathf.Lerp(76, 30, k) * s, bot = Mathf.Lerp(310, 120, k) * s;
+                    float y = P(960, Mathf.Lerp(782, 762, k)).y, dip = Mathf.Lerp(70, 34, k) * s;
+                    p.fillColor = new Color(1f, 0.93f, 0.78f, 0.0088f * Spot);
+                    p.BeginPath();
+                    p.MoveTo(new Vector2(ped.x - top, r.yMin)); p.LineTo(new Vector2(ped.x + top, r.yMin));
+                    p.LineTo(new Vector2(ped.x + bot, y));
+                    p.BezierCurveTo(new Vector2(ped.x + bot * 0.8f, y + dip), new Vector2(ped.x - bot * 0.8f, y + dip), new Vector2(ped.x - bot, y));
+                    p.ClosePath(); p.Fill();
                 }
             }
             // the pedestal
             float lit = 0.3f + 0.7f * Mathf.Max(Spot, Lights * 0.5f);
             var side = Color.Lerp(Theme.Hex(0x15171B), Theme.Hex(0x3A3F48), lit);
             var top2 = Color.Lerp(Theme.Hex(0x1C1F24), Theme.Hex(0x5A616D), lit);
-            Quad(p, P(800, 760), P(1120, 760), P(1120, 830), P(800, 830), side);
-            p.fillColor = side; Ellipse(p, P(960, 830), 160 * s, 26 * s);
+            Quad(p, P(800, 760), P(1120, 760), P(1120, 760 + PedH), P(800, 760 + PedH), side);
+            p.fillColor = side; Ellipse(p, P(960, 760 + PedH), 160 * s, 26 * s);
             p.fillColor = top2; Ellipse(p, P(960, 760), 160 * s, 26 * s);
-            Line(p, P(800, 760), P(800, 830), new Color(0, 0, 0, 0.3f), Mathf.Max(1, 2 * s));
-            Line(p, P(1120, 760), P(1120, 830), new Color(1, 1, 1, 0.08f * lit), Mathf.Max(1, 2 * s));
+            Line(p, P(800, 760), P(800, 760 + PedH), new Color(0, 0, 0, 0.3f), Mathf.Max(1, 2 * s));
+            Line(p, P(1120, 760), P(1120, 760 + PedH), new Color(1, 1, 1, 0.08f * lit), Mathf.Max(1, 2 * s));
         }
 
         private static void Quad(Painter2D p, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color col)

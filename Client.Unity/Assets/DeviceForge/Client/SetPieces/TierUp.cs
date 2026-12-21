@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using DeviceForge.Client.App;
+using DeviceForge.Client.Lab;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
 using UnityEngine;
@@ -9,155 +10,74 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.SetPieces
 {
     /// <summary>
-    /// A small vector lab for the Tier-up set piece: back wall, floor and the props the design lists
-    /// for each facility (§11.2). Each prop has a drop value (0 = above, 1 = in place) so they can
-    /// fall in on staggered springs. Shelved devices and trophies carry over between tiers.
+    /// The lab illustration (Lab/LabScene, the art Home shows) for one facility, filling the whole screen: the bare
+    /// room, then its furniture (<see cref="Drop"/>) and its lamps (<see cref="Lamps"/>). The layers paint once;
+    /// the set piece only moves and fades them.
     /// </summary>
-    public sealed class TierUpLab : Drawn
+    public sealed class TierUpLab : VisualElement
     {
-        public int Tier = 1;
-        public float[] Drop = new float[8];
-        public readonly List<Color> Devices = new List<Color>();
-        public int Trophies;
-        public float Glow = 1;
+        private readonly VisualElement _props, _light;
 
-        public int PropCount { get { return Tier <= 1 ? 4 : 6; } }
-
-        public void SetAll(float v) { for (int i = 0; i < Drop.Length; i++) Drop[i] = v; Redraw(); }
-
-        protected override void Draw(Painter2D p, Rect r)
+        public TierUpLab(Game g, int tier)
         {
-            // scene space is 1600 x 800, letterboxed into r
-            float s = Mathf.Min(r.width / 1600f, r.height / 800f);
-            var o = new Vector2(r.center.x - 800 * s, r.center.y - 400 * s);
-            Vector2 P(float x, float y) { return o + new Vector2(x * s, y * s); }
-            Rect R(float x, float y, float w, float h) { return new Rect(o.x + x * s, o.y + y * s, w * s, h * s); }
-
-            bool garage = Tier <= 1;
-            var wall = garage ? Theme.Hex(0x1E2229) : Theme.Hex(0x232831);
-            var floor = garage ? Theme.Hex(0x15181D) : Theme.Hex(0x1A1D22);
-            FillRoundRect(p, R(0, 0, 1600, 800), 18 * s, wall);
-            p.fillColor = floor;
-            p.BeginPath(); p.MoveTo(P(0, 600)); p.LineTo(P(1600, 600)); p.LineTo(P(1600, 800)); p.LineTo(P(0, 800)); p.ClosePath(); p.Fill();
-            Line(p, P(0, 600), P(1600, 600), Theme.Hairline, 2 * s);
-            // (no lamp pool: Painter2D's translucent fills read as a flat disc or rug here, not as light)
-            _ = Glow;
-
-            for (int i = 0; i < PropCount; i++)
-            {
-                float d = Mathf.Clamp(Drop[i], -0.3f, 1.3f);
-                if (d <= 0.001f) continue;
-                float dy = (1 - d) * -160;
-                if (garage) GarageProp(p, i, dy, s, P, R);
-                else WorkshopProp(p, i, dy, s, P, R);
-            }
+            pickingMode = PickingMode.Ignore;
+            style.position = Position.Absolute;
+            style.left = 0; style.right = 0; style.top = 0; style.bottom = 0;
+            var m = Model(g, tier);
+            Layer(pen => LabScene.Room(pen, m));
+            Layer(pen => LabScene.RoomLive(pen, m));
+            _props = Layer(pen => LabScene.Props(pen, m));
+            _light = Layer(pen => LabScene.Light(pen, m));
+            Layer(LabScene.Vignette);
+            // a dark foot for the facility's name
+            Layer(pen => new Sk(pen).RectGrad(-200, 600, LabScene.W + 400, LabScene.H - 560, new Color(0.03f, 0.035f, 0.045f, 0f), new Color(0.03f, 0.035f, 0.045f, 0.8f), 24));
         }
 
-        private void GarageProp(Painter2D p, int i, float dy, float s, Func<float, float, Vector2> P, Func<float, float, float, float, Rect> R)
+        private VisualElement Layer(Action<ILabPen> paint)
         {
-            switch (i)
-            {
-                case 0: // roller door with a night street through the gap
-                    FillRoundRect(p, R(80, 120 + dy, 520, 480), 6 * s, Theme.Hex(0x2A2F38));
-                    for (int k = 0; k < 14; k++) Line(p, P(90, 140 + k * 30 + dy), P(590, 140 + k * 30 + dy), Theme.Hex(0x343A45), 3 * s);
-                    FillRoundRect(p, R(80, 560 + dy, 520, 40), 2 * s, Theme.Hex(0x0E1420));
-                    Circle(p, P(470, 580 + dy), 10 * s, new Color(1f, 0.8f, 0.4f, 0.8f));
-                    break;
-                case 1: // folding bench
-                    FillRoundRect(p, R(660, 440 + dy, 520, 26), 4 * s, Theme.Copper);
-                    Line(p, P(700, 466 + dy), P(760, 600 + dy), Theme.Hex(0x6B7380), 8 * s);
-                    Line(p, P(760, 466 + dy), P(700, 600 + dy), Theme.Hex(0x6B7380), 8 * s);
-                    Line(p, P(1080, 466 + dy), P(1140, 600 + dy), Theme.Hex(0x6B7380), 8 * s);
-                    Line(p, P(1140, 466 + dy), P(1080, 600 + dy), Theme.Hex(0x6B7380), 8 * s);
-                    FillRoundRect(p, R(760, 410 + dy, 120, 30), 4 * s, Theme.BoardGreen);
-                    FillRoundRect(p, R(900, 420 + dy, 60, 20), 3 * s, Theme.Raised2);
-                    break;
-                case 2: // lamp
-                    Line(p, P(1120, 440 + dy), P(1060, 300 + dy), Theme.Hex(0x8C96A3), 6 * s);
-                    Line(p, P(1060, 300 + dy), P(960, 330 + dy), Theme.Hex(0x8C96A3), 6 * s);
-                    p.fillColor = Theme.Amber;
-                    p.BeginPath(); p.MoveTo(P(930, 320 + dy)); p.LineTo(P(990, 300 + dy)); p.LineTo(P(1000, 350 + dy)); p.LineTo(P(940, 370 + dy)); p.ClosePath(); p.Fill();
-                    break;
-                case 3: Shelf(p, 1260, 300, 260, dy, s, P, R); break;
-            }
+            var e = new VisualElement();
+            e.usageHints = UsageHints.DynamicTransform;
+            e.pickingMode = PickingMode.Ignore;
+            e.style.position = Position.Absolute;
+            e.style.left = -LabView.Over; e.style.top = -LabView.Over; e.style.right = -LabView.Over; e.style.bottom = -LabView.Over;
+            e.Add(new SceneCanvas(paint));
+            Add(e);
+            return e;
         }
 
-        private void WorkshopProp(Painter2D p, int i, float dy, float s, Func<float, float, Vector2> P, Func<float, float, float, float, Rect> R)
+        /// <summary>The benches and what is on them: 0 = up out of the way and invisible, 1 = in place (may overshoot).</summary>
+        public void Drop(float k)
         {
-            switch (i)
-            {
-                case 0: // pegboard wall with tools
-                    FillRoundRect(p, R(80, 110 + dy, 480, 300), 8 * s, Theme.Hex(0x6E5A40));
-                    for (int x = 0; x < 15; x++) for (int y = 0; y < 9; y++) Circle(p, P(104 + x * 31, 132 + y * 31 + dy), 3 * s, Theme.Hex(0x4A3C2A));
-                    Line(p, P(150, 160 + dy), P(150, 300 + dy), Theme.Hex(0xC9CED6), 8 * s);
-                    Line(p, P(220, 160 + dy), P(250, 280 + dy), Theme.Amber, 8 * s);
-                    Circle(p, P(330, 220 + dy), 34 * s, Theme.Hex(0x2E3440));
-                    FillRoundRect(p, R(420, 160 + dy, 90, 140), 6 * s, Theme.Red);
-                    break;
-                case 1: // whiteboard of research
-                    FillRoundRect(p, R(620, 120 + dy, 420, 250), 6 * s, Theme.Hex(0xE6E1D6));
-                    StrokeRoundRect(p, R(620, 120 + dy, 420, 250), 6 * s, Theme.Hex(0x8A8F99), 4 * s);
-                    for (int k = 0; k < 4; k++) Line(p, P(650, 160 + k * 46 + dy), P(650 + 120 + 60 * ((k * 7) % 4), 160 + k * 46 + dy), k % 2 == 0 ? Theme.Blue : Theme.Red, 4 * s);
-                    p.strokeColor = Theme.Teal; p.lineWidth = 4 * s;
-                    p.BeginPath(); p.MoveTo(P(860, 330 + dy)); p.LineTo(P(920, 280 + dy)); p.LineTo(P(960, 300 + dy)); p.LineTo(P(1010, 210 + dy)); p.Stroke();
-                    break;
-                case 2: // long bench
-                    FillRoundRect(p, R(560, 440 + dy, 640, 30), 4 * s, Theme.Copper);
-                    FillRoundRect(p, R(590, 470 + dy, 30, 130), 3 * s, Theme.Hex(0x4A3C2A));
-                    FillRoundRect(p, R(1140, 470 + dy, 30, 130), 3 * s, Theme.Hex(0x4A3C2A));
-                    FillRoundRect(p, R(660, 405 + dy, 140, 35), 4 * s, Theme.BoardGreen);
-                    FillRoundRect(p, R(840, 395 + dy, 120, 45), 4 * s, Theme.Raised2);
-                    FillRoundRect(p, R(850, 402 + dy, 100, 26), 3 * s, Theme.Hex(0x2EC4B6, 0.5f));
-                    break;
-                case 3: // lamp
-                    Line(p, P(1160, 440 + dy), P(1100, 290 + dy), Theme.Hex(0x8C96A3), 6 * s);
-                    Line(p, P(1100, 290 + dy), P(1000, 320 + dy), Theme.Hex(0x8C96A3), 6 * s);
-                    p.fillColor = Theme.Amber;
-                    p.BeginPath(); p.MoveTo(P(970, 310 + dy)); p.LineTo(P(1030, 290 + dy)); p.LineTo(P(1040, 340 + dy)); p.LineTo(P(980, 360 + dy)); p.ClosePath(); p.Fill();
-                    break;
-                case 4: Shelf(p, 1260, 180, 280, dy, s, P, R); Shelf(p, 1260, 330, 280, dy, s, P, R, true); break;
-                case 5: // window on the street
-                    FillRoundRect(p, R(1260, 430 + dy, 280, 150), 6 * s, Theme.Hex(0x0E1420));
-                    StrokeRoundRect(p, R(1260, 430 + dy, 280, 150), 6 * s, Theme.Hex(0x3A4250), 6 * s);
-                    Line(p, P(1400, 430 + dy), P(1400, 580 + dy), Theme.Hex(0x3A4250), 6 * s);
-                    Circle(p, P(1320, 470 + dy), 6 * s, new Color(1f, 0.85f, 0.5f, 0.9f));
-                    Circle(p, P(1480, 500 + dy), 4 * s, new Color(1f, 0.85f, 0.5f, 0.7f));
-                    break;
-            }
+            _props.style.opacity = Mathf.Clamp01(k * 3);
+            _props.style.translate = new Translate(0, -90 * (1 - k));
         }
 
-        /// <summary>A shelf plank with your shipped devices (and trophies on the second shelf).</summary>
-        private void Shelf(Painter2D p, float x, float y, float w, float dy, float s, Func<float, float, Vector2> P, Func<float, float, float, float, Rect> R, bool trophies = false)
+        /// <summary>The lamps, 0..1.</summary>
+        public void Lamps(float k) { _light.style.opacity = Mathf.Clamp01(k); }
+
+        public void SetAll(float k) { Drop(k); Lamps(k); }
+
+        private static LabModel Model(Game g, int tier)
         {
-            FillRoundRect(p, R(x, y + dy, w, 14), 3 * s, Theme.Hex(0x5E4A35));
-            if (!trophies)
+            var s = g.S;
+            var m = new LabModel { Facility = Mathf.Max(1, tier), Era = Defs.EraOfYear(g.Year), Year = g.Year, Trophies = s.Trophies.Count, Company = Theme.Company(s.CompanyColor) };
+            m.Month = Mathf.Clamp((int)((g.WeekOfYear - 1) / (52f / 12f)), 0, 11);
+            for (int t = 0; t < 6 && t < s.Tiers.Length; t++) { m.Tiers[t] = s.Tiers[t]; m.MaxTiers[t] = Defs.Tracks[t].Tiers; m.TrackShort[t] = Defs.Tracks[t].Short; }
+            var shipped = new List<Product>();
+            foreach (var p in s.Products) if (p.Owner < 0 && p.LaunchWeek >= 0 && p.Design != null) shipped.Add(p);
+            shipped.Sort((a, b) => a.LaunchWeek.CompareTo(b.LaunchWeek));
+            for (int i = Mathf.Max(0, shipped.Count - LabScene.ShelfCapacity(m)); i < shipped.Count; i++)
             {
-                int n = Mathf.Min(8, Devices.Count);
-                for (int k = 0; k < n; k++)
-                {
-                    var c = Devices[k];
-                    FillRoundRect(p, R(x + 14 + k * 32, y - 62 + dy, 24, 60), 5 * s, c);
-                    FillRoundRect(p, R(x + 18 + k * 32, y - 56 + dy, 16, 20), 2 * s, Theme.Hex(0x9BD94C, 0.5f));
-                }
+                var d = shipped[i].Design;
+                m.Shelf.Add(new ShelfDevice { Shell = SetPiece.ShellColor(d), Aspect = d.W > 1 ? (float)(d.H / d.W) : 2.3f, OnSale = g.OnSale(shipped[i]) });
             }
-            else
-            {
-                int n = Mathf.Min(6, Trophies);
-                for (int k = 0; k < n; k++)
-                {
-                    float cx = x + 30 + k * 42;
-                    p.fillColor = Theme.Amber;
-                    p.BeginPath(); p.MoveTo(P(cx - 14, y - 50 + dy)); p.LineTo(P(cx + 14, y - 50 + dy)); p.LineTo(P(cx + 8, y - 24 + dy)); p.LineTo(P(cx - 8, y - 24 + dy)); p.ClosePath(); p.Fill();
-                    FillRoundRect(p, R(cx - 3, y - 26 + dy, 6, 14), 1, Theme.AmberDeep);
-                    FillRoundRect(p, R(cx - 12, y - 12 + dy, 24, 10), 2, Theme.AmberDeep);
-                }
-            }
+            return m;
         }
     }
 
     /// <summary>
-    /// Tier-up (§13.3 moment 5, 6 s; short 2 s): push in on the old lab, white-out, the new lab's props
-    /// drop in on springs 40 ms apart, the facility name, then an unlock card listing what is new.
+    /// Tier-up (§13.3 moment 5, 6 s; short 2 s): push in on the old lab, white-out, the new lab's
+    /// furniture drops in on a spring and its lamps flicker on, the facility name, then an unlock card listing what is new.
     /// </summary>
     public static class TierUp
     {
@@ -190,20 +110,17 @@ namespace DeviceForge.Client.SetPieces
             var safe = stage.Safe;
 
             // ---- geometry (LAYOUT §4.10). Wide: today's insets (80 / 70 / 150). Regular: giant 72, card 380.
-            // Compact: the lab art fits the safe height (letterboxed on Ink), WORKSHOP 48 bottom left, a 300 u card
+            // The lab art fills the whole screen behind the text on every class. Compact: WORKSHOP 48 bottom left, a 300 u card
             // right-aligned under the Skip button, Continue under the card.
             bool compact = stage.Compact || stage.H < 560;
             float side = stage.Wide ? 80 : compact ? 0 : 40;
-            float cardW = stage.Wide ? 520 : compact ? Mathf.Min(300, stage.W * 0.42f) : 380;
+            float cardW = stage.Wide ? 400 : compact ? Mathf.Min(264, stage.W * 0.42f) : 340;   // narrow: the device shelf stays in view
             float top = Layout.Touch ? Theme.T.CtlH + 8 : (stage.Wide ? 110 : compact ? 24 : 72);
 
             var sceneHost = SetPiece.Fill();
-            if (compact) { sceneHost.style.left = 0; sceneHost.style.right = 0; sceneHost.style.top = 0; sceneHost.style.bottom = 0; }
-            else { sceneHost.style.left = side; sceneHost.style.right = side; sceneHost.style.top = stage.Wide ? 70 : 40; sceneHost.style.bottom = stage.Wide ? 150 : 120; }
-            safe.Add(sceneHost);
-            var oldScene = MakeScene(g, from.Tier);
-            var newScene = MakeScene(g, to.Tier);
-            oldScene.SetAll(1);
+            stage.Back.Add(sceneHost);
+            var oldScene = new TierUpLab(g, from.Tier);
+            var newScene = new TierUpLab(g, to.Tier);
             newScene.SetAll(0);
             newScene.style.opacity = 0;
             sceneHost.Add(oldScene);
@@ -211,12 +128,16 @@ namespace DeviceForge.Client.SetPieces
 
             var caps = Kit.Caps("Moving day · " + g.DateLabel, Theme.Amber);
             caps.style.position = Position.Absolute; caps.style.left = side; caps.style.top = stage.Wide ? 32 : compact ? 0 : 12;
+            // a dark backing: the art behind it can be the lit pegboard
+            caps.style.backgroundColor = new Color(0.03f, 0.035f, 0.045f, 0.72f);
+            caps.style.paddingLeft = caps.style.paddingRight = 8; caps.style.paddingTop = caps.style.paddingBottom = 4;
+            Kit.Radius(caps, 6);
             safe.Add(caps);
 
             var name = Kit.Col(4);
             name.style.position = Position.Absolute; name.style.left = side; name.style.bottom = stage.Wide ? 36 : compact ? 0 : 16;
             name.style.maxWidth = stage.W - side - cardW - 16;
-            name.Add(Kit.Caps("Welcome to the", Theme.TextDim));
+            name.Add(Kit.Caps("Welcome to the", Theme.Text));
             var big = Kit.Display(to.Name.ToUpperInvariant(), Theme.FsGiant, Theme.Text, true);   // 48 / 72 / 96
             big.style.whiteSpace = WhiteSpace.Normal;
             name.Add(big);
@@ -254,8 +175,8 @@ namespace DeviceForge.Client.SetPieces
                 if (ended) return;
                 ended = true; endedAt = Tween.Now;
                 Tween.Cancel(sceneHost); sceneHost.style.scale = new Scale(Vector3.one);
-                for (int i = 0; i < newScene.Drop.Length; i++) Tween.Cancel("tierup-prop-" + i);
-                newScene.SetAll(1); newScene.style.opacity = 1; oldScene.style.opacity = 0;
+                Tween.Cancel("tierup-props"); Tween.Cancel("tierup-lamps"); Tween.Cancel(newScene);
+                newScene.SetAll(1); newScene.style.opacity = 1; oldScene.style.display = DisplayStyle.None;
                 Tween.Cancel(white); white.style.opacity = 0; whiteTop.style.opacity = 0;
                 name.style.opacity = 1;
                 card.style.opacity = 1; card.style.translate = new Translate(0, 0);
@@ -298,7 +219,7 @@ namespace DeviceForge.Client.SetPieces
             else
             {
                 // the push-in stays inside the screen: Root clips
-                stage.At(0.15f, () => { Sfx.Whoosh(); Tween.To(1.1f, k => { float sc = 1 + 0.35f * k; sceneHost.style.scale = new Scale(new Vector3(sc, sc, 1)); oldScene.Glow = 1 + 0.4f * k; oldScene.Redraw(); }, Tween.InOutCubic, null, 0, sceneHost); });
+                stage.At(0.15f, () => { Sfx.Whoosh(); Tween.To(1.1f, k => { float sc = 1 + 0.35f * k; sceneHost.style.scale = new Scale(new Vector3(sc, sc, 1)); }, Tween.InOutCubic, null, 0, sceneHost); });
                 stage.At(1.0f, () => Tween.To(0.3f, k => flash(k), Tween.OutCubic, null, 0, white));
                 stage.At(1.35f, () =>
                 {
@@ -307,27 +228,16 @@ namespace DeviceForge.Client.SetPieces
                     oldScene.style.opacity = 0;
                     newScene.style.opacity = 1;
                     Tween.To(0.7f, k => flash(1 - k), Tween.OutCubic, null, 0, white);
-                    for (int i = 0; i < newScene.PropCount; i++)
-                    {
-                        int idx = i;
-                        Tween.To(0.7f, k => { newScene.Drop[idx] = k; newScene.Redraw(); }, Tween.Spring, null, 0.25f + 0.04f * i, "tierup-prop-" + i);
-                        stage.At(0.45f + 0.04f * i, () => Sfx.Place());
-                    }
+                    // the furniture lands, then the lamps flicker on
+                    Tween.To(0.7f, k => newScene.Drop(k), Tween.Spring, null, 0.25f, "tierup-props");
+                    Tween.To(0.6f, k => newScene.Lamps(k < 0.2f ? 0.7f : k < 0.35f ? 0.15f : k < 0.5f ? 0.8f : k), Tween.Linear, null, 0.85f, "tierup-lamps");
+                    stage.At(0.55f, () => Sfx.Place());
+                    stage.At(0.9f, () => Sfx.Click());
                 });
                 stage.At(2.5f, () => { name.style.opacity = 1; Tween.PopIn(name, 0.45f); Sfx.Fanfare(); });
                 stage.At(3.2f, showCard);
                 stage.At(4.4f, end);
             }
-        }
-
-        private static TierUpLab MakeScene(Game g, int tier)
-        {
-            var s = new TierUpLab { Tier = tier, Trophies = g.S.Trophies.Count };
-            s.style.position = Position.Absolute;
-            s.style.left = 0; s.style.right = 0; s.style.top = 0; s.style.bottom = 0;
-            s.pickingMode = PickingMode.Ignore;
-            foreach (var p in g.S.Products) if (p.Owner < 0 && p.LaunchWeek >= 0 && p.Design != null) s.Devices.Add(Theme.Shells[Mathf.Clamp(p.Design.ShellColor, 0, Theme.Shells.Length - 1)]);
-            return s;
         }
 
         private static VisualElement UnlockCard(Game g, FacilityDef from, FacilityDef to, bool compact)

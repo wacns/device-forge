@@ -92,6 +92,15 @@ namespace DeviceForge.Client.Screens
             var vignette = new DilemmaVignette((DilemmaType)d.Type);
             vignette.style.position = Position.Absolute;
             vignette.style.left = 0; vignette.style.right = 0; vignette.style.top = 0; vignette.style.bottom = 0;
+            if (sheet)
+            {
+                // the art is composed for 720 x 200: on a phone draw it larger and scale it down, so nothing is cut
+                const float artScale = 0.7f;
+                vignette.style.right = StyleKeyword.Auto; vignette.style.bottom = StyleKeyword.Auto;
+                vignette.style.width = Length.Percent(100f / artScale); vignette.style.height = 200;
+                vignette.style.transformOrigin = new TransformOrigin(0, 0);
+                vignette.style.scale = new Scale(new Vector3(artScale, artScale, 1));
+            }
             head.Add(vignette);
             if (d.Type == (int)DilemmaType.ExamPromo)
             {
@@ -104,7 +113,7 @@ namespace DeviceForge.Client.Screens
                 tag.style.top = DilemmaVignette.TagCY - 15;
                 tag.style.rotate = new Rotate(new Angle(DilemmaVignette.TagAngle));
                 tag.pickingMode = PickingMode.Ignore;
-                head.Add(tag);
+                vignette.Add(tag);   // scales with the art
             }
             // fuse badge
             int left = DealText.WeeksLeft(d.Deadline, g.S.Week);
@@ -123,10 +132,12 @@ namespace DeviceForge.Client.Screens
             fl.style.marginLeft = 8;
             badge.Add(fl);
             Kit.Tip(badge, () => "Decide by " + Game.DateString(d.Deadline) + ". If you leave it, \"" + options[options.Count - 1].Label + "\" happens.");
-            head.Add(badge);
+            if (!sheet) head.Add(badge);
+            else { badge.style.position = Position.Relative; badge.style.right = 0; badge.style.top = 0; badge.style.paddingLeft = badge.style.paddingRight = 0; badge.style.backgroundColor = Color.clear; }   // phone: beside the product chip, clear of the art
             var kick = Kit.Caps(Kicker(d), Theme.Paper);
             kick.style.position = Position.Absolute;
-            kick.style.left = 20; kick.style.top = 18;
+            kick.style.left = sheet ? 8 : 20;
+            if (sheet) kick.style.bottom = 8; else kick.style.top = 18;   // phone: on the bare foreground, not over the art
             kick.style.backgroundColor = new Color(Theme.Ink.r, Theme.Ink.g, Theme.Ink.b, 0.8f);
             kick.style.paddingLeft = kick.style.paddingRight = 8; kick.style.paddingTop = kick.style.paddingBottom = 4;
             Kit.Radius(kick, 6);
@@ -138,13 +149,14 @@ namespace DeviceForge.Client.Screens
             tr.style.marginTop = sheet ? Theme.T.Gap : 22;
             tr.style.flexWrap = Wrap.Wrap;
             if (!sheet) tr.Add(Kit.Display(TitleOf(d), Theme.FsTitle, Theme.Text, true));
-            tr.Add(Kit.Spacer());
+            if (!sheet) tr.Add(Kit.Spacer());
             if (p != null)
             {
                 var chip = Kit.Chip(p.Name, Theme.Company(g.S.CompanyColor));
                 Kit.Tip(chip, () => p.Name + ": " + Game.Units(p.Units) + " sold, " + Game.Units(p.Stock) + " in stock, unit cost " + DealText.UnitPrice(p.UnitCost) + ", price " + DealText.UnitPrice(p.Price) + ".");
                 tr.Add(chip);
             }
+            if (sheet) { tr.Add(Kit.Spacer()); tr.Add(badge); }
             leftCol.Add(tr);
             var text = Kit.Text(d.Text, Theme.Fs, Theme.Text);
             text.style.marginTop = 8;

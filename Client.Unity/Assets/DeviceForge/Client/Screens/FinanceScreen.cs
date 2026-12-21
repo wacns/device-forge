@@ -23,7 +23,7 @@ namespace DeviceForge.Client.Screens
         private Frame _frame;
         private int _tab = 2;   // P&L period: 0: 13 weeks, 1: 52 weeks, 2: by year
         private int _pane;      // Compact tab: 0 P&L, 1 Cash, 2 Loans, 3 By product
-        private VisualElement _table, _products, _loans, _clock, _paneTabs;
+        private VisualElement _table, _products, _loans, _clock, _paneTabs, _periodBar;
         private readonly List<VisualElement> _panes = new List<VisualElement>();
         private Label _cash, _floor, _burn, _rev52, _worth, _forecastLine, _chartHi, _chartLo, _tableNote;
         private CashChart _chart;
@@ -41,8 +41,9 @@ namespace DeviceForge.Client.Screens
         public override void Build(VisualElement root)
         {
             _frame = PickFrame();
+            root.RegisterCallback<GeometryChangedEvent>(OnRootGeometry);   // the same method registers once
             _panes.Clear();
-            _paneTabs = null;
+            _paneTabs = null; _periodBar = null;
             _tableSig = _prodSig = _loanSig = _clockSig = null;
             _shownCash = _shownWorth = double.NaN;
             _labelW = _frame == Frame.Wide ? 200 : _frame == Frame.Regular ? 170 : Mathf.Clamp((Shell.ContentSize.x - 2 * Theme.T.Pad) * 0.2f, 120, 160);
@@ -84,8 +85,25 @@ namespace DeviceForge.Client.Screens
             _paneTabs = Kit.Tabs(new[] { "P&L", "Cash", "Loans", "By product" }, _pane, SelectTab);
             _paneTabs.name = "finance-tabs";
             _paneTabs.style.flexShrink = 0;
-            _paneTabs.style.marginTop = t.Gap;
-            root.Add(_paneTabs);
+            var bar = new VisualElement();
+            bar.style.flexDirection = FlexDirection.Row;
+            bar.style.alignItems = Align.Center;
+            bar.style.flexShrink = 0;
+            bar.style.marginTop = t.Gap;
+            bar.Add(_paneTabs);
+            if (Shell.ContentSize.x >= 700)
+            {
+                // a landscape phone has the width but not the height: the P&L periods sit beside the tabs, and the table
+                // gets the header row's height
+                bar.Add(Kit.Spacer());
+                _periodBar = new VisualElement();
+                _periodBar.name = "finance-periods";
+                _periodBar.style.flexDirection = FlexDirection.Row;
+                _periodBar.style.alignItems = Align.Center;
+                _periodBar.style.flexShrink = 0;
+                bar.Add(_periodBar);
+            }
+            root.Add(bar);
             var host = new VisualElement();
             host.style.flexGrow = 1;
             host.style.minHeight = 0;
@@ -97,7 +115,18 @@ namespace DeviceForge.Client.Screens
             AddPane(host, pnl);
 
             var cash = Kit.Scroll();
-            cash.Add(BuildCash());
+            var cashCard = BuildCash();
+            cash.Add(cashCard);
+            // the whole chart, its floor and the forecast line fit the pane; the clock is one scroll below
+            EventCallback<GeometryChangedEvent> fit = _ =>
+            {
+                float pane = cash.layout.height, card = cashCard.layout.height, box = _cashBox.layout.height;
+                if (!(pane > 1) || !(card > 1) || !(box > 1)) return;   // hidden, or not laid out yet
+                float h = Mathf.Clamp(pane - (card - box), 96, 260);
+                if (Mathf.Abs(h - box) > 1) _cashBox.style.height = h;
+            };
+            cash.RegisterCallback(fit);
+            cashCard.RegisterCallback(fit);   // the forecast line can wrap later
             _clock = Kit.Card(18);
             _clock.style.marginTop = t.Gap;
             cash.Add(_clock);
@@ -137,7 +166,17 @@ namespace DeviceForge.Client.Screens
         private void ShowPane()
         {
             for (int i = 0; i < _panes.Count; i++) _panes[i].style.display = i == _pane ? DisplayStyle.Flex : DisplayStyle.None;
+            if (_periodBar != null) _periodBar.style.display = _pane == 0 ? DisplayStyle.Flex : DisplayStyle.None;
             if (_pane < _panes.Count) Tween.FadeIn(_panes[_pane], 0.14f);
+        }
+
+        /// <summary>
+        /// Shell.ContentSize still holds the previous layout while Layout.Changed fires, so the frame is checked again
+        /// once the new size has really been laid out (a window resize, an iPad split view, a rotation).
+        /// </summary>
+        private void OnRootGeometry(GeometryChangedEvent e)
+        {
+            if (Root != null && e.oldRect.size != e.newRect.size) Root.schedule.Execute(() => { if (Root != null && Root.panel != null) OnLayout(); });
         }
 
         public override void OnLayout()
@@ -170,24 +209,24 @@ namespace DeviceForge.Client.Screens
                 ph.Add(why);
             }
             var tabs = Kit.Tabs(new[] { "13 weeks", "52 weeks", "By year" }, _tab, i => { _tab = i; _tableSig = null; _animateNext = true; Refresh(); });
-            if (compact && Shell.ContentSize.x < 700)
+            if (compact && _periodBar != null)
+            {
+                // beside the pane tabs (BuildCompact); the note (which year is shown) goes
+                var why = ph.Q("pnl-why");
+                if (why != null) { why.style.marginRight = Theme.T.Gap; _periodBar.Add(why); }
+                _periodBar.Add(tabs);
+                pnl.style.paddingTop = 4;
+            }
+            else if (compact)
             {
                 pnl.Add(ph);
                 tabs.style.marginBottom = Theme.T.Gap;
                 pnl.Add(tabs);
             }
-            else if (compact)
-            {
-                // a landscape phone has the width but not the height: the period tabs join the header row and the
-                // note (which year is shown) goes, so the table starts one row higher
-                _tableNote.style.display = DisplayStyle.None;
-                ph.Insert(1, tabs);
-                tabs.style.marginLeft = Theme.T.Gap;
-                ph.style.marginBottom = Theme.T.GapS;
-                pnl.Add(ph);
-            }
             else
             {
+                // a tablet's column fits the title, the link and the tabs, not the note as well
+                if (_frame == Frame.Regular) _tableNote.style.display = DisplayStyle.None;
                 ph.Add(tabs);
                 pnl.Add(ph);
             }
@@ -275,7 +314,7 @@ namespace DeviceForge.Client.Screens
         {
             var strip = Kit.Card(16);
             strip.style.flexDirection = FlexDirection.Row;
-            strip.style.alignItems = Align.Center;
+            strip.style.alignItems = Align.FlexEnd;   // the bigger Cash figure shares the others' baseline
             strip.style.flexShrink = 0;
             VisualElement host = strip;
             float minW = 0;
@@ -482,7 +521,9 @@ namespace DeviceForge.Client.Screens
         {
             var r = TableRow(false);
             bool touch = Layout.Touch;
-            if (!touch) r.AddToClassList("df-row");   // hover highlight for the per-row tips; on touch the rows are read-only
+            if (!touch) r.AddToClassList("df-row");
+            r.style.paddingTop = r.style.paddingBottom = 0;   // the class's 10 u would push the labels off the numbers' line
+            // hover highlight for the per-row tips; on touch the rows are read-only
             if (total) r.style.backgroundColor = new Color(1, 1, 1, 0.025f);
             var nl = total ? Kit.Strong(name, Theme.Fs) : Kit.Text(name, Theme.Fs, Theme.TextDim);
             nl.style.width = _labelW; nl.style.flexShrink = 0;
@@ -499,7 +540,7 @@ namespace DeviceForge.Client.Screens
                 r.Add(cell);
             }
             double bv = f(basis);
-            string share = basis.Revenue > 0.5 ? (bv / basis.Revenue * 100).ToString("0") + "%" : "—";
+            string share = basis.Revenue > 0.5 ? (bv < 0 && Math.Round(-bv / basis.Revenue * 100) >= 1 ? "−" : "") + (Math.Abs(bv) / basis.Revenue * 100).ToString("0") + "%" : "—";
             r.Add(Cell(share, MarginW(), Theme.TextDim, false));
             string t = tip ?? (otherCols != null && otherCols.Count > 0 ? otherCols[otherCols.Count - 1].OtherTip : "");
             if (!string.IsNullOrEmpty(t) && !touch) Kit.Tip(nl, () => t);
@@ -582,7 +623,7 @@ namespace DeviceForge.Client.Screens
             h.Add(Legend(Theme.Amber, "12-week forecast", true));
             h.Add(Legend(Theme.Red, "Overdraft floor", true));
             card.Add(h);
-            var box = new VisualElement();
+            var box = _cashBox = new VisualElement();
             box.style.height = _frame == Frame.Wide ? 260 : _frame == Frame.Regular ? 240 : 180;
             _chart = new CashChart();
             _chart.style.flexGrow = 1;
@@ -602,7 +643,7 @@ namespace DeviceForge.Client.Screens
             return card;
         }
 
-        private VisualElement _cashSwatch;
+        private VisualElement _cashSwatch, _cashBox;
 
         private VisualElement Legend(Color c, string text, bool dashed)
         {

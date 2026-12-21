@@ -166,7 +166,7 @@ namespace DeviceForge.Core
             o.LastCounter = o.Opening;
             o.Deadline = S.Week + 3;
             o.DeliverBy = -1;
-            o.Why = "Your " + p.Name + " sold " + Units(weekly) + " units last week and reviewers rate it " + p.Reff.ToString("0.0") + ".";
+            o.Why = "Your " + p.Name + " sold " + Units(weekly) + " units last week" + (p.Review != null ? " and reviewers rated it " + p.Review.R.ToString("0.0") : "") + ".";
             AddOffer(o, who + " wants " + Units(o.Units) + " " + p.Name + " units at " + Money(o.Opening) + " each");
         }
 

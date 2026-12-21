@@ -49,14 +49,17 @@ namespace DeviceForge.Client.App
 
         public static void Changed() { OnChanged?.Invoke(); }
 
+        /// <summary>True while the clock must wait: a sheet or a dialog covers the game (a phone sheet hides the date and pause).</summary>
+        public static Func<bool> Hold;
+
         /// <summary>Called every frame by GameApp with unscaled delta time.</summary>
         public static void Update(float dt)
         {
-            if (G == null || Speed == 0 || G.S.Bankrupt) return;
+            if (G == null || Speed == 0 || G.S.Bankrupt || (Hold != null && Hold())) return;
             _acc += Mathf.Min(dt, 0.25f);   // a long frame (resume from background, a hitch) never fast-forwards weeks
             float spw = SecondsPerWeek[Mathf.Clamp(Speed, 0, 4)];
             int guard = 0;
-            while (_acc >= spw && Speed > 0 && guard++ < 8)
+            while (_acc >= spw && Speed > 0 && guard++ < 8 && !(Hold != null && Hold()))
             {
                 _acc -= spw;
                 Step();

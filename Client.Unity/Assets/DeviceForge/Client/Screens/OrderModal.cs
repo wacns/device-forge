@@ -133,6 +133,7 @@ namespace DeviceForge.Client.Screens
                         new SheetAction("Cancel", () => _shell.CloseModal(_card), Kit.BtnKind.Ghost),
                         new SheetAction("Order", Commit, Kit.BtnKind.Primary));
                     _order = ProductsUi.SheetButton(_card, "Order");
+                    if (_order != null) { _order.style.maxWidth = StyleKeyword.None; _order.style.flexShrink = 0; }
                 }
                 Update(true);
             }
@@ -152,15 +153,17 @@ namespace DeviceForge.Client.Screens
 
             private VisualElement Controls()
             {
-                var c = Kit.Col(_cf ? 16 : 14);
+                var c = Kit.Col(_cf ? 8 : 14);
                 c.style.width = _cf ? 300 : 420; c.style.flexShrink = 0;
 
-                c.Add(Kit.Caps("Batch size"));
+                var sizeRow = Kit.Row(8);
+                sizeRow.Add(Kit.Caps("Batch size"));
+                c.Add(sizeRow);
                 var big = Kit.Row(10, Align.FlexEnd);
                 _unitsLabel = Kit.Display("", Theme.FsHuge, Theme.Amber, true);
                 big.Add(_unitsLabel);
                 big.Add(Kit.Dim("units", Theme.Fs));
-                c.Add(big);
+                if (!_cf) c.Add(big);   // phone: the stepper right below shows the same number, and the costs must fit the screen
                 if (!Layout.Wide)
                 {
                     // touch: a stepper (1k, big step 5k; tap the value to type it) above the coarse slider (LAYOUT §5.5)
@@ -172,12 +175,12 @@ namespace DeviceForge.Client.Screens
                 c.Add(_slider);
                 var scale = Kit.Row(0);
                 scale.Add(Kit.Dim("2k", Theme.FsTiny)); scale.Add(Kit.Spacer()); scale.Add(Kit.Dim("15k a week capacity", Theme.FsTiny)); scale.Add(Kit.Spacer()); scale.Add(Kit.Dim("60k", Theme.FsTiny));
-                c.Add(scale);
+                if (!_cf) c.Add(scale);
 
                 c.Add(ProductsUi.Toggle(_cf ? "Rush (+15%, half lead time)" : "Rush: +15% cost, half the lead time", false, v => { _rush = v; Update(false); },
                     () => "Rush production costs 15% more on the whole batch and halves the lead time (rounded up). Worth it when the shelf is about to go empty."));
 
-                var money = Kit.Col(8);
+                var money = Kit.Col(_cf ? 6 : 8);
                 money.style.backgroundColor = Theme.Raised;
                 Kit.Radius(money, 10); Kit.Pad(money, _cf ? 10 : 14);
                 _total = Line(money, "Batch cost", () => "Units × unit cost × volume factor max(0.80, (units ÷ 10k)^−0.06)" + (_rush ? " × 1.15 rush" : "") + ". Bigger batches are cheaper per unit, down to 80%.", true);
@@ -190,12 +193,21 @@ namespace DeviceForge.Client.Screens
 
                 var time = Kit.Row(24);
                 _lead = ProductsUi.Num("", Theme.FsBig);
-                time.Add(ProductsUi.KV("Lead time", _lead, () => "4 weeks + 1 per 10k units over 15k" + (_g.LeadIn(1) != null ? ", −1 week from your Ops Lead" : "") + (_rush ? ", halved by rush" : "") + "."));
+                Func<string> leadTip = () => "4 weeks + 1 per 10k units over 15k" + (_g.LeadIn(1) != null ? ", −1 week from your Ops Lead" : "") + (_rush ? ", halved by rush" : "") + ".";
+                time.Add(ProductsUi.KV("Lead time", _lead, leadTip));
                 _arrival = ProductsUi.Num("", Theme.FsBig);
                 time.Add(ProductsUi.KV("Arrives", _arrival, () => _p.Stage == (int)ProductStage.Prototyping
                     ? "A batch ordered during prototyping lands when the prototype is done (" + Game.DateString(_p.ReadyWeek) + ") at the earliest."
                     : "Order week + lead time."));
-                c.Add(time);
+                if (!_cf) c.Add(time);
+                else
+                {
+                    // phone: the lead time sits above the stepper (it was below the fold); the money block has the date
+                    _lead = Kit.Strong("", Theme.FsSmall);
+                    sizeRow.Add(Kit.Spacer());
+                    sizeRow.Add(_lead);
+                    Kit.Tip(sizeRow, leadTip);
+                }
                 return c;
             }
 
@@ -219,19 +231,23 @@ namespace DeviceForge.Client.Screens
                 c.style.flexGrow = 1; c.style.flexShrink = 1; c.style.minWidth = 0;
                 var h = Kit.Row(10);
                 h.style.flexWrap = Wrap.Wrap;
-                h.Add(Kit.Caps("Units sold over the next 26 weeks"));
+                h.Add(Kit.Caps(_cf ? "Units sold, next 26 weeks" : "Units sold over the next 26 weeks"));
                 h.Add(Kit.Spacer());
-                h.Add(Legend(Theme.Teal, "median and 10–90% range"));
+                h.Add(Legend(Theme.Teal, _cf ? "likely range" : "median and 10–90% range"));
                 h.Add(Legend(Theme.Amber, "your stock"));
                 h.Add(Legend(Theme.Red, "break-even"));
                 c.Add(h);
                 _fan = new ProductFanChart();
                 _fan.style.marginLeft = 0; _fan.style.marginBottom = 20;
-                _fan.style.marginTop = Theme.T.FsTiny + 4;   // the top unit label sits above the plot: keep it off the legend
-                if (_cf) _fan.style.height = Mathf.Clamp(Layout.Safe.height - 190, 150, 240);
-                else if (_sheet) _fan.style.height = 320;
+                if (_cf) _fan.style.height = Mathf.Clamp(Layout.Safe.height - 215, 130, 240);
+                else if (_sheet) _fan.style.height = Mathf.Clamp(Layout.Safe.height - 465, 300, 600);   // fill the sheet
                 Kit.Tip(_fan, FanTip);
-                c.Add(_fan);
+                // the top unit label is drawn above the plot: pad it off the (wrapping) legend. A wrapper, because
+                // Kit.Col's gap rewrites its children's top margins
+                var fanBox = new VisualElement();
+                fanBox.style.paddingTop = Theme.T.FsTiny + 6;
+                fanBox.Add(_fan);
+                c.Add(fanBox);
                 var reads = Kit.Col(4);
                 _sellThrough = Kit.Strong("", Theme.Fs);
                 _breakEvenLine = Kit.Text("", Theme.FsSmall, Theme.TextDim);
@@ -369,7 +385,7 @@ namespace DeviceForge.Client.Screens
                 double after = _g.S.Cash - deposit;
                 _cashAfter.text = Game.Money(after);
                 _cashAfter.style.color = after < 0 ? Theme.Warn : Theme.Text;
-                _lead.text = lead + (lead == 1 ? " week" : " weeks");
+                _lead.text = (_cf ? "Lands in " : "") + lead + (lead == 1 ? " week" : " weeks");
                 _arrival.text = Game.DateString(arrival);
 
                 int offset = SalesStart(arrival);

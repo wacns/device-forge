@@ -48,7 +48,7 @@ namespace DeviceForge.Client.Screens
             Kit.Pad(this, Layout.Wide ? 16 : Theme.T.CardPad);
             Kit.Radius(this, Theme.T.Radius);
             style.flexDirection = FlexDirection.Row;
-            if (Layout.Wide) style.height = 164;
+            if (Layout.Wide) style.height = 180;
             else style.minHeight = 150;
             style.flexShrink = 0;
 
@@ -59,6 +59,7 @@ namespace DeviceForge.Client.Screens
             var nameRow = new VisualElement();
             nameRow.style.flexDirection = FlexDirection.Row;
             nameRow.style.alignItems = Align.Center;
+            nameRow.style.flexShrink = 0;   // long text below never squeezes the name
             var nameCol = new VisualElement();
             nameCol.style.flexGrow = 1; nameCol.style.flexShrink = 1; nameCol.style.minWidth = 0;
             _tierCaps = Kit.Caps("");

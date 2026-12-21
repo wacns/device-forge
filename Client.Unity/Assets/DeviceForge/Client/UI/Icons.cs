@@ -4,7 +4,7 @@ using UnityEngine.UIElements;
 
 namespace DeviceForge.Client.UI
 {
-    public enum IconKind { Home, Bench, Research, Market, Products, Offers, Company, Finance, Pause, Play, Fast, Faster, Skip, Bell, Cash, Flask, Close, Check, Warn, Heat, Battery, Gear, Save, Trophy, Plus, Arrow, Menu, Wire, Back }
+    public enum IconKind { Home, Bench, Research, Market, Products, Offers, Company, Finance, Pause, Play, Fast, Faster, Skip, Bell, Cash, Flask, Close, Check, Warn, Heat, Battery, Gear, Save, Trophy, Plus, Arrow, Menu, Wire, Back, More, Dice }
 
     /// <summary>One icon family on a 24-unit grid, 2-unit round strokes (GAME_DESIGN §14.4), drawn with Painter2D.</summary>
     public sealed class Icon : Drawn
@@ -65,6 +65,8 @@ namespace DeviceForge.Client.UI
                 case IconKind.Arrow: L(5, 12, 19, 12); L(13, 6, 19, 12, 13, 18); break;
                 case IconKind.Menu: L(4, 7, 20, 7); L(4, 12, 20, 12); L(4, 17, 20, 17); break;
                 case IconKind.Wire: Dot(6, 18, 1.6f); L(5, 11, 7.5f, 11.3f, 10, 12.3f, 11.7f, 14, 12.7f, 16.5f, 13, 19); L(5, 5, 9.5f, 5.5f, 13.5f, 7.5f, 16.5f, 10.5f, 18.5f, 14.5f, 19, 19); break;
+                case IconKind.More: Dot(5, 12, 1.9f); Dot(12, 12, 1.9f); Dot(19, 12, 1.9f); break;
+                case IconKind.Dice: Box(4, 4, 16, 16); Dot(8.5f, 8.5f, 1.5f); Dot(15.5f, 8.5f, 1.5f); Dot(12, 12, 1.5f); Dot(8.5f, 15.5f, 1.5f); Dot(15.5f, 15.5f, 1.5f); break;
                 case IconKind.Back: L(15, 5, 8, 12, 15, 19); break;
             }
         }

@@ -35,6 +35,7 @@ namespace DeviceForge.Client
             // play mode: scale a copy, so the Panel asset on disk keeps its settings
             Document.panelSettings = Instantiate(Document.panelSettings);
 #endif
+            if (SmokeDir == null) Prefs.Load();
             // the panel scale, size class, input profile and safe area must be known before anything is built
             Layout.Init(Document.panelSettings);
             if (SmokeDir != null)
@@ -68,11 +69,13 @@ namespace DeviceForge.Client
 
             Session.OnChanged += () => Shell.RefreshAll();
             Session.OnWeek += OnWeek;
+            Session.Hold = () => Shell.ModalOpen;
 
             if (SmokeDir == null && !Session.Load("auto_latest")) Flows.OpenNewGame(Shell, true);
             else if (SmokeDir != null) Session.NewGame(42, "Pip & Co.", 0);
             Shell.Show(ScreenId.Home);
             Shell.RefreshAll();
+            if (SmokeDir == null && Session.G != null && Session.G.S.Bankrupt) Flows.OpenBankrupt(Shell);   // the app was closed on the post-mortem
 
             if (SmokeDir != null)
             {
@@ -151,7 +154,9 @@ namespace DeviceForge.Client
 
         private void Suspend()
         {
-            if (Session.G == null || SmokeDir != null) return;
+            if (SmokeDir != null) return;
+            PlayerPrefs.Save();
+            if (Session.G == null) return;
             Session.SaveOnSuspend("auto_latest");
         }
 

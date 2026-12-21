@@ -84,7 +84,7 @@
 
 .df-compact .df-tab { height: 44px; padding: 0 12px; font-size: 14px; -unity-text-align: middle-center; margin-right: 2px; }
 .df-regular .df-tab { height: 44px; padding: 0 14px; font-size: 15px; -unity-text-align: middle-center; }
-.df-touch .df-tab { min-height: 44px; -unity-text-align: middle-center; }
+.df-touch .df-tab { min-height: 44px; min-width: 44px; -unity-text-align: middle-center; }
 
 .df-compact .df-row { padding: 6px 8px; min-height: 44px; }
 .df-regular .df-row { min-height: 44px; }
