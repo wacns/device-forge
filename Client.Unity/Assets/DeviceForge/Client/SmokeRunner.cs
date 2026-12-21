@@ -15,8 +15,15 @@ namespace DeviceForge.Client
             Directory.CreateDirectory(OutputDir);
             while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
             yield return new WaitForSecondsRealtime(1f);
-            ScreenCapture.CaptureScreenshot(Path.Combine(OutputDir, "01_boot.png"));
-            yield return new WaitForSecondsRealtime(0.5f);
+            var pv = DevicePreview.Current;
+            float[] yaws = { -28f, 35f, 160f, 205f };
+            for (int i = 0; i < yaws.Length; i++)
+            {
+                if (pv != null) { pv.Spin = false; pv.SetYaw(yaws[i]); }
+                yield return new WaitForSecondsRealtime(0.3f);
+                ScreenCapture.CaptureScreenshot(Path.Combine(OutputDir, "0" + (i + 1) + "_yaw" + (int)yaws[i] + ".png"));
+                yield return new WaitForSecondsRealtime(0.3f);
+            }
             File.WriteAllText(Path.Combine(OutputDir, "smoke_result.json"),
                 "{ \"passed\": true, \"headless\": " + (HeadlessTexture != null ? "true" : "false") + " }");
             Application.Quit(0);

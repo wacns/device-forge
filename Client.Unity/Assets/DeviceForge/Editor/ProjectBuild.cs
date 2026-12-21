@@ -54,9 +54,9 @@ namespace DeviceForge.EditorTools
             panel.themeStyleSheet = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(Root + "/UI/Theme.tss");
             if (panel.themeStyleSheet == null) throw new Exception("Theme.tss did not import as a theme.");
             panel.scaleMode = PanelScaleMode.ScaleWithScreenSize;
-            panel.referenceResolution = new Vector2Int(1080, 1920);
+            panel.referenceResolution = new Vector2Int(1920, 1080);
             panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
-            panel.match = 0f;
+            panel.match = 0.5f;
             panel.scale = 1f;
             EditorUtility.SetDirty(panel);
 
@@ -77,9 +77,29 @@ namespace DeviceForge.EditorTools
             eventGo.AddComponent<EventSystem>();
             eventGo.AddComponent<InputSystemUIInputModule>().AssignDefaultActions();
 
+            cam.cullingMask = ~(1 << DevicePreview.StageLayer);
+            Directory.CreateDirectory(Root + "/Materials");
+            AssetDatabase.Refresh();
+            var lit = Shader.Find("Universal Render Pipeline/Lit");
+            var unlit = Shader.Find("Universal Render Pipeline/Unlit");
+            if (lit == null || unlit == null) throw new Exception("URP Lit/Unlit shaders not found.");
+            var body = MaterialAsset("DeviceBody", lit);
+            body.SetColor("_BaseColor", new Color(0.16f, 0.2f, 0.27f));
+            body.SetFloat("_Metallic", 0.55f);
+            body.SetFloat("_Smoothness", 0.72f);
+            var glass = MaterialAsset("DeviceGlass", lit);
+            glass.SetColor("_BaseColor", new Color(0.015f, 0.016f, 0.02f));
+            glass.SetFloat("_Metallic", 0.1f);
+            glass.SetFloat("_Smoothness", 0.95f);
+            var screen = MaterialAsset("DeviceScreen", unlit);
+            screen.SetColor("_BaseColor", Color.white);
+
             var app = new GameObject("Game").AddComponent<GameApp>();
             app.Document = document;
             app.Style = style;
+            app.BodyMaterial = body;
+            app.GlassMaterial = glass;
+            app.ScreenMaterial = screen;
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
@@ -97,15 +117,29 @@ namespace DeviceForge.EditorTools
 
             PlayerSettings.companyName = "DeviceForge";
             PlayerSettings.productName = "DeviceForge";
-            PlayerSettings.defaultScreenWidth = 540;
-            PlayerSettings.defaultScreenHeight = 960;
+            PlayerSettings.defaultScreenWidth = 1600;
+            PlayerSettings.defaultScreenHeight = 900;
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.resizableWindow = true;
             PlayerSettings.runInBackground = true;
-            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
 
             AssetDatabase.SaveAssets();
             Debug.Log("[DeviceForge] Setup complete: " + ScenePath);
+        }
+
+        private static Material MaterialAsset(string name, Shader shader)
+        {
+            string path = Root + "/Materials/" + name + ".mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else mat.shader = shader;
+            EditorUtility.SetDirty(mat);
+            return mat;
         }
 
         [MenuItem("DeviceForge/Build Windows")]

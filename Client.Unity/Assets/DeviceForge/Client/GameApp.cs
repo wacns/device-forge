@@ -9,6 +9,7 @@ namespace DeviceForge.Client
     {
         public UIDocument Document;
         public StyleSheet Style;
+        public Material BodyMaterial, GlassMaterial, ScreenMaterial;
 
         private void Start()
         {
@@ -16,15 +17,27 @@ namespace DeviceForge.Client
             if (smokeDir != null) SmokeRunner.EnableHeadlessHudIfNoDisplay(Document.panelSettings);
             var root = Document.rootVisualElement;
             root.styleSheets.Add(Style);
+
+            ScreenMaterial.SetTexture("_BaseMap", DevicePreview.Wallpaper(256, 512, new Color(0.10f, 0.12f, 0.35f), new Color(0.02f, 0.02f, 0.06f)));
+            var preview = DevicePreview.Create(BodyMaterial, ScreenMaterial, GlassMaterial, 1000, 1000);
+
             var screen = new VisualElement();
             screen.AddToClassList("screen");
-            screen.style.flexGrow = 1;
-            var title = new Label("DeviceForge");
+            screen.style.flexDirection = FlexDirection.Row;
+            var stage = DevicePreview.View(preview.Target);
+            stage.AddToClassList("stage");
+            var side = new VisualElement();
+            side.AddToClassList("side");
+            var title = new Label("NOVA ONE");
             title.AddToClassList("title");
-            var sub = new Label("pipeline check: " + DeviceForge.Core.CoreInfo.Name);
+            Fonts.ApplyDisplayBold(title);
+            var sub = new Label("Mainstream smartphone  ·  Spike: procedural device");
             sub.AddToClassList("sub");
-            screen.Add(title);
-            screen.Add(sub);
+            Fonts.ApplyBody(sub);
+            side.Add(title);
+            side.Add(sub);
+            screen.Add(stage);
+            screen.Add(side);
             root.Add(screen);
             if (smokeDir != null)
             {

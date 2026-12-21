@@ -1,0 +1,45 @@
+{
+  "comment": "Written by LongOrbit/tools/pack_art.py from Art/manifest.json. Shown on the Credits screen.",
+  "entries": [
+    {
+      "file": "Fonts/ChakraPetch-SemiBold.ttf",
+      "kind": "font",
+      "name": "Chakra Petch SemiBold",
+      "author": "Cadson Demak",
+      "source": "Google Fonts",
+      "licence": "OFL-1.1",
+      "url": "https://fonts.google.com/specimen/Chakra+Petch",
+      "licenceText": "DFArt/Licences/OFL-ChakraPetch"
+    },
+    {
+      "file": "Fonts/ChakraPetch-Bold.ttf",
+      "kind": "font",
+      "name": "Chakra Petch Bold",
+      "author": "Cadson Demak",
+      "source": "Google Fonts",
+      "licence": "OFL-1.1",
+      "url": "https://fonts.google.com/specimen/Chakra+Petch",
+      "licenceText": "DFArt/Licences/OFL-ChakraPetch"
+    },
+    {
+      "file": "Fonts/NotoSans-Regular.ttf",
+      "kind": "font",
+      "name": "Noto Sans Regular",
+      "author": "The Noto Project Authors",
+      "source": "Noto Fonts",
+      "licence": "OFL-1.1",
+      "url": "https://notofonts.github.io/",
+      "licenceText": "DFArt/Licences/OFL-NotoSans"
+    },
+    {
+      "file": "Fonts/NotoSans-SemiBold.ttf",
+      "kind": "font",
+      "name": "Noto Sans SemiBold",
+      "author": "The Noto Project Authors",
+      "source": "Noto Fonts",
+      "licence": "OFL-1.1",
+      "url": "https://notofonts.github.io/",
+      "licenceText": "DFArt/Licences/OFL-NotoSans"
+    }
+  ]
+}

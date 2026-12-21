@@ -1,3 +1,5 @@
-.screen { flex-grow: 1; background-color: rgb(14, 17, 28); align-items: center; justify-content: center; }
-.title { font-size: 72px; color: rgb(240, 244, 255); -unity-font-style: bold; }
-.sub { font-size: 36px; color: rgb(120, 200, 255); margin-top: 24px; }
+.screen { flex-grow: 1; background-color: rgb(16, 18, 24); padding: 48px; }
+.stage { width: 900px; height: 900px; align-self: center; }
+.side { flex-grow: 1; justify-content: center; padding-left: 48px; }
+.title { font-size: 96px; color: rgb(240, 242, 248); }
+.sub { font-size: 30px; color: rgb(255, 176, 46); margin-top: 16px; }
