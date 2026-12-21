@@ -1,0 +1,25 @@
+# Unity (generated)
+Client.Unity/[Ll]ibrary/
+Client.Unity/[Tt]emp/
+Client.Unity/[Oo]bj/
+Client.Unity/[Ll]ogs/
+Client.Unity/[Uu]ser[Ss]ettings/
+Client.Unity/*.csproj
+Client.Unity/*.sln
+Client.Unity/*.slnx
+Client.Unity/build/
+
+# Build output and run logs (generated)
+Build/
+Logs/
+
+# .NET / Python / Node
+**/bin/
+**/obj/
+__pycache__/
+node_modules/
+
+# Material extracted from the reference games for local study only.
+# It belongs to their makers: it is never committed or shipped.
+research/_extracted/
+*.ipa
