@@ -278,7 +278,7 @@ namespace DeviceForge.Client.Screens
             string ini = "";
             foreach (var w in (name ?? "?").Split(' ', '&'))
                 if (w.Length > 0 && char.IsLetter(w[0]) && ini.Length < 2) ini += char.ToUpperInvariant(w[0]);
-            var l = Kit.Display(ini, (int)(size * 0.38f), tint, true);
+            var l = Kit.Display(ini, Mathf.Max(12, (int)(size * 0.38f)), tint, true);
             l.pickingMode = PickingMode.Ignore;
             e.Add(l);
             return e;
@@ -419,16 +419,19 @@ namespace DeviceForge.Client.Screens
         public int Week;
     }
 
+    /// <summary>
+    /// The rounds of an offer, read from Core's saved history (G.OfferHistory), so the log survives a reload.
+    /// Returns a fresh list each call: anything a caller adds to it is a local echo only.
+    /// </summary>
     public static class DealLog
     {
-        private static readonly Dictionary<int, List<DealRound>> Rounds = new Dictionary<int, List<DealRound>>();
-        private static Game _game;
-
         public static List<DealRound> For(Game g, int offerId)
         {
-            if (!ReferenceEquals(g, _game)) { Rounds.Clear(); _game = g; }
-            List<DealRound> l;
-            if (!Rounds.TryGetValue(offerId, out l)) { l = new List<DealRound>(); Rounds[offerId] = l; }
+            var l = new List<DealRound>();
+            var h = g != null ? g.OfferHistory(offerId) : null;
+            if (h == null) return l;
+            foreach (var r in h)
+                l.Add(new DealRound { Ask = r.Ask, Counter = r.Counter, Cost = r.Cost, Tone = r.Tone ?? "", Result = (AskResult)r.Result, Week = r.Week });
             return l;
         }
     }

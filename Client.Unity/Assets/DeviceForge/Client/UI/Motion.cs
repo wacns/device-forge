@@ -84,6 +84,14 @@ namespace DeviceForge.Client.UI
             To(duration, k => { e.style.opacity = k; e.style.translate = new Translate(dx * (1 - k), 0); }, OutQuint, null, delay, e);
         }
 
+        /// <summary>Slides up from dy below while fading in (full-screen sheets on Compact). A plain fade under reduce motion.</summary>
+        public static void SlideUp(VisualElement e, float dy = 40, float duration = 0.24f, float delay = 0)
+        {
+            if (ReduceMotion) { FadeIn(e, duration, delay); return; }
+            e.style.opacity = 0;
+            To(duration, k => { e.style.opacity = Mathf.Clamp01(k * 1.5f); e.style.translate = new Translate(0, dy * (1 - k)); }, OutCubic, () => e.style.translate = new Translate(0, 0), delay, e);
+        }
+
         public static void PopIn(VisualElement e, float duration = 0.35f, float delay = 0)
         {
             e.style.opacity = 0;

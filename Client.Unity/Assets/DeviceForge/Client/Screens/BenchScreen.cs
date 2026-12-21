@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using DeviceForge.Client.App;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
@@ -7,18 +8,28 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 using Axis = DeviceForge.Core.Axis;
+using Debug = UnityEngine.Debug;
 
 namespace DeviceForge.Client.Screens
 {
     /// <summary>
-    /// The Bench (GAME_DESIGN §5, §13.2): design list on the left; the Board with its parts bin and
-    /// issue list in the centre; the 3D Shell and chassis controls on the right; the five live gauges,
-    /// the must-have checklist and the free estimate along the bottom. Every edit re-evaluates the
-    /// design through Core.Bench at once. Session.SelectedDesignId is the design on the bench.
+    /// The Bench (GAME_DESIGN §5, §13.2; docs/LAYOUT.md §4.2 and §5.3). Every edit re-evaluates the design through
+    /// Core.Bench at once and pushes the result to every gauge (timed: see <see cref="LastEditMs"/>).
+    /// Session.SelectedDesignId is the design on the bench.
+    ///
+    /// Three frames, chosen in Build from the instrument area (Layout.UseCompactFrame) and re-checked on every resize:
+    /// - Wide: designs column, parts bin + true-scale board + issues, the shell panel, the gauge strip, must-haves/Pip/estimate.
+    /// - Regular: bin rows | schematic board (issues strip above, selection toolbar below) | shell panel; gauge strip; bottom row.
+    ///   Designs open from ▾ as a sheet.
+    /// - Compact (Stage+Panel): a 44 u header (the selection toolbar swaps into it), always-visible gauge chips, the board
+    ///   on its side as the hero, and a tabbed panel: Parts, Shell, Specs, Issues, Designs.
+    /// Builders live in this file (shared pieces) and in Bench/BenchFrames.cs (the three frames).
     /// </summary>
-    public sealed class BenchScreen : Instrument
+    public sealed partial class BenchScreen : Instrument
     {
         public override string Title { get { return "Bench"; } }
+
+        private enum Frame { Wide, Regular, Compact }
 
         private Game _g;
         private Design _d;
@@ -26,35 +37,44 @@ namespace DeviceForge.Client.Screens
         private bool _locked;
         private bool _previewDirty = true;
         private bool _xray;
+        private Frame _frame;
+        private bool _dense;
+        private bool _rebuildQueued;
+        private VisualElement _hookedRoot;
+        private Vector2 _builtSize;
 
         // header
         private TextField _name;
         private VisualElement _chips;
         private Label _toolingLine;
         private Button _btnAuto, _btnUpgrade, _btnDup, _btnPrimary;
-        // left
+        // designs
         private VisualElement _list;
         private Button _btnDelete;
-        // centre
+        // board
         private BenchBin _bin;
         private BenchBoard _board;
         private VisualElement _boardHost, _banner, _empty;
         private Label _bannerText;
         private VisualElement _issues;
         private Label _issuesCount;
-        // right
+        // selection toolbar
+        private VisualElement _selBar;
+        private Label _selName;
+        private Button _btnRotate, _btnRemove, _btnInfo, _btnDone;
+        // shell panel
         private VisualElement _controls;
         private VisualElement _viewHost;
         private Button _btnXray;
         private Label _specDims, _specMass, _specColour;
         private readonly List<Kit.BenchSwatch> _swatches = new List<Kit.BenchSwatch>();
         private Slider _sW, _sH, _sT, _sDiag, _sClock;
-        private Label _vW, _vH, _vT, _vDiag, _vClock;
+        private Kit.Stepper _stW, _stH, _stT, _stDiag, _stClock, _stPrice;
+        private Label _aW, _aH, _aT, _aDiag, _aClock;
         private Kit.BenchSeg _input;
         private readonly Kit.BenchStepper[] _tiers = new Kit.BenchStepper[4];
         private static readonly TrackId[] TierTracks = { TrackId.Silicon, TrackId.Radio, TrackId.Display, TrackId.Cells };
         private static readonly string[] TierLabels = { "SoC", "Radio", "Display", "Cells" };
-        private TextField _price;
         private Label _priceBand;
         // bottom
         private BenchGauges _gauges;
@@ -64,59 +84,110 @@ namespace DeviceForge.Client.Screens
         private VisualElement _float;
         private Label _floatLabel;
 
+        // ================================================================ timing (a full board edit must update every gauge in under 16 ms)
+
+        /// <summary>C# time of the last full re-evaluation (Core evaluation plus every panel's refresh), in ms. UI Toolkit layout and paint are not included.</summary>
+        public static double LastEditMs { get; private set; }
+        /// <summary>The slowest re-evaluation since start-up, in ms.</summary>
+        public static double MaxEditMs { get; private set; }
+        private static readonly Stopwatch Watch = new Stopwatch();
+        private static int _logged;
+        private static bool? _perfLog;
+        private static bool PerfLog
+        {
+            get
+            {
+                if (_perfLog == null)
+                {
+                    bool flag = false;
+                    foreach (var a in Environment.GetCommandLineArgs()) if (a == "-benchperf" || a == "-smoke") flag = true;
+                    _perfLog = Debug.isDebugBuild || Application.isEditor || flag;
+                }
+                return _perfLog.Value;
+            }
+        }
+
         // ================================================================ build
 
         public override void Build(VisualElement root)
         {
+            // re-entrant: a resize may flip the frame (Regular vs its Compact frame) and rebuild into the same root
+            _swatches.Clear();
+            _float?.RemoveFromHierarchy();
+            _board?.CancelDrag();
+            _sW = _sH = _sT = _sDiag = _sClock = null;
+            _selBar = null; _compactTabs = null; _issuePop = null; _issueStrip = null; _nameBtn = null; _headMid = null;
+            _pages = null; _specsScroll = null; _designsPane = null; _designsSheet = null; _issueStripLabel = null; _issueStripIcon = null;
+            _estChip = null; _moreBtn = null; _nameBtnLabel = null; _issuesCount = null; _controls = null; _btnXray = null;
+
+            var cs = Shell != null ? Shell.ContentSize : new Vector2(Layout.Safe.width, Layout.Safe.height);
+            _frame = FrameFor(cs);
+            _builtSize = cs;
+            _dense = _frame == Frame.Regular && cs.y < 700;
             root.style.flexDirection = FlexDirection.Column;
-            root.Add(BuildHeader());
 
-            var main = new VisualElement();
-            main.style.flexDirection = FlexDirection.Row;
-            main.style.flexGrow = 1;
-            main.style.marginTop = 14;
-            main.style.minHeight = 0;
-            main.Add(BuildList());
-            main.Add(BuildCentre());
-            main.Add(BuildRight());
-            root.Add(main);
-
-            _gauges = new BenchGauges();
-            _gauges.style.marginTop = 14;
-            root.Add(_gauges);
-            root.Add(BuildBottom());
+            if (_frame == Frame.Compact) BuildCompact(root);
+            else if (_frame == Frame.Regular) BuildRegular(root);
+            else BuildWide(root);
 
             _float = Kit.Chip("", Theme.Amber, true);
             _float.style.position = Position.Absolute;
             _float.pickingMode = PickingMode.Ignore;
             _floatLabel = (Label)_float[0];
+
+            if (_hookedRoot != root)
+            {
+                _hookedRoot = root;
+                root.RegisterCallback<GeometryChangedEvent>(_ => CheckFrame());
+            }
         }
 
-        private VisualElement BuildHeader()
+        private static Frame FrameFor(Vector2 area)
         {
-            var h = Kit.Row(12);
-            h.style.height = 52;
-            h.style.flexShrink = 0;
-            var icon = new Icon(IconKind.Bench, 28, Theme.Amber);
-            h.Add(icon);
+            if (Layout.Wide) return Frame.Wide;
+            return Layout.UseCompactFrame(area) ? Frame.Compact : Frame.Regular;
+        }
+
+        public override void OnLayout() { CheckFrame(); }
+
+        /// <summary>Rebuilds into the same root when a resize within the size class flips the frame (or the dense gauge strip).</summary>
+        private void CheckFrame()
+        {
+            if (Root == null || Root.panel == null || Shell == null || _rebuildQueued) return;
+            var cs = Shell.ContentSize;
+            var f = FrameFor(cs);
+            bool dense = f == Frame.Regular && cs.y < 700;
+            // a frame flip, the dense strip, or (Compact / Regular) a big width change: their column widths come from the area
+            bool resized = f != Frame.Wide && Mathf.Abs(cs.x - _builtSize.x) > 80;
+            if (f == _frame && dense == _dense && !resized) return;
+            _rebuildQueued = true;
+            Root.schedule.Execute(() =>
+            {
+                _rebuildQueued = false;
+                if (Root == null || Root.panel == null) return;
+                OnHide();
+                Root.Clear();
+                Build(Root);
+                _d = null;
+                Refresh();
+            });
+        }
+
+        // ---------------------------------------------------------------- shared pieces
+
+        private Button HeaderButton(string text, Action a, Func<string> tip, Kit.BtnKind kind = Kit.BtnKind.Normal)
+        {
+            var b = Kit.Button(text, a, kind, true);
+            if (tip != null) Kit.BenchTip(b, tip);
+            return b;
+        }
+
+        /// <summary>The header buttons and labels every frame refreshes (a frame may leave some unparented).</summary>
+        private void MakeHeaderParts()
+        {
             _name = new TextField { isDelayed = true, maxLength = 24 };
             _name.AddToClassList("df-field");
-            _name.style.width = 260;
             _name.style.marginLeft = _name.style.marginRight = 0;
-            bool styled = false;
-            _name.RegisterCallback<GeometryChangedEvent>(_ =>
-            {
-                if (styled) return;
-                var input = _name.Q("unity-text-input");
-                if (input == null) return;
-                styled = true;
-                input.style.fontSize = 24;
-                Fonts.ApplyDisplayBold(input);
-                input.style.backgroundColor = new Color(0, 0, 0, 0);
-                Kit.Border(input, new Color(0, 0, 0, 0));
-            });
-            _name.RegisterCallback<FocusInEvent>(_ => { var i = _name.Q("unity-text-input"); if (i != null && !_locked) { i.style.backgroundColor = Theme.Ink; Kit.Border(i, Theme.AmberDeep); } });
-            _name.RegisterCallback<FocusOutEvent>(_ => { var i = _name.Q("unity-text-input"); if (i != null) { i.style.backgroundColor = new Color(0, 0, 0, 0); Kit.Border(i, new Color(0, 0, 0, 0)); } });
             _name.RegisterValueChangedCallback(e =>
             {
                 if (_d == null || _locked) return;
@@ -124,122 +195,96 @@ namespace DeviceForge.Client.Screens
                 if (n.Length == 0) { _name.SetValueWithoutNotify(_d.Name); return; }
                 _d.Name = n;
                 RebuildList();
+                if (_nameBtnLabel != null) _nameBtnLabel.text = n;
             });
-            Kit.BenchTip(_name, () => _locked ? "Shipped designs keep their name." : "The model name. Click to rename.");
-            h.Add(_name);
+            if (!Kit.BenchBig) Kit.BenchTip(_name, () => _locked ? "Shipped designs keep their name." : Layout.Touch ? "The model name. Tap to rename." : "The model name. Click to rename.");
             _chips = Kit.Row(8);
-            h.Add(_chips);
-            h.Add(Kit.Spacer());
+            _chips.style.flexShrink = 1;
+            _chips.style.overflow = Overflow.Hidden;
             _toolingLine = Kit.Text("", Theme.FsSmall, Theme.TextDim);
-            _toolingLine.style.marginRight = 6;
-            Kit.BenchTip(_toolingLine, ToolingWhy);
-            h.Add(_toolingLine);
-            _btnAuto = Kit.Button("Auto-arrange", AutoArrange, Kit.BtnKind.Normal, true);
-            Kit.BenchTip(_btnAuto, () => "A: packs the parts along the top edges and fills the rest with battery. Good, not optimal: a careful hand usually wins two to five cells.");
-            h.Add(_btnAuto);
-            _btnUpgrade = Kit.Button("Upgrade to current", Upgrade, Kit.BtnKind.Normal, true);
-            Kit.BenchTip(_btnUpgrade, UpgradeWhy);
-            h.Add(_btnUpgrade);
-            _btnDup = Kit.Button("Duplicate", Duplicate, Kit.BtnKind.Normal, true);
-            Kit.BenchTip(_btnDup, () => "Ctrl+D: copies this design into a new draft. The copy is marked as its successor.");
-            h.Add(_btnDup);
+            _toolingLine.style.whiteSpace = WhiteSpace.NoWrap;
+            _toolingLine.style.flexShrink = 1;
+            _toolingLine.style.overflow = Overflow.Hidden;
+            _toolingLine.style.textOverflow = TextOverflow.Ellipsis;
+            _toolingLine.AddToClassList("df-ellipsis");
+            Kit.BenchTapTip(_toolingLine, ToolingWhy);
+            _toolingLine.style.unityTextAlign = TextAnchor.MiddleLeft;
+            _btnAuto = HeaderButton(Layout.Wide ? "Auto-arrange" : "Auto", AutoArrange, () => (Layout.Touch ? "" : "A: ") + "packs the parts along the top edges and fills the rest with battery. Good, not optimal: a careful hand usually wins two to five cells.");
+            _btnUpgrade = HeaderButton(Layout.Wide ? "Upgrade to current" : "Upgrade", Upgrade, UpgradeWhy);
+            _btnDup = HeaderButton("Duplicate", Duplicate, () => (Layout.Touch ? "" : "Ctrl+D: ") + "copies this design into a new draft. The copy is marked as its successor.");
             _btnPrimary = Kit.Button("Start prototype", Primary, Kit.BtnKind.Primary);
-            _btnPrimary.style.minWidth = 190;
+            _btnPrimary.style.flexShrink = 0;
             Kit.BenchTip(_btnPrimary, PrimaryWhy);
-            h.Add(_btnPrimary);
-            return h;
         }
 
-        private VisualElement BuildList()
+        private VisualElement PresetButtons(bool row)
         {
-            var card = Kit.Card(12);
-            card.style.width = 214;
-            card.style.flexShrink = 0;
-            card.style.marginRight = 14;
-            var head = Kit.Row(6);
-            head.Add(Kit.Caps("Designs"));
-            head.Add(Kit.Spacer());
-            card.Add(head);
-            var scroll = Kit.Scroll();
-            scroll.style.marginTop = 8;
-            _list = scroll.contentContainer;
-            card.Add(scroll);
-
-            card.Add(Kit.Divider());
-            card.Add(Kit.Caps("New from preset"));
-            var presets = Kit.Col(6);
+            var presets = row ? Kit.Row(6) : Kit.Col(6);
             presets.style.marginTop = 8;
+            presets.style.flexShrink = 0;
             for (int i = 0; i < BenchModel.PresetNames.Length; i++)
             {
                 int idx = i;
                 var b = Kit.Button(BenchModel.PresetNames[i], () => NewFromPreset(idx), Kit.BtnKind.Normal, true);
-                b.style.justifyContent = Justify.FlexStart;
+                b.style.justifyContent = row ? Justify.Center : Justify.FlexStart;
+                b.style.flexDirection = FlexDirection.Row;
+                b.style.alignItems = Align.Center;
+                if (row) { b.style.flexGrow = 1; b.style.flexBasis = 0; }
                 var plus = new Icon(IconKind.Plus, 16, Theme.Amber);
                 plus.style.marginRight = 8;
                 b.Insert(0, plus);
                 Kit.BenchTip(b, () => BenchModel.PresetBlurbs[idx] + "\nStarts a new draft with your best researched parts.");
                 presets.Add(b);
             }
-            card.Add(presets);
-            var row = Kit.Row(6);
-            row.style.marginTop = 10;
-            var dup = Kit.Button("Duplicate", Duplicate, Kit.BtnKind.Ghost, true);
-            dup.style.flexGrow = 1;
-            row.Add(dup);
-            _btnDelete = Kit.Button("Delete", DeleteAsk, Kit.BtnKind.Danger, true);
-            _btnDelete.style.flexGrow = 1;
-            Kit.BenchTip(_btnDelete, () => _locked ? "Shipped designs cannot be deleted." : "Deletes this draft. Shipped designs stay.");
-            row.Add(_btnDelete);
-            card.Add(row);
-            return card;
+            return presets;
         }
 
-        private VisualElement BuildCentre()
+        /// <summary>The board, its read-only banner and the empty state, in a dark host that clips the board.</summary>
+        private VisualElement BuildBoardHost(bool caption)
         {
-            var card = Kit.Card(14);
-            card.style.flexGrow = 1;
-            card.style.flexDirection = FlexDirection.Row;
-            card.style.marginRight = 14;
-            card.style.minWidth = 0;
-
-            _bin = new BenchBin();
-            _bin.BeginDrag = (k, e) => { _board.BeginExternalDrag(k, e.pointerId, e.position); };
-            _bin.BatteryTool = () => { _board.ToggleBatteryTool(); RefreshBinOnly(); };
-            card.Add(_bin);
-
             _boardHost = new VisualElement();
             _boardHost.style.flexGrow = 1;
-            _boardHost.style.marginLeft = 12; _boardHost.style.marginRight = 12;
+            _boardHost.style.minWidth = 0;
+            _boardHost.style.minHeight = 0;
             _boardHost.style.backgroundColor = Theme.Hex(0x14181D);
             Kit.Radius(_boardHost, 10);
             _boardHost.style.overflow = Overflow.Hidden;
-            var boardHead = Kit.Row(8);
-            boardHead.style.position = Position.Absolute;
-            boardHead.style.left = 12; boardHead.style.top = 10;
-            boardHead.Add(Kit.Caps("Board"));
-            boardHead.Add(Kit.Text("top view, true scale", 11, Theme.TextFaint));
             _board = new BenchBoard();
+            _board.Schematic = _frame != Frame.Wide;
+            _board.Orient = _frame == Frame.Compact ? 1 : _frame == Frame.Regular ? 2 : 0;
             _board.MiniPicks = new List<int>();
             _board.Eval = d => G.Evaluate(d);
             _board.Edited += OnBoardEdited;
-            _board.SelectionChanged += RefreshBinOnly;
+            _board.SelectionChanged += OnSelectionChanged;
             _board.Float = ShowFloat;
             _boardHost.Add(_board);
-            _boardHost.Add(boardHead);
+            if (caption)
+            {
+                var boardHead = Kit.Row(8);
+                boardHead.pickingMode = PickingMode.Ignore;
+                boardHead.style.position = Position.Absolute;
+                boardHead.style.left = 12; boardHead.style.top = 10;
+                boardHead.Add(Kit.Caps("Board"));
+                boardHead.Add(Kit.Text("top view, true scale", 12, Theme.TextFaint));
+                _boardHost.Add(boardHead);
+            }
 
             _banner = Kit.Row(12);
             _banner.style.position = Position.Absolute;
-            _banner.style.left = 12; _banner.style.right = 12; _banner.style.bottom = 30;
-            _banner.style.backgroundColor = new Color(0.137f, 0.161f, 0.2f, 0.94f);
+            _banner.style.left = 8; _banner.style.right = 8; _banner.style.bottom = _frame == Frame.Wide ? 30 : 8;
+            _banner.style.minHeight = _frame == Frame.Wide ? 0 : 48;
+            _banner.style.backgroundColor = new Color(0.137f, 0.161f, 0.2f, 0.96f);
             Kit.Radius(_banner, 10);
             Kit.Border(_banner, Theme.Hairline);
-            Kit.Pad(_banner, 10);
+            Kit.Pad(_banner, _frame == Frame.Compact ? 6 : 10);
             _banner.Add(new Icon(IconKind.Check, 20, Theme.Lime));
             _bannerText = Kit.Text("", Theme.FsSmall, Theme.Text);
             _bannerText.style.flexShrink = 1;
             _bannerText.style.flexGrow = 1;
             _banner.Add(_bannerText);
-            _banner.Add(Kit.Button("Duplicate to edit", Duplicate, Kit.BtnKind.Primary, true));
+            var dupe = Kit.Button("Duplicate to edit", Duplicate, Kit.BtnKind.Primary, true);
+            dupe.style.flexShrink = 0;
+            _banner.Add(dupe);
             _banner.style.display = DisplayStyle.None;
             _boardHost.Add(_banner);
 
@@ -248,48 +293,66 @@ namespace DeviceForge.Client.Screens
             _empty.style.left = 0; _empty.style.right = 0; _empty.style.top = 0; _empty.style.bottom = 0;
             _empty.style.alignItems = Align.Center; _empty.style.justifyContent = Justify.Center;
             _empty.Add(Kit.Display("No designs on the bench", Theme.FsBig, Theme.TextDim));
-            _empty.Add(Kit.Text("Start one from a preset on the left.", Theme.FsSmall, Theme.TextFaint));
+            _empty.Add(Kit.Text(_frame == Frame.Wide ? "Start one from a preset on the left." : "Start one from a preset in Designs.", Theme.FsSmall, Theme.TextDim));
+            if (_frame != Frame.Wide)
+            {
+                var b = Kit.Button("New design", () => { if (_compactTabs != null) SelectTab(TabDesigns); else OpenDesignsSheet(); }, Kit.BtnKind.Primary);
+                _empty.Add(b);
+            }
             _empty.style.display = DisplayStyle.None;
             _boardHost.Add(_empty);
-            card.Add(_boardHost);
-
-            var issues = new VisualElement();
-            issues.style.width = 236;
-            issues.style.flexShrink = 0;
-            var ih = Kit.Row(8);
-            ih.Add(Kit.Caps("Issues"));
-            ih.Add(Kit.Spacer());
-            _issuesCount = Kit.Display("", 11, Theme.TextDim);
-            ih.Add(_issuesCount);
-            ih.style.marginBottom = 8;
-            issues.Add(ih);
-            var iscroll = Kit.Scroll();
-            _issues = iscroll.contentContainer;
-            issues.Add(iscroll);
-            card.Add(issues);
-            return card;
+            return _boardHost;
         }
 
-        private VisualElement BuildRight()
+        private void MakeBin(bool rows, int towardBoard)
         {
-            var card = Kit.Card(14);
-            card.style.width = 444;
-            card.style.flexShrink = 0;
+            _bin = new BenchBin(rows);
+            _bin.TowardBoard = towardBoard;
+            _bin.BeginDrag = (k, id, pos, touch, moved) => _board.BeginExternalDrag(k, id, pos, touch, moved);
+            _bin.Arm = k => _board.Arm((int)k);
+            _bin.PlacedTap = k =>
+            {
+                if (_d == null) return;
+                for (int i = 0; i < _d.Parts.Count; i++) if (_d.Parts[i].Kind == (int)k) { _board.FlashPart(i); break; }
+            };
+            _bin.BatteryTool = () => { _board.ToggleBatteryTool(); RefreshBinOnly(); };
+        }
 
-            var head = Kit.Row(8);
-            head.Add(Kit.Caps("Shell"));
-            head.Add(Kit.Text("the outside, turning", 11, Theme.TextFaint));
-            head.Add(Kit.Spacer());
-            _btnXray = Kit.Button("X-ray", ToggleXray, Kit.BtnKind.Normal, true);
-            Kit.BenchTip(_btnXray, () => "X: fades the shell to 15% so you can see the board inside.");
-            head.Add(_btnXray);
-            card.Add(head);
+        /// <summary>The selection toolbar: [Rotate] [Remove] [ⓘ] [Done] for the selected part (LAYOUT §5.3).</summary>
+        private VisualElement BuildSelBar(bool header)
+        {
+            var bar = Kit.Row(6);
+            bar.style.flexShrink = 1;
+            bar.style.minWidth = 0;
+            bool iconsOnly = header && (Shell != null ? Shell.ContentSize.x : 800) < 700;
+            _selName = Kit.Display("", Theme.FsSmall, Theme.Amber, true);
+            _selName.style.flexShrink = 1;
+            _selName.style.minWidth = 0;
+            _selName.style.whiteSpace = WhiteSpace.NoWrap;
+            _selName.style.overflow = Overflow.Hidden;
+            _selName.style.textOverflow = TextOverflow.Ellipsis;
+            _selName.AddToClassList("df-ellipsis");
+            bar.Add(_selName);
+            _btnRotate = Kit.BenchToolButton(Kit.BenchGlyph.Rotate, iconsOnly ? "" : "Rotate", () => _board.RotateSelected());
+            Kit.BenchTip(_btnRotate, () => Layout.Touch ? "Turns the part a quarter. While dragging, a tap with a second finger turns it too." : "R or right-click: turns the part a quarter.");
+            _btnRemove = Kit.BenchToolButton(Kit.BenchGlyph.Remove, iconsOnly ? "" : "Remove", () => _board.RemoveSelected(), Kit.BtnKind.Danger, true, Theme.Hex(0xFF786C));
+            Kit.BenchTip(_btnRemove, () => (Layout.Touch ? "" : "Del: ") + "takes the part off the board. You can also drag it off the board. Undo from the toast.");
+            _btnInfo = Kit.BenchToolButton(Kit.BenchGlyph.Info, "", () => Kit.OpenTip(_btnInfo));
+            Kit.Tip(_btnInfo, SelectedWhy);
+            _btnDone = Kit.BenchToolButton(Kit.BenchGlyph.Done, header ? "" : "Done", () => _board.Deselect());
+            Kit.BenchTip(_btnDone, () => "Deselects the part.");
+            bar.Add(_btnRotate); bar.Add(_btnRemove); bar.Add(_btnInfo); bar.Add(_btnDone);
+            _selBar = bar;
+            return bar;
+        }
 
-            var top = Kit.Row(14, Align.FlexStart);
-            top.style.marginTop = 8;
-            top.style.flexShrink = 0;   // the controls below scroll; the turntable keeps its full height
+        // ---------------------------------------------------------------- shell panel pieces
+
+        /// <summary>The turntable: one-finger drag orbits; [Front] faces it front (it replaces double-click).</summary>
+        private VisualElement BuildTurntable(float size)
+        {
             _viewHost = new VisualElement();
-            _viewHost.style.width = 224; _viewHost.style.height = 224;
+            _viewHost.style.width = size; _viewHost.style.height = size;
             _viewHost.style.flexShrink = 0;
             Kit.Radius(_viewHost, 10);
             _viewHost.style.overflow = Overflow.Hidden;
@@ -315,12 +378,13 @@ namespace DeviceForge.Client.Screens
                 _viewHost.Add(sketch);
             }
             float lastX = 0;
+            Kit.Hit(_viewHost);
             _viewHost.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (e.button != 0) return;
                 lastX = e.position.x;
                 _viewHost.CapturePointer(e.pointerId);
-                if (e.clickCount == 2 && GameApp.I != null && GameApp.I.Preview != null) GameApp.I.Preview.FaceFront();
+                if (e.clickCount == 2 && e.pointerType == UnityEngine.UIElements.PointerType.mouse && GameApp.I != null && GameApp.I.Preview != null) GameApp.I.Preview.FaceFront();
             });
             _viewHost.RegisterCallback<PointerMoveEvent>(e =>
             {
@@ -330,89 +394,108 @@ namespace DeviceForge.Client.Screens
                 lastX = e.position.x;
             });
             _viewHost.RegisterCallback<PointerUpEvent>(e => { if (_viewHost.HasPointerCapture(e.pointerId)) _viewHost.ReleasePointer(e.pointerId); });
-            Kit.BenchTip(_viewHost, () => "Drag to turn it. Double-click to face it front on. X for x-ray.");
-            top.Add(_viewHost);
+            Kit.BenchTip(_viewHost, () => Layout.Touch ? "Drag to turn it. Front faces it front on; X-ray shows the board inside." : "Drag to turn it. Double-click (or Front) to face it front on. X for x-ray.");
+            return _viewHost;
+        }
 
+        private Button MakeXrayButton()
+        {
+            _btnXray = Kit.Button("X-ray", ToggleXray, Kit.BtnKind.Normal, true);
+            Kit.BenchTip(_btnXray, () => (Layout.Touch ? "" : "X: ") + "fades the shell to 15% so you can see the board inside.");
+            return _btnXray;
+        }
+
+        private Button MakeFrontButton()
+        {
+            var b = Kit.BenchToolButton(Kit.BenchGlyph.Front, "Front", () => { var pv = GameApp.I != null ? GameApp.I.Preview : null; if (pv != null) pv.FaceFront(); });
+            Kit.BenchTip(b, () => "Turns the shell to face you.");
+            return b;
+        }
+
+        private VisualElement BuildSpecBlock(bool front)
+        {
             var spec = new VisualElement();
             spec.style.flexGrow = 1;
+            spec.style.flexShrink = 1;
+            spec.style.minWidth = 0;
             spec.Add(Kit.Caps("Body"));
             _specDims = Kit.Display("", Theme.Fs, Theme.Text, true);
             _specDims.style.marginTop = 2;
             spec.Add(_specDims);
             _specMass = Kit.Text("", Theme.FsTiny, Theme.TextDim);
             spec.Add(_specMass);
+            if (front)
+            {
+                // Compact: stacked so both fit beside the turntable
+                var x = MakeXrayButton();
+                x.style.marginTop = 8;
+                x.style.alignSelf = Align.Stretch;
+                spec.Add(x);
+                var f = MakeFrontButton();
+                f.style.marginTop = 6;
+                f.style.alignSelf = Align.Stretch;
+                f.style.justifyContent = Justify.Center;
+                spec.Add(f);
+            }
+            return spec;
+        }
+
+        private VisualElement BuildColours(float swatch)
+        {
+            var c = new VisualElement();
             var colourHead = Kit.Row(6);
-            colourHead.style.marginTop = 14;
             colourHead.Add(Kit.Caps("Colour"));
             _specColour = Kit.Display("", Theme.FsTiny, Theme.Text);
             colourHead.Add(_specColour);
-            spec.Add(colourHead);
+            c.Add(colourHead);
             var sw = new VisualElement();
             sw.style.flexDirection = FlexDirection.Row;
             sw.style.flexWrap = Wrap.Wrap;
-            sw.style.marginTop = 6;
+            sw.style.marginTop = 4;
             for (int i = 0; i < Theme.Shells.Length; i++)
             {
                 int idx = i;
-                var s = new Kit.BenchSwatch(Theme.Shells[i], 22, () => SetColour(idx));
+                var s = new Kit.BenchSwatch(Theme.Shells[i], swatch, () => SetColour(idx));
                 Kit.BenchTip(s, () => Theme.ShellNames[idx] + " (cosmetic)");
                 _swatches.Add(s);
                 sw.Add(s);
             }
-            spec.Add(sw);
-            top.Add(spec);
-            card.Add(top);
-
-            var scroll = Kit.Scroll();
-            scroll.style.marginTop = 10;
-            _controls = scroll.contentContainer;
-            BuildControls(_controls);
-            card.Add(scroll);
-            return card;
+            c.Add(sw);
+            return c;
         }
 
+        /// <summary>Price, chassis, input, screen and clock, part tiers. Wide keeps coarse sliders beside 32 u steppers.</summary>
         private void BuildControls(VisualElement c)
         {
-            c.Add(Kit.Caps("Planned price"));
+            bool wide = _frame == Frame.Wide;
+            var priceCap = Kit.Caps("Planned price");
+            c.Add(priceCap);
             var pr = Kit.Row(8);
             pr.style.marginTop = 6;
-            var minus = Kit.Button("−", () => NudgePrice(-1), Kit.BtnKind.Normal, true);
-            minus.style.width = 36;
-            pr.Add(minus);
-            _price = new TextField { isDelayed = true, maxLength = 6 };
-            _price.AddToClassList("df-field");
-            _price.style.width = 90;
-            _price.style.marginLeft = _price.style.marginRight = 0;
-            _price.RegisterValueChangedCallback(e =>
-            {
-                if (_d == null || _locked) return;
-                double v;
-                string t = (e.newValue ?? "").Replace("$", "").Trim();
-                if (!double.TryParse(t, out v)) { _price.SetValueWithoutNotify("$" + _d.PlannedPrice.ToString("0")); return; }
-                Edit(() => _d.PlannedPrice = Math.Max(19, Math.Min(2999, Math.Round(v))));
-                _price.SetValueWithoutNotify("$" + _d.PlannedPrice.ToString("0"));
-            });
-            pr.Add(_price);
-            var plus = Kit.Button("+", () => NudgePrice(+1), Kit.BtnKind.Normal, true);
-            plus.style.width = 36;
-            pr.Add(plus);
+            pr.style.flexWrap = Wrap.Wrap;
+            _stPrice = new Kit.Stepper(149, 19, 2999, 1, v => "$" + v.ToString("0"), v => Edit(() => _d.PlannedPrice = Math.Round(v)), 10, wide ? 72 : -1);
+            if (Kit.BenchBig) { Kit.BenchTapTip(priceCap, PriceWhy); priceCap.style.unityTextAlign = TextAnchor.MiddleLeft; priceCap.style.alignSelf = Align.FlexStart; }
+            else Kit.BenchTip(_stPrice, PriceWhy);
+            pr.Add(_stPrice);
             _priceBand = Kit.Text("", Theme.FsTiny, Theme.TextDim);
             _priceBand.style.flexShrink = 1;
+            _priceBand.style.minWidth = 0;
             pr.Add(_priceBand);
-            Kit.BenchTip(pr, () => _s == null ? "" : "The bench scores the design against the band its price falls in. " + Defs.BandNames[(int)_s.Band] + " buyers weight the axes their own way and compare you with that band's medians. The Launch screen sets the final price.");
             c.Add(pr);
             c.Add(Kit.Fixed(-1, 12));
             c.Add(Kit.Caps("Chassis"));
-            c.Add(SliderRow("Width", out _sW, out _vW, v => Chassis(() => _d.W = Mathf.Round(v)), () => "Width " + _d.W.ToString("0") + " mm. Board columns = floor((W − 6) ÷ 8) = " + Bench.Cols(_d) + ". Wider means more cells and more cooling surface, but more mass and shell cost. Assembly research lowers the minimum by 2 mm a tier."));
-            c.Add(SliderRow("Height", out _sH, out _vH, v => Chassis(() => _d.H = Mathf.Round(v)), () => "Height " + _d.H.ToString("0") + " mm. Board rows = floor((H − 10 − keypad) ÷ 8) = " + Bench.Rows(_d) + ". Assembly research raises the maximum by 5 mm a tier."));
-            c.Add(SliderRow("Thick", out _sT, out _vT, v => Chassis(() => _d.T = Mathf.Round(v * 2) / 2f), () => "Thickness " + _d.T.ToString("0.0") + " mm. The battery is T − 5 mm deep, and a thicker body cools better, but BUILD drops 4% per mm over the " + Defs.TRef(G.Year).ToString("0") + " mm reference."));
+            _stW = ValueRow(c, "Width", out _sW, out _aW, 1, v => v.ToString("0") + " mm", v => Chassis(() => _d.W = Math.Round(v)), () => "Width " + _d.W.ToString("0") + " mm. Board columns = floor((W − 6) ÷ 8) = " + Bench.Cols(_d) + ". Wider means more cells and more cooling surface, but more mass and shell cost. Assembly research lowers the minimum by 2 mm a tier.");
+            _stH = ValueRow(c, "Height", out _sH, out _aH, 1, v => v.ToString("0") + " mm", v => Chassis(() => _d.H = Math.Round(v)), () => "Height " + _d.H.ToString("0") + " mm. Board rows = floor((H − 10 − keypad) ÷ 8) = " + Bench.Rows(_d) + ". Assembly research raises the maximum by 5 mm a tier.");
+            _stT = ValueRow(c, "Thick", out _sT, out _aT, 0.5f, v => v.ToString("0.0") + " mm", v => Chassis(() => _d.T = Math.Round(v * 2) / 2.0), () => "Thickness " + _d.T.ToString("0.0") + " mm. The battery is T − 5 mm deep, and a thicker body cools better, but BUILD drops 4% per mm over the " + Defs.TRef(G.Year).ToString("0") + " mm reference.");
             var inputRow = Kit.Row(10);
             inputRow.style.marginTop = 8;
             var il = Kit.Caps("Input");
-            il.style.width = 64;
+            il.style.width = 56;
+            il.style.flexShrink = 0;
             inputRow.Add(il);
-            _input = new Kit.BenchSeg(Defs.InputNames, i => Chassis(() => _d.Input = i));
+            _input = new Kit.BenchSeg(wide ? Defs.InputNames : new[] { "Full", "Compact", "Slider" }, i => Chassis(() => _d.Input = i));
             _input.style.flexGrow = 1;
+            _input.style.flexShrink = 1;
             for (int i = 0; i < Defs.InputNames.Length; i++)
             {
                 int idx = i;
@@ -422,14 +505,12 @@ namespace DeviceForge.Client.Screens
             inputRow.Add(_input);
             c.Add(inputRow);
 
-            var gap = Kit.Fixed(-1, 12);
-            c.Add(gap);
+            c.Add(Kit.Fixed(-1, 12));
             c.Add(Kit.Caps("Screen and silicon"));
-            c.Add(SliderRow("Screen", out _sDiag, out _vDiag, v => Chassis(() => _d.Diagonal = Math.Round(v * 10) / 10.0), DiagWhy));
-            c.Add(SliderRow("Clock", out _sClock, out _vClock, v => Edit(() => _d.Clock = Math.Round(v) / 100.0), () => "SoC clock " + (_d.Clock * 100).ToString("0") + "% of its rating. Core PERF scales with the clock, heat with its square and draw with its power 1.5. Cost does not change."));
+            _stDiag = ValueRow(c, "Screen", out _sDiag, out _aDiag, 0.1f, v => v.ToString("0.0") + "\"", v => Chassis(() => _d.Diagonal = Math.Round(v * 10) / 10.0), DiagWhy);
+            _stClock = ValueRow(c, "Clock", out _sClock, out _aClock, 5, v => v.ToString("0") + "%", v => Edit(() => _d.Clock = Math.Round(v) / 100.0), () => "SoC clock " + (_d.Clock * 100).ToString("0") + "% of its rating. Core PERF scales with the clock, heat with its square and draw with its power 1.5. Cost does not change.");
 
-            var gap2 = Kit.Fixed(-1, 12);
-            c.Add(gap2);
+            c.Add(Kit.Fixed(-1, 12));
             c.Add(Kit.Caps("Part tiers"));
             var grid = new VisualElement();
             grid.style.flexDirection = FlexDirection.Row;
@@ -444,41 +525,66 @@ namespace DeviceForge.Client.Screens
                 cell.style.paddingLeft = idx % 2 == 1 ? 6 : 0;
                 cell.style.marginBottom = 8;
                 var l = Kit.Caps(TierLabels[i]);
-                l.style.fontSize = 11;
                 l.style.marginBottom = 3;
                 cell.Add(l);
                 _tiers[i] = new Kit.BenchStepper(() => StepTier(idx, -1), () => StepTier(idx, +1));
-                Kit.BenchTip(_tiers[i], () => TierWhy(idx));
+                if (Kit.BenchBig) { Kit.BenchTapTip(l, () => TierWhy(idx)); l.style.unityTextAlign = TextAnchor.MiddleLeft; l.style.alignSelf = Align.FlexStart; }
+                else Kit.BenchTip(_tiers[i], () => TierWhy(idx));
                 cell.Add(_tiers[i]);
                 grid.Add(cell);
             }
             c.Add(grid);
-
         }
 
-        private VisualElement SliderRow(string label, out Slider slider, out Label value, Action<float> onChange, Func<string> tip)
+        /// <summary>
+        /// One precise value (§5.5): a stepper (32 u on Wide with a mouse, 44/48 elsewhere). Wide also keeps a coarse slider;
+        /// Compact and Regular show a one-line aside (columns, rows, fit) instead.
+        /// </summary>
+        private Kit.Stepper ValueRow(VisualElement c, string label, out Slider slider, out Label aside, float step, Func<float, string> format, Action<float> onChange, Func<string> tip)
         {
-            var row = Kit.Row(10);
-            row.style.height = 32;
+            bool wide = _frame == Frame.Wide;
+            var row = Kit.Row(wide ? 10 : 8);
+            row.style.minHeight = wide ? 34 : Theme.T.MinTarget;
+            row.style.marginTop = wide ? 0 : 4;
             var l = Kit.Caps(label);
-            l.style.width = 64;
+            l.style.width = 56;
+            l.style.flexShrink = 0;
             row.Add(l);
-            var s = Kit.Slider(0, 1, 0, null);
-            Label v = Kit.Display("", Theme.FsSmall, Theme.Text, true);
-            v.style.width = 66;
-            v.style.unityTextAlign = TextAnchor.MiddleRight;
-            s.RegisterValueChangedCallback(e =>
+            Slider s = null;
+            if (wide)
             {
-                if (_d == null || _locked) return;
-                int before = DesignHash();
-                onChange(e.newValue);
-                if (DesignHash() != before) Sfx.Tick(0.8f + 0.6f * Mathf.InverseLerp(s.lowValue, s.highValue, e.newValue));
-            });
-            row.Add(s);
-            row.Add(v);
-            Kit.BenchTip(row, () => _d == null ? "" : tip());
-            slider = s; value = v;
-            return row;
+                s = Kit.Slider(0, 1, 0, null);
+                s.style.flexShrink = 1;
+                s.style.minWidth = 60;
+                s.RegisterValueChangedCallback(e =>
+                {
+                    if (_d == null || _locked) return;
+                    int before = DesignHash();
+                    onChange(e.newValue);
+                    if (DesignHash() != before) Sfx.Tick(0.8f + 0.6f * Mathf.InverseLerp(s.lowValue, s.highValue, e.newValue));
+                });
+                row.Add(s);
+            }
+            var st = new Kit.Stepper(0, 0, 1, step, format, v => { if (_d == null || _locked) return; onChange(v); }, 0, wide ? 64 : 76);
+            row.Add(st);
+            Label a = null;
+            if (!wide)
+            {
+                a = Kit.Text("", Theme.FsTiny, Theme.TextDim);
+                a.style.flexShrink = 1;
+                a.style.minWidth = 0;
+                a.style.whiteSpace = WhiteSpace.NoWrap;
+                a.style.overflow = Overflow.Hidden;
+                a.style.textOverflow = TextOverflow.Ellipsis;
+                a.AddToClassList("df-ellipsis");
+                row.Add(a);
+            }
+            if (Kit.BenchBig) { Kit.BenchTapTip(l, () => _d == null ? "" : tip()); l.style.unityTextAlign = TextAnchor.MiddleLeft; }
+            else Kit.BenchTip(row, () => _d == null ? "" : tip());
+            c.Add(row);
+            slider = s;
+            aside = a;
+            return st;
         }
 
         /// <summary>The chassis and silicon values a slider can change, to click only on a real step.</summary>
@@ -495,17 +601,20 @@ namespace DeviceForge.Client.Screens
             }
         }
 
+        /// <summary>Must-haves, the Pip line and the estimate as one 44-50 u row (Wide, Regular).</summary>
         private VisualElement BuildBottom()
         {
             var row = Kit.Row(14);
-            row.style.height = 50;
-            row.style.marginTop = 12;
+            row.style.height = _frame == Frame.Wide ? 50 : 48;
+            row.style.marginTop = _frame == Frame.Wide ? 12 : Theme.T.Gap;
             row.style.flexShrink = 0;
 
             var must = Kit.Card(10);
             must.style.flexDirection = FlexDirection.Row;
             must.style.alignItems = Align.Center;
-            must.style.flexShrink = 0;
+            must.style.flexShrink = 1;
+            must.style.minWidth = 0;
+            must.style.overflow = Overflow.Hidden;
             must.style.paddingLeft = 14;
             _must = must;
             row.Add(must);
@@ -514,6 +623,7 @@ namespace DeviceForge.Client.Screens
             pip.style.flexDirection = FlexDirection.Row;
             pip.style.alignItems = Align.Center;
             pip.style.flexGrow = 1;
+            pip.style.flexShrink = 1;
             pip.style.minWidth = 0;
             pip.Add(new BenchArt.PipGlyph(26));
             _pipText = Kit.Text("", Theme.FsSmall, Theme.Text);
@@ -522,10 +632,17 @@ namespace DeviceForge.Client.Screens
             _pipText.style.whiteSpace = WhiteSpace.NoWrap;
             _pipText.style.overflow = Overflow.Hidden;
             _pipText.style.textOverflow = TextOverflow.Ellipsis;
+            _pipText.AddToClassList("df-ellipsis");
             pip.Add(_pipText);
-            Kit.BenchTip(pip, () => "Pip, the founder's old multimeter, says what it sees on the bench.\n\n" + _pipText.text);
+            Kit.BenchTapTip(pip, () => "Pip, the founder's old multimeter, says what it sees on the bench.\n\n" + _pipText.text);
             row.Add(pip);
 
+            row.Add(BuildEstimate(false));
+            return row;
+        }
+
+        private VisualElement BuildEstimate(bool block)
+        {
             var est = Kit.Card(10);
             est.style.flexDirection = FlexDirection.Row;
             est.style.alignItems = Align.Center;
@@ -534,21 +651,36 @@ namespace DeviceForge.Client.Screens
             est.Add(Kit.Caps("Estimate"));
             _estValue = Kit.Display("", 22, Theme.Text, true);
             _estValue.style.marginLeft = 12;
+            _estValue.style.whiteSpace = WhiteSpace.NoWrap;
             est.Add(_estValue);
             _estSub = Kit.Text("", Theme.FsTiny, Theme.TextDim);
             _estSub.style.marginLeft = 10;
             _estSub.style.flexShrink = 1;
             est.Add(_estSub);
-            Kit.BenchTip(est, EstimateWhy);
-            row.Add(est);
-            return row;
+            if (block)
+            {
+                est.Add(Kit.Spacer());
+                est.Add(Kit.BenchWhy(EstimateWhy));
+            }
+            else
+            {
+                Kit.BenchTapTip(est, EstimateWhy);
+            }
+            return est;
         }
 
         // ================================================================ refresh
 
+        private static bool _saidSideways;
+
         public override void OnShow()
         {
             _previewDirty = true;
+            if (_frame == Frame.Compact && !_saidSideways && _board != null)
+            {
+                _saidSideways = true;
+                _board.Say("The board is lying on its side: the top is on the left.", Theme.Amber, 5f);
+            }
         }
 
         public override void OnHide()
@@ -587,18 +719,21 @@ namespace DeviceForge.Client.Screens
 
         private void SetEnabledAll(bool on)
         {
-            _controls.SetEnabled(on);
+            _controls?.SetEnabled(on);
             _btnAuto.SetEnabled(on); _btnUpgrade.SetEnabled(on); _btnDup.SetEnabled(on); _btnPrimary.SetEnabled(on);
             _name.SetEnabled(on);
+            _moreBtn?.SetEnabled(on);
         }
 
-        /// <summary>Evaluates the design and pushes the result to every panel (well under a frame).</summary>
+        /// <summary>Evaluates the design and pushes the result to every panel, timed (the budget is 16 ms).</summary>
         private void Reevaluate()
         {
             if (_d == null || G == null) return;
+            Watch.Restart();
             _locked = _d.Locked;
             _board.MiniPicks = G.S.MiniPicks;
             _s = BenchModel.Snap(G, _d);
+            double snapMs = Watch.Elapsed.TotalMilliseconds;
             _board.SetResult(_d, _s.B, _locked);
             RefreshBinOnly();
             _gauges.Set(_s);
@@ -607,13 +742,28 @@ namespace DeviceForge.Client.Screens
             RefreshIssues();
             RefreshBottom();
             UpdateListRow();
+            RefreshSelection();
             _previewDirty = true;
+            Watch.Stop();
+            LastEditMs = Watch.Elapsed.TotalMilliseconds;
+            if (LastEditMs > MaxEditMs) MaxEditMs = LastEditMs;
+            if (PerfLog && (_logged < 400 || LastEditMs > 16))
+            {
+                _logged++;
+                Debug.Log("[DeviceForge] bench edit " + LastEditMs.ToString("0.00") + " ms (evaluate " + snapMs.ToString("0.00") + " ms, max " + MaxEditMs.ToString("0.00") + " ms, " + _frame + ")" + (LastEditMs > 16 ? "  OVER 16 ms" : ""));
+            }
         }
 
         private void RefreshBinOnly()
         {
             if (_s == null) return;
-            _bin.Set(_s, _locked, _board.BatteryTool);
+            _bin.Set(_s, _locked, _board.BatteryTool, _board.ArmedKind);
+        }
+
+        private void OnSelectionChanged()
+        {
+            RefreshBinOnly();
+            RefreshSelection();
         }
 
         private void RefreshHeader()
@@ -621,28 +771,36 @@ namespace DeviceForge.Client.Screens
             SetEnabledAll(true);
             if (!Focused(_name)) _name.SetValueWithoutNotify(_d.Name);
             _name.isReadOnly = _locked;
+            if (_nameBtnLabel != null) _nameBtnLabel.text = _d.Name;
             _chips.Clear();
             Color sc;
             string status = BenchModel.Status(G, _d, out sc);
             _chips.Add(Kit.Chip(status.ToUpperInvariant(), sc));
-            var band = Kit.Chip(Defs.BandNames[(int)_s.Band].ToUpperInvariant() + "  ·  $" + _d.PlannedPrice.ToString("0"), Theme.TextDim);
-            Kit.BenchTip(band, () => "Scored against the " + Defs.BandNames[(int)_s.Band] + " band because the planned price is $" + _d.PlannedPrice.ToString("0") + ".");
-            _chips.Add(band);
-            if (_s.B.Legal) _chips.Add(Kit.Chip("LEGAL", Theme.Lime));
-            else
+            if (_frame == Frame.Wide)
             {
-                int hard = 0;
-                foreach (var i in _s.B.Issues) if (i.Severity == Severity.Hard) hard++;
-                _chips.Add(Kit.Chip(hard + (hard == 1 ? " BLOCKER" : " BLOCKERS"), Theme.Red));
+                var band = Kit.Chip(Defs.BandNames[(int)_s.Band].ToUpperInvariant() + "  ·  $" + _d.PlannedPrice.ToString("0"), Theme.TextDim);
+                Kit.BenchTip(band, () => "Scored against the " + Defs.BandNames[(int)_s.Band] + " band because the planned price is $" + _d.PlannedPrice.ToString("0") + ".");
+                _chips.Add(band);
+            }
+            if (_frame != Frame.Compact)
+            {
+                if (_s.B.Legal) _chips.Add(Kit.Chip("LEGAL", Theme.Lime));
+                else
+                {
+                    int hard = 0;
+                    foreach (var i in _s.B.Issues) if (i.Severity == Severity.Hard) hard++;
+                    _chips.Add(Kit.Chip(hard + (hard == 1 ? " BLOCKER" : " BLOCKERS"), Theme.Red));
+                }
             }
 
             _btnAuto.SetEnabled(!_locked);
             _btnUpgrade.SetEnabled(!_locked && CanUpgrade());
             _btnDup.SetEnabled(true);
             _btnDelete.SetEnabled(!_locked);
+            bool narrow = _frame == Frame.Compact && Shell != null && Shell.ContentSize.x < 640;
             if (_locked)
             {
-                _btnPrimary.text = "Duplicate to edit";
+                _btnPrimary.text = narrow ? "Duplicate" : "Duplicate to edit";
                 _btnPrimary.SetEnabled(true);
                 _toolingLine.text = "";
                 var p = BenchModel.ProductOf(G, _d);
@@ -650,22 +808,29 @@ namespace DeviceForge.Client.Screens
                 _bannerText.text = lst == "Prototype" || lst == "Ready"
                     ? "The " + _d.Name + " is " + (lst == "Prototype" ? "in prototyping" : "tooled and ready") + ", so this bench is frozen. Duplicate it to try changes."
                     : "The " + _d.Name + " has shipped" + (p != null ? " (" + lst.ToLowerInvariant() + ")" : "") + ", so this bench is frozen. Duplicate it to start the next model.";
-                _banner.style.display = DisplayStyle.Flex;
+                // Compact / Regular: the banner would cover half the board; the header's primary is Duplicate and the
+                // board strip says it is frozen, so the banner is a Wide-only extra
+                _banner.style.display = _frame == Frame.Wide ? DisplayStyle.Flex : DisplayStyle.None;
             }
             else
             {
-                _btnPrimary.text = "Start prototype";
+                _btnPrimary.text = narrow ? "Prototype" : "Start prototype";
                 _btnPrimary.SetEnabled(_s.B.Legal && _s.CanAffordTooling);
-                _toolingLine.text = "Tooling " + Game.Money(_s.Tooling) + "  ·  " + _s.ProtoWeeks + " weeks";
+                _toolingLine.text = _frame == Frame.Compact ? "Tooling " + Game.Money(_s.Tooling) + " · " + _s.ProtoWeeks + " wk" : "Tooling " + Game.Money(_s.Tooling) + "  ·  " + _s.ProtoWeeks + " weeks";
                 _toolingLine.style.color = _s.CanAffordTooling ? Theme.TextDim : Theme.Red;
                 _banner.style.display = DisplayStyle.None;
             }
-            _btnXray.EnableInClassList("df-btn--selected", _xray);
+            if (_estChip != null)
+            {
+                _estChip.text = "est " + _s.EstMid.ToString("0.0") + " ±" + _s.EstWidth.ToString("0.0");
+                _estChip.style.color = Theme.RatingColor(_s.EstMid);
+            }
+            _btnXray?.EnableInClassList("df-btn--selected", _xray);
         }
 
         private static bool Focused(VisualElement e)
         {
-            var f = e.panel?.focusController?.focusedElement as VisualElement;
+            var f = e?.panel?.focusController?.focusedElement as VisualElement;
             return f != null && (f == e || e.Contains(f));
         }
 
@@ -677,21 +842,38 @@ namespace DeviceForge.Client.Screens
 
         private void RefreshControls()
         {
-            _controls.SetEnabled(!_locked);
+            _controls?.SetEnabled(!_locked);
             int asm = G.S.Tiers[(int)TrackId.Assembly];
-            SetSlider(_sW, (float)Math.Min(Defs.WMin(asm), _d.W), (float)Math.Max(Defs.WMax, _d.W), (float)_d.W);
-            SetSlider(_sH, (float)Math.Min(Defs.HMin, _d.H), (float)Math.Max(Defs.HMaxCap(asm), _d.H), (float)_d.H);
-            SetSlider(_sT, (float)Math.Min(Defs.TMin(asm), _d.T), (float)Math.Max(Defs.TMax, _d.T), (float)_d.T);
-            _vW.text = _d.W.ToString("0") + " mm";
-            _vH.text = _d.H.ToString("0") + " mm";
-            _vT.text = _d.T.ToString("0.0") + " mm";
+            float wLo = (float)Math.Min(Defs.WMin(asm), _d.W), wHi = (float)Math.Max(Defs.WMax, _d.W);
+            float hLo = (float)Math.Min(Defs.HMin, _d.H), hHi = (float)Math.Max(Defs.HMaxCap(asm), _d.H);
+            float tLo = (float)Math.Min(Defs.TMin(asm), _d.T), tHi = (float)Math.Max(Defs.TMax, _d.T);
             double maxD = Bench.MaxDiagonal(_d, _d.DisplayTier);
-            SetSlider(_sDiag, (float)Defs.MinDiagonal, (float)Math.Max(Defs.MinDiagonal + 0.1, Math.Max(maxD, _d.Diagonal)), (float)_d.Diagonal);
-            _vDiag.text = _d.Diagonal.ToString("0.0") + "\"";
-            _vDiag.style.color = _d.Diagonal > maxD + 1e-9 ? Theme.Red : Theme.Text;
-            SetSlider(_sClock, (float)(Defs.MinClock * 100), (float)(Defs.MaxClock * 100), (float)(_d.Clock * 100));
-            _vClock.text = (_d.Clock * 100).ToString("0") + "%";
-            _vClock.style.color = _s.B.ThrottleFactor < 1 ? Theme.Warn : Theme.Text;
+            float dLo = (float)Defs.MinDiagonal, dHi = (float)Math.Max(Defs.MinDiagonal + 0.1, Math.Max(maxD, _d.Diagonal));
+            float cLo = (float)(Defs.MinClock * 100), cHi = (float)(Defs.MaxClock * 100);
+            SetStepper(_stW, wLo, wHi, (float)_d.W);
+            SetStepper(_stH, hLo, hHi, (float)_d.H);
+            SetStepper(_stT, tLo, tHi, (float)_d.T);
+            SetStepper(_stDiag, dLo, dHi, (float)_d.Diagonal);
+            SetStepper(_stClock, cLo, cHi, (float)(_d.Clock * 100));
+            SetStepper(_stPrice, 19, 2999, (float)_d.PlannedPrice);
+            if (_sW != null)
+            {
+                SetSlider(_sW, wLo, wHi, (float)_d.W);
+                SetSlider(_sH, hLo, hHi, (float)_d.H);
+                SetSlider(_sT, tLo, tHi, (float)_d.T);
+                SetSlider(_sDiag, dLo, dHi, (float)_d.Diagonal);
+                SetSlider(_sClock, cLo, cHi, (float)(_d.Clock * 100));
+            }
+            if (_aW != null)
+            {
+                _aW.text = Bench.Cols(_d) + " columns";
+                _aH.text = Bench.Rows(_d) + " rows";
+                _aT.text = "cell " + Math.Max(0, _d.T - 5).ToString("0.0") + " mm deep";
+                _aDiag.text = "fits up to " + maxD.ToString("0.0") + "\"";
+                _aDiag.style.color = _d.Diagonal > maxD + 1e-9 ? Theme.Red : Theme.TextDim;
+                _aClock.text = _s.B.ThrottleFactor < 1 ? "throttles to " + (_s.B.ThrottleFactor * 100).ToString("0") + "%" : "";
+                _aClock.style.color = Theme.Warn;
+            }
 
             for (int i = 0; i < Defs.InputNames.Length; i++) _input.SetOptionEnabled(i, Defs.InputAssemblyTier[i] <= asm || _d.Input == i);
             _input.Set(Mathf.Clamp(_d.Input, 0, 2));
@@ -705,7 +887,6 @@ namespace DeviceForge.Client.Screens
                 _tiers[i].Set(name, "TIER " + cur + " OF " + max, cur > 1 && !_locked, cur < max && !_locked);
             }
 
-            if (!Focused(_price)) _price.SetValueWithoutNotify("$" + _d.PlannedPrice.ToString("0"));
             var band = _s.Band;
             double lo = Market.Lo(band, G.Year), hi = Market.Hi(band, G.Year), rf = Market.Ref(band, G.Year);
             _priceBand.text = Defs.BandNames[(int)band] + "  " + (double.IsInfinity(hi) ? "$" + lo.ToString("0") + "+" : "$" + lo.ToString("0") + "–" + Math.Ceiling(hi).ToString("0")) + "  ·  ref $" + rf.ToString("0");
@@ -715,6 +896,14 @@ namespace DeviceForge.Client.Screens
             int col = Mathf.Clamp(_d.ShellColor, 0, Theme.Shells.Length - 1);
             _specColour.text = Theme.ShellNames[col];
             for (int i = 0; i < _swatches.Count; i++) { _swatches[i].SetSelected(i == col); _swatches[i].SetEnabled(!_locked); }
+        }
+
+        private static void SetStepper(Kit.Stepper s, float lo, float hi, float v)
+        {
+            if (s == null) return;
+            s.Min = lo;
+            s.Max = Mathf.Max(lo, hi);
+            s.SetValueWithoutNotify(v);
         }
 
         /// <summary>
@@ -745,23 +934,32 @@ namespace DeviceForge.Client.Screens
             list.Sort((a, b) => a.Severity.CompareTo(b.Severity));
             int hard = 0, soft = 0;
             foreach (var i in list) { if (i.Severity == Severity.Hard) hard++; else if (i.Severity == Severity.Soft) soft++; }
-            _issuesCount.text = hard > 0 ? hard + " TO FIX" : soft > 0 ? soft + " TO WATCH" : "ALL CLEAR";
-            _issuesCount.style.color = hard > 0 ? Theme.Red : soft > 0 ? Theme.Warn : Theme.Lime;
+            string count = hard > 0 ? hard + " TO FIX" : soft > 0 ? soft + " TO WATCH" : "ALL CLEAR";
+            var countC = hard > 0 ? Theme.Red : soft > 0 ? Theme.Warn : Theme.Lime;
+            if (_issuesCount != null)
+            {
+                _issuesCount.text = count;
+                _issuesCount.style.color = countC;
+            }
+            IssuesSummary(list, hard, soft, countC);
             if (list.Count == 0)
             {
                 var ok = Kit.Text("Nothing to fix. Every rule passes.", Theme.FsSmall, Theme.TextDim);
                 _issues.Add(ok);
                 return;
             }
+            bool big = Kit.BenchBig;
             foreach (var issue in list)
             {
                 var it = issue;
                 var row = new VisualElement();
                 row.AddToClassList("df-row");
-                row.style.alignItems = Align.FlexStart;
+                row.style.flexDirection = FlexDirection.Row;
+                row.style.alignItems = big ? Align.Center : Align.FlexStart;
                 row.style.paddingLeft = row.style.paddingRight = 8;
-                row.style.paddingTop = row.style.paddingBottom = 7;
+                row.style.paddingTop = row.style.paddingBottom = big ? 6 : 7;
                 row.style.marginBottom = 4;
+                if (big) row.style.minHeight = 48;
                 Color c;
                 IconKind icon;
                 switch (it.Severity)
@@ -775,14 +973,21 @@ namespace DeviceForge.Client.Screens
                 row.style.backgroundColor = new Color(c.r, c.g, c.b, it.Severity == Severity.Info ? 0.04f : 0.08f);
                 row.style.borderLeftWidth = 2; row.style.borderLeftColor = c;
                 var ic = new Icon(icon, 16, c);
-                ic.style.marginTop = 2;
+                ic.style.marginTop = big ? 0 : 2;
+                ic.pickingMode = PickingMode.Ignore;
                 row.Add(ic);
-                var t = Kit.Text(it.Text, Theme.FsTiny, it.Severity == Severity.Info ? Theme.TextDim : Theme.Text);
+                var t = Kit.Text(it.Text, big ? Theme.FsSmall : Theme.FsTiny, it.Severity == Severity.Info ? Theme.TextDim : Theme.Text);
                 t.style.marginLeft = 8; t.style.flexShrink = 1;
+                t.pickingMode = PickingMode.Ignore;
                 row.Add(t);
                 string sev = it.Severity == Severity.Hard ? "Must fix: the design cannot ship like this." : it.Severity == Severity.Soft ? "A penalty, not a blocker." : it.Severity == Severity.Bonus ? "A bonus you are earning." : "For information.";
-                Kit.BenchTip(row, () => sev + (it.Part >= 0 ? " Click to find the part." : ""));
-                if (it.Part >= 0) row.RegisterCallback<ClickEvent>(_ => { Sfx.Click(); _board.FlashPart(it.Part); RefreshBinOnly(); });
+                Func<string> why = () => sev + (it.Part >= 0 ? (Layout.Touch ? " Tap to find the part." : " Click to find the part.") : "");
+                if (it.Part >= 0)
+                {
+                    Kit.BenchTip(row, why);
+                    Kit.Click(row, () => { CloseIssuePop(); _board.FlashPart(it.Part); RefreshBinOnly(); });
+                }
+                else Kit.BenchTapTip(row, why);
                 _issues.Add(row);
             }
         }
@@ -791,8 +996,11 @@ namespace DeviceForge.Client.Screens
         {
             // must-haves (§4.2): dated checklist for the band
             _must.Clear();
-            var cap = Kit.Caps("Must-haves  ·  " + Defs.BandNames[(int)_s.Band]);
+            bool wrap = _frame == Frame.Compact;
+            var cap = Kit.Caps((_frame == Frame.Regular ? "Must-haves" : "Must-haves  ·  " + Defs.BandNames[(int)_s.Band]));
             cap.style.marginRight = 12;
+            cap.style.flexShrink = 0;
+            if (wrap) { cap.style.width = Length.Percent(100); cap.style.marginBottom = 6; }
             _must.Add(cap);
             int shown = 0;
             foreach (var m in Rating.MustHaves)
@@ -814,17 +1022,35 @@ namespace DeviceForge.Client.Screens
                 else
                 {
                     bool soon = m.Year <= G.Year + 1;
-                    chip = Kit.Chip(m.Name + "  from " + m.Year, soon ? Theme.Warn : Theme.TextFaint);
+                    chip = Kit.Chip(m.Name + "  from " + m.Year, soon ? Theme.Warn : Theme.TextDim);
                     var mm = m;
                     Kit.BenchTip(chip, () => "From " + mm.Year + ", " + Defs.BandNames[(int)_s.Band] + " buyers will expect: " + mm.Name + ". Without it, reviews take 0.6 off." + (mm.Met(_d, _s.B) ? " This design already has it." : ""));
                 }
-                chip.style.marginRight = 8;
-                _must.Add(chip);
+                if (Kit.BenchBig)
+                {
+                    // a tap target of 44 u around the chip (LAYOUT §5.2: tips on touch attach to 44 u targets)
+                    var hit = new VisualElement();
+                    hit.style.minHeight = Theme.T.MinTarget;
+                    hit.style.justifyContent = Justify.Center;
+                    hit.style.flexShrink = 0;
+                    hit.Add(chip);
+                    Kit.Hit(hit);
+                    var tipText = chip;   // the chip keeps the tip; the hit forwards a tap to it
+                    Kit.Click(hit, () => Kit.OpenTip(tipText));
+                    chip.pickingMode = PickingMode.Ignore;
+                    hit.style.marginRight = 8;
+                    _must.Add(hit);
+                }
+                else
+                {
+                    chip.style.marginRight = 8;
+                    _must.Add(chip);
+                }
                 shown++;
             }
             if (shown == 0) _must.Add(Kit.Text("None expected in this band yet.", Theme.FsSmall, Theme.TextDim));
             var upcoming = Rating.Upcoming(_s.Band, G.Year);
-            if (upcoming.Count > 0)
+            if (upcoming.Count > 0 && !Kit.BenchBig)
             {
                 var soonIcon = new Icon(IconKind.Bell, 16, Theme.Warn);
                 Kit.BenchTip(soonIcon, () => "Arriving within a year: " + string.Join(", ", upcoming));
@@ -845,6 +1071,7 @@ namespace DeviceForge.Client.Screens
         {
             if (_list == null || G == null) return;
             _list.Clear();
+            bool big = Kit.BenchBig;
             var meds = new Dictionary<Band, double[]>();
             foreach (var d in G.S.Designs)
             {
@@ -855,29 +1082,35 @@ namespace DeviceForge.Client.Screens
                 row.AddToClassList("df-row");
                 row.style.flexDirection = FlexDirection.Column;
                 row.style.alignItems = Align.Stretch;
+                row.style.justifyContent = Justify.Center;
                 row.style.paddingLeft = 10; row.style.paddingRight = 8; row.style.paddingTop = 8; row.style.paddingBottom = 8;
                 row.style.marginBottom = 4;
+                if (big) row.style.minHeight = Theme.T.RowH2;
                 row.style.borderLeftWidth = 3;
                 row.style.borderLeftColor = sel ? Theme.Amber : new Color(0, 0, 0, 0);
                 if (sel) row.style.backgroundColor = Theme.Raised;
                 var top = Kit.Row(8);
+                top.pickingMode = PickingMode.Ignore;
                 top.Add(Kit.Dot(Theme.Shells[Mathf.Clamp(d.ShellColor, 0, Theme.Shells.Length - 1)], 10));
                 var n = Kit.Display(d.Name, Theme.FsSmall, sel ? Theme.Text : Theme.TextDim, sel);
                 n.style.flexGrow = 1; n.style.flexShrink = 1;
                 n.style.whiteSpace = WhiteSpace.NoWrap; n.style.overflow = Overflow.Hidden; n.style.textOverflow = TextOverflow.Ellipsis;
+                n.AddToClassList("df-ellipsis");
                 top.Add(n);
                 Color sc;
                 string st = BenchModel.Status(G, d, out sc);
-                var stl = Kit.Display(st.ToUpperInvariant(), 10, sc);
+                var stl = Kit.Display(st.ToUpperInvariant(), 12, sc);
+                stl.style.flexShrink = 0;
                 top.Add(stl);
                 row.Add(top);
-                var sub = Kit.Display(ListSub(d, meds), 11, Theme.TextFaint);
+                var sub = Kit.Display(ListSub(d, meds), 12, Theme.TextDim);
                 sub.name = "sub";
                 sub.style.marginTop = 3;
                 sub.style.marginLeft = 18;
+                sub.pickingMode = PickingMode.Ignore;
                 row.Add(sub);
                 row.userData = d.Id;
-                row.RegisterCallback<ClickEvent>(_ => Select(dd));
+                Kit.Click(row, () => Select(dd));
                 _list.Add(row);
             }
         }
@@ -906,11 +1139,11 @@ namespace DeviceForge.Client.Screens
         private void Select(Design d)
         {
             if (d == _d) return;
-            Sfx.Click();
             Session.SelectedDesignId = d.Id;
             _d = null;
             Refresh();
             Tween.FadeIn(_boardHost, 0.18f);
+            if (_designsSheet != null) { Shell.CloseModal(_designsSheet); _designsSheet = null; }
         }
 
         // ================================================================ edits
@@ -918,6 +1151,15 @@ namespace DeviceForge.Client.Screens
         private void OnBoardEdited(string reason)
         {
             Reevaluate();
+            if (reason == "remove" && _board.LastRemoved != null)
+            {
+                var name = Defs.Part((PartKind)_board.LastRemoved.Kind).Name;
+                Shell.Toast("Took the " + name + " off. " + (Layout.Touch ? "Tap" : "Click") + " here to undo.", Theme.TextDim, IconKind.Close, () =>
+                {
+                    if (_board.UndoRemove()) return;
+                    Shell.Toast("The " + name + " no longer fits where it was.", Theme.Warn, IconKind.Warn);
+                });
+            }
         }
 
         private void Edit(Action change)
@@ -960,19 +1202,13 @@ namespace DeviceForge.Client.Screens
             RebuildList();
         }
 
-        private void NudgePrice(int dir)
-        {
-            if (_d == null || _locked) return;
-            double step = _d.PlannedPrice >= 300 ? 10 : 5;
-            Edit(() => _d.PlannedPrice = Math.Max(19, Math.Min(2999, Math.Round((_d.PlannedPrice + dir * step) / step) * step)));
-        }
-
         private void AutoArrange()
         {
             if (_d == null || _locked) return;
             int before = _s != null ? _s.B.BatteryCells : 0;
             bool ok = Bench.AutoArrange(_d, G.Tech());
             _board.Selection = -1;
+            _board.Disarm();
             Reevaluate();
             Sfx.Place();
             int after = _s.B.BatteryCells;
@@ -1014,6 +1250,7 @@ namespace DeviceForge.Client.Screens
             Session.SelectedDesignId = d.Id;
             _d = null;
             Sfx.Place();
+            if (_designsSheet != null) { Shell.CloseModal(_designsSheet); _designsSheet = null; }
             Session.Changed();
             Shell.Toast("New " + BenchModel.PresetNames[i] + " draft: the " + d.Name + "." + (notes.Count > 0 ? " Check: " + string.Join("; ", notes) + "." : ""), Theme.Amber, IconKind.Plus);
         }
@@ -1022,24 +1259,15 @@ namespace DeviceForge.Client.Screens
         {
             if (_d == null || _locked) return;
             var d = _d;
-            var col = Kit.Col(14);
-            col.Add(Kit.Title("Delete the " + d.Name + "?"));
-            col.Add(Kit.Text("This draft has not been built, so nothing else is lost. It cannot be undone.", Theme.Fs, Theme.TextDim));
-            var row = Kit.Row(10);
-            row.style.justifyContent = Justify.FlexEnd;
-            VisualElement card = null;
-            row.Add(Kit.Button("Keep it", () => Shell.CloseModal(card), Kit.BtnKind.Ghost));
-            row.Add(Kit.Button("Delete draft", () =>
+            if (_designsSheet != null) { Shell.CloseModal(_designsSheet); _designsSheet = null; }
+            Shell.Alert("Delete the " + d.Name + "?", "This draft has not been built, so nothing else is lost. It cannot be undone.", "Delete draft", () =>
             {
-                Shell.CloseModal(card);
                 G.DeleteDesign(d.Id);
                 Session.SelectedDesignId = -1;
                 _d = null;
                 Sfx.Whoosh();
                 Session.Changed();
-            }, Kit.BtnKind.Danger));
-            col.Add(row);
-            card = Shell.OpenModal(col, 520);
+            }, "Keep it", true);
         }
 
         private void Primary()
@@ -1051,42 +1279,46 @@ namespace DeviceForge.Client.Screens
 
         private void ConfirmPrototype()
         {
-            if (!_s.B.Legal) { Sfx.Error(); Tween.Shake(_btnPrimary); return; }
+            if (!_s.B.Legal) { Sfx.Error(); Tween.Shake(_btnPrimary); if (_compactTabs != null) SelectTab(TabIssues); return; }
             var d = _d;
             var s = _s;
             var col = Kit.Col(12);
             col.Add(Kit.Caps("Prototype", Theme.Amber));
-            col.Add(Kit.Title("Build the " + d.Name + "?"));
             col.Add(Kit.Text("The design locks and the contract maker tools up. You can still set the final price at launch.", Theme.Fs, Theme.TextDim));
-            var grid = Kit.Row(28, Align.FlexStart);
+            var grid = new VisualElement();
+            grid.style.flexDirection = FlexDirection.Row;
+            grid.style.flexWrap = Wrap.Wrap;
             grid.style.marginTop = 6;
-            grid.Add(Kit.Stat("Tooling now", Game.Money(s.Tooling), Theme.Amber));
-            grid.Add(Kit.Stat("Ready in", s.ProtoWeeks + " weeks"));
-            grid.Add(Kit.Stat("Unit cost", Kit.BenchMoney(s.B.UnitCost)));
-            grid.Add(Kit.Stat("Score index", s.Score.ToString("0")));
-            grid.Add(Kit.Stat("Estimate", s.EstMid.ToString("0.0") + " ± " + s.EstWidth.ToString("0.0"), Theme.RatingColor(s.EstMid)));
-            col.Add(grid);
-            col.Add(Kit.Text("Ready around " + Game.DateString(G.S.Week + s.ProtoWeeks) + ". Tooling is $15k plus $2k for each of its " + s.B.PartCount + " parts.", Theme.FsSmall, Theme.TextFaint));
-            var row = Kit.Row(10);
-            row.style.justifyContent = Justify.FlexEnd;
-            row.style.marginTop = 8;
-            VisualElement card = null;
-            row.Add(Kit.Button("Not yet", () => Shell.CloseModal(card), Kit.BtnKind.Ghost));
-            row.Add(Kit.Button("Start prototype", () =>
+            void Stat(string l, string v, Color? c = null)
             {
-                Shell.CloseModal(card);
-                string err;
-                var p = G.StartPrototype(d.Id, out err);
-                if (p == null) { Sfx.Error(); Shell.Toast(err ?? "The prototype could not start.", Theme.Red, IconKind.Warn); return; }
-                Sfx.Stamp();
-                Session.SelectedProductId = p.Id;
-                int weeks = p.ReadyWeek - G.S.Week;
-                Session.Changed();
-                Shell.Toast("Prototype started: the " + p.Name + " is ready in " + weeks + " weeks. Order its first batch now so stock lands in time.", Theme.Lime, IconKind.Bench, () => Shell.Show(ScreenId.Products));
-                Shell.Show(ScreenId.Products);
-            }, Kit.BtnKind.Primary));
-            col.Add(row);
-            card = Shell.OpenModal(col, 760);
+                var st = Kit.Stat(l, v, c);
+                st.style.marginRight = Layout.Wide ? 28 : 20;
+                st.style.marginBottom = 8;
+                grid.Add(st);
+            }
+            Stat("Tooling now", Game.Money(s.Tooling), Theme.Amber);
+            Stat("Ready in", s.ProtoWeeks + " weeks");
+            Stat("Unit cost", Kit.BenchMoney(s.B.UnitCost));
+            Stat("Score index", s.Score.ToString("0"));
+            Stat("Estimate", s.EstMid.ToString("0.0") + " ± " + s.EstWidth.ToString("0.0"), Theme.RatingColor(s.EstMid));
+            col.Add(grid);
+            col.Add(Kit.Text("Ready around " + Game.DateString(G.S.Week + s.ProtoWeeks) + ". Tooling is $15k plus $2k for each of its " + s.B.PartCount + " parts.", Theme.FsSmall, Theme.TextDim));
+            VisualElement card = null;
+            card = Shell.OpenSheet("Build the " + d.Name + "?", col, 760, true,
+                new SheetAction("Not yet", () => Shell.CloseModal(card), Kit.BtnKind.Ghost),
+                new SheetAction("Start prototype", () =>
+                {
+                    Shell.CloseModal(card);
+                    string err;
+                    var p = G.StartPrototype(d.Id, out err);
+                    if (p == null) { Sfx.Error(); Shell.Toast(err ?? "The prototype could not start.", Theme.Red, IconKind.Warn); return; }
+                    Sfx.Stamp();
+                    Session.SelectedProductId = p.Id;
+                    int weeks = p.ReadyWeek - G.S.Week;
+                    Session.Changed();
+                    Shell.Toast("Prototype started: the " + p.Name + " is ready in " + weeks + " weeks. Order its first batch now so stock lands in time.", Theme.Lime, IconKind.Bench, () => Shell.Show(ScreenId.Products));
+                    Shell.Show(ScreenId.Products);
+                }, Kit.BtnKind.Primary));
         }
 
         private void ToggleXray()
@@ -1094,7 +1326,25 @@ namespace DeviceForge.Client.Screens
             _xray = !_xray;
             var pv = GameApp.I != null ? GameApp.I.Preview : null;
             if (pv != null) pv.XRay = _xray;
-            _btnXray.EnableInClassList("df-btn--selected", _xray);
+            _btnXray?.EnableInClassList("df-btn--selected", _xray);
+        }
+
+        // ================================================================ Back (LAYOUT §5.6)
+
+        /// <summary>Back steps 1-2: cancel a drag, close the issues popover, or disarm the armed part / battery tool.</summary>
+        public override bool CancelGesture()
+        {
+            if (_board == null) return false;
+            if (_board.Dragging) { _board.CancelDrag(); return true; }
+            if (CloseIssuePop()) return true;
+            return _board.Disarm();
+        }
+
+        /// <summary>Back step 6: deselect the selected part.</summary>
+        public override bool OnBack()
+        {
+            if (_board != null && _board.Selection >= 0) { _board.Deselect(); return true; }
+            return false;
         }
 
         // ================================================================ frame
@@ -1121,7 +1371,7 @@ namespace DeviceForge.Client.Screens
         {
             var kb = Keyboard.current;
             if (kb == null || Root == null || Root.panel == null || Shell == null || Shell.ModalOpen) return;
-            if (Focused(_name) || Focused(_price) || Root.panel.focusController?.focusedElement is TextField) return;
+            if (Focused(_name) || Root.panel.focusController?.focusedElement is TextField) return;
             bool ctrl = kb.ctrlKey.isPressed;
             if (ctrl && kb.dKey.wasPressedThisFrame) { Duplicate(); return; }
             if (ctrl) return;
@@ -1142,8 +1392,71 @@ namespace DeviceForge.Client.Screens
             if (root == null) return;
             if (_float.parent != root) root.Add(_float);
             _floatLabel.text = text;
-            _float.style.left = world.x + 14;
-            _float.style.top = world.y + 10;
+            bool touch = Layout.Touch;
+            // under a finger the chip rides above it, like the ghost on the board
+            _float.style.left = world.x + (touch ? -30 : 14);
+            _float.style.top = world.y + (touch ? -BenchBoard.FingerLift - 30 : 10);
+        }
+
+        // ================================================================ dev hooks (the smoke runner may call these)
+
+        /// <summary>
+        /// Puts the Bench in a state for a screenshot: "tab:parts|shell|specs|issues|designs", "select" (the first part),
+        /// "arm" (the first part kind not on the board), "battery" (battery tool), "clear". Returns false if not applicable.
+        /// </summary>
+        public bool DevState(string state)
+        {
+            if (_board == null || _d == null) return false;
+            state = (state ?? "").ToLowerInvariant();
+            if (state.StartsWith("tab:"))
+            {
+                if (_compactTabs == null) return false;
+                string[] names = { "parts", "shell", "specs", "issues", "designs" };
+                int i = Array.IndexOf(names, state.Substring(4));
+                if (i < 0) return false;
+                SelectTab(i);
+                return true;
+            }
+            switch (state)
+            {
+                case "select":
+                    if (_d.Parts.Count == 0) return false;
+                    _board.FlashPart(0);
+                    return true;
+                case "arm":
+                    for (int k = 0; k < 5; k++)
+                    {
+                        bool on = false;
+                        foreach (var p in _d.Parts) if (p.Kind == k) on = true;
+                        if (!on) { _board.Arm(k); return true; }
+                    }
+                    if (_d.Parts.Count == 0) return false;
+                    // everything is placed: take the last part off (no toast) and arm it
+                    int kind = _d.Parts[_d.Parts.Count - 1].Kind;
+                    _d.Parts.RemoveAt(_d.Parts.Count - 1);
+                    BenchModel.KeepBattery(_d);
+                    Reevaluate();
+                    _board.Arm(kind);
+                    return true;
+                case "battery":
+                    if (!_board.BatteryTool) _board.ToggleBatteryTool();
+                    return true;
+                case "clear":
+                    _board.Disarm();
+                    _board.Deselect();
+                    if (_compactTabs != null) SelectTab(TabParts);
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>The board's pitch and placed-part hit rects (panel units) for the layout runner's R7 check.</summary>
+        public bool BoardReport(out float pitch, out bool zoom, out List<Rect> partHits)
+        {
+            pitch = _board != null ? _board.Pitch : 0;
+            zoom = _board != null && _board.ZoomMode;
+            partHits = _board != null ? _board.PartHitRects() : new List<Rect>();
+            return _board != null && _board.panel != null && _d != null;
         }
 
         // ================================================================ words
@@ -1152,6 +1465,7 @@ namespace DeviceForge.Client.Screens
         {
             if (_d == null) return "";
             var b = _s.B;
+            bool touch = Layout.Touch;
             if (_locked)
             {
                 Color lc; string ls = BenchModel.Status(G, _d, out lc);
@@ -1162,8 +1476,8 @@ namespace DeviceForge.Client.Screens
             bool soc = false, radio = false;
             foreach (var p in _d.Parts) { if (p.Kind == (int)PartKind.Soc) soc = true; if (p.Kind == (int)PartKind.Radio) radio = true; }
             if (!radio) return "No radio, no phone. Radios need an edge. Physics, not me.";
-            if (!soc) return "No SoC, no brain. Drag one in from the bin.";
-            if (b.BatW == 0 || b.BatteryCells < Defs.MinBatteryCells) return "No room for a battery. Press B, then click a free cell.";
+            if (!soc) return touch ? "No SoC, no brain. Drag one in from Parts, or tap it and tap the board." : "No SoC, no brain. Drag one in from the bin.";
+            if (b.BatW == 0 || b.BatteryCells < Defs.MinBatteryCells) return touch ? "No room for a battery. Tap the battery tool, then a free cell." : "No room for a battery. Press B, then click a free cell.";
             foreach (var i in b.Issues)
             {
                 if (i.Severity != Severity.Hard) continue;
@@ -1186,6 +1500,28 @@ namespace DeviceForge.Client.Screens
             if (_s.R[weak] >= 1) return "At or above the median on every axis buyers here care about. Mind the price.";
             string[] lever = { "a newer SoC or a higher clock", "a bigger or better screen", "more battery cells or less draw", "a thinner, lighter body", "more extras or a newer radio" };
             return Defs.AxisNames[weak] + " is your weakest axis at " + (_s.R[weak] * 100).ToString("0") + "% of the median. Try " + lever[weak] + ".";
+        }
+
+        private string SelectedWhy()
+        {
+            if (_d == null || _board == null || _board.Selection < 0 || _board.Selection >= _d.Parts.Count) return "";
+            var pl = _d.Parts[_board.Selection];
+            var k = (PartKind)pl.Kind;
+            string s = Defs.Part(k).Name + ", " + pl.W + " × " + pl.H + " cells.\n" + BenchModel.PartBlurb[pl.Kind] + "\nPlacement: " + BenchModel.PartRule[pl.Kind] + ".";
+            if (_s != null)
+            {
+                var bp = _s.Parts[pl.Kind];
+                s += "\n\nIt adds " + Kit.BenchMoney(bp.Cost) + ", " + bp.Heat.ToString("0.00") + " W of heat and " + bp.Draw.ToString("0.00") + " W of draw" + (bp.Hours < -0.05 ? ", and costs " + (-bp.Hours).ToString("0.0") + " h of stamina" : "") + ".";
+            }
+            if (_s != null) foreach (var i in _s.B.Issues) if (i.Part == _board.Selection) s += "\n• " + i.Text;
+            return s;
+        }
+
+        private string PriceWhy()
+        {
+            if (_s == null) return "";
+            return "The bench scores the design against the band its price falls in. " + Defs.BandNames[(int)_s.Band] + " buyers weight the axes their own way and compare you with that band's medians. The Launch screen sets the final price.\n" +
+                   (Layout.Touch ? "Tap − or + for $1 (hold to repeat), the outer buttons for $10, or tap the price to type it." : "− and + step $1 (hold to repeat), the outer buttons $10; click the price to type it.");
         }
 
         private string ToolingWhy()
@@ -1214,13 +1550,14 @@ namespace DeviceForge.Client.Screens
         {
             if (_d == null) return "";
             if (_locked) return "";
-            if (!CanUpgrade()) return "U: every part is already at your best researched tier.";
+            string key = Layout.Touch ? "" : "U: ";
+            if (!CanUpgrade()) return key + "every part is already at your best researched tier.";
             var parts = new List<string>();
             if (_d.SocTier < G.S.Tiers[(int)TrackId.Silicon]) parts.Add("SoC to " + Defs.Tier(TrackId.Silicon, G.S.Tiers[(int)TrackId.Silicon]).Name);
             if (_d.RadioTier < G.S.Tiers[(int)TrackId.Radio]) parts.Add("radio to " + Defs.Tier(TrackId.Radio, G.S.Tiers[(int)TrackId.Radio]).Name);
             if (_d.DisplayTier < G.S.Tiers[(int)TrackId.Display]) parts.Add("display to " + Defs.Tier(TrackId.Display, G.S.Tiers[(int)TrackId.Display]).Name);
             if (_d.CellsTier < G.S.Tiers[(int)TrackId.Cells]) parts.Add("cells to " + Defs.ChemistryName(G.S.Tiers[(int)TrackId.Cells]));
-            return "U: moves the " + string.Join(", ", parts) + ". It reports what breaks (heat, fit) instead of fixing it for you.";
+            return key + "moves the " + string.Join(", ", parts) + ". It reports what breaks (heat, fit) instead of fixing it for you.";
         }
 
         private string DiagWhy()

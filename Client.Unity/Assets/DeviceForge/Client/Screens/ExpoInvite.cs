@@ -48,11 +48,17 @@ namespace DeviceForge.Client.Screens
             VisualElement card = null;
             int choice = 1;
             var col = Kit.Col(0);
+            // Compact (and narrow Regular): a full-screen sheet with the booking in the header; the booth strip is 64 tall
+            // and is cut at the floor size (LAYOUT §4.6)
+            bool sheet = shell.IsSheet(720);
+            bool art0 = !sheet || Layout.Safe.height >= 380;
 
             // ---- header art
             var head = new VisualElement();
-            head.style.height = 150;
-            head.style.marginLeft = head.style.marginRight = head.style.marginTop = -28;
+            head.style.height = sheet ? 64 : 150;
+            if (!sheet) head.style.marginLeft = head.style.marginRight = head.style.marginTop = -28;
+            else Kit.Radius(head, Theme.T.Radius);
+            if (!art0) head.style.display = DisplayStyle.None;
             head.style.borderTopLeftRadius = head.style.borderTopRightRadius = Theme.Radius;
             head.style.overflow = Overflow.Hidden;
             head.style.flexShrink = 0;
@@ -64,7 +70,7 @@ namespace DeviceForge.Client.Screens
             int left = DealText.WeeksLeft(deadline, g.S.Week);
             var badge = new VisualElement();
             badge.style.position = Position.Absolute;
-            badge.style.right = 16; badge.style.top = 16;
+            badge.style.right = sheet ? 8 : 16; badge.style.top = sheet ? 8 : 16;
             badge.style.flexDirection = FlexDirection.Row;
             badge.style.alignItems = Align.Center;
             badge.style.backgroundColor = new Color(Theme.Ink.r, Theme.Ink.g, Theme.Ink.b, 0.8f);
@@ -80,11 +86,19 @@ namespace DeviceForge.Client.Screens
             head.Add(badge);
             col.Add(head);
 
-            var tr = Kit.Col(4);
-            tr.style.marginTop = 22;
-            tr.Add(Kit.Caps("Invitation", Theme.Amber));
-            tr.Add(Kit.Display("Pocket Expo " + g.Year, Theme.FsTitle, Theme.Text, true));
-            col.Add(tr);
+            if (!sheet)
+            {
+                var tr = Kit.Col(4);
+                tr.style.marginTop = 22;
+                tr.Add(Kit.Caps("Invitation", Theme.Amber));
+                tr.Add(Kit.Display("Pocket Expo " + g.Year, Theme.FsTitle, Theme.Text, true));
+                col.Add(tr);
+            }
+            else if (!art0)
+            {
+                var lt = Kit.Display(DealText.LeftLabel(left), Theme.FsSmall, left <= 0 ? Theme.Red : Theme.TextDim, true);
+                col.Add(lt);
+            }
             var intro = Kit.Text("The show opens in week 40 and the jury hands out its awards in week 51. Every rival will be there with a stand. A stand lifts awareness of everything you sell, and only devices shown at a stand can win an award.", Theme.Fs);
             intro.style.marginTop = 6;
             col.Add(intro);
@@ -93,8 +107,8 @@ namespace DeviceForge.Client.Screens
             var mine = new List<Product>();
             foreach (var p in g.S.Products) if (p.Owner < 0 && g.OnSale(p)) mine.Add(p);
             var cards = new List<VisualElement>();
-            var choices = Kit.Row(12, Align.Stretch);
-            choices.style.marginTop = 18;
+            var choices = Kit.Row(sheet ? 16 : 12, Align.Stretch);
+            choices.style.marginTop = sheet ? Theme.T.Gap : 18;
             Button confirm = null;
             Label note = null;
             Action refresh = null;
@@ -103,20 +117,23 @@ namespace DeviceForge.Client.Screens
                 int idx = i;
                 double cost = i == 0 ? 0 : StandCost(g, i - 1);
                 bool afford = i == 0 || g.CanSpend(cost);
-                var c = Kit.Card(16);
+                var c = Kit.Card(sheet ? 18 : 16);
                 c.AddToClassList("df-card--hover");
-                c.style.flexGrow = 1; c.style.flexBasis = 0;
+                c.style.flexGrow = 1; c.style.flexBasis = 0; c.style.minWidth = 0;
                 c.style.backgroundColor = Theme.Raised;
                 c.Add(Kit.Caps(Names[i], i == 0 ? Theme.TextDim : Theme.Amber));
                 var price = Kit.Display(i == 0 ? "Free" : Game.Money(cost), 28, afford ? Theme.Text : Theme.Red, true);
                 price.style.marginTop = 6;
                 c.Add(price);
-                Kit.Tip(price, () => idx == 0 ? "Nothing to pay." : "Stand prices rise 2% a year from $150k (small) and $1M (large) in 2000." + (afford ? "" : " You cannot spend this without going below the overdraft floor (" + Game.Money(g.OverdraftFloor) + ")."));
-                c.Add(Kit.Fixed(-1, 10));
+                Func<string> priceTip = () => idx == 0 ? "Nothing to pay." : "Stand prices rise 2% a year from $150k (small) and $1M (large) in 2000." + (afford ? "" : " You cannot spend this without going below the overdraft floor (" + Game.Money(g.OverdraftFloor) + ").");
+                if (!Layout.Touch) Kit.Tip(price, priceTip);
+                c.Add(Kit.Fixed(-1, sheet ? 6 : 10));
                 var aw = Kit.Row(8);
                 aw.Add(Kit.Dot(i == 0 ? Theme.TextFaint : Theme.Lime, 8));
                 aw.Add(Kit.Text(i == 0 ? "No awareness boost" : "+" + (Boost[i] * 100).ToString("0") + "% awareness", Theme.FsSmall, i == 0 ? Theme.TextDim : Theme.Text));
-                Kit.Tip(aw, () => idx == 0 ? "Rivals' devices get +3% awareness from the show either way." : "Every device you have on sale in week 40 gains +" + (Boost[idx] * 100).ToString("0") + " points of awareness (" + mine.Count + " on sale now).");
+                Func<string> awTip = () => idx == 0 ? "Rivals' devices get +3% awareness from the show either way." : "Every device you have on sale in week 40 gains +" + (Boost[idx] * 100).ToString("0") + " points of awareness (" + mine.Count + " on sale now).";
+                if (!Layout.Touch) Kit.Tip(aw, awTip);
+                else Kit.Tip(c, () => priceTip() + " " + awTip());   // touch: one tip on the whole card (long-press)
                 c.Add(aw);
                 var el = Kit.Row(8);
                 el.style.marginTop = 6;
@@ -129,15 +146,16 @@ namespace DeviceForge.Client.Screens
                     na.style.marginTop = 8;
                     c.Add(na);
                 }
-                c.RegisterCallback<ClickEvent>(_ => { if (!afford) { Sfx.Error(); Tween.Shake(c, 4, 0.25f); return; } Sfx.Click(); choice = idx; refresh(); });
+                Kit.Hit(c);
+                c.RegisterCallback<ClickEvent>(_ => { if (Kit.ConsumeSwallow(c)) return; if (!afford) { Sfx.Error(); Tween.Shake(c, 4, 0.25f); return; } Sfx.Click(); choice = idx; refresh(); });
                 cards.Add(c);
                 choices.Add(c);
             }
             col.Add(choices);
 
             // ---- what the awards would see
-            var elig = DealKit.Panel(16);
-            elig.style.marginTop = 16;
+            var elig = DealKit.Panel(sheet ? 12 : 16);
+            elig.style.marginTop = sheet ? Theme.T.Gap : 16;
             elig.Add(Kit.Caps("Award eligibility"));
             var yours = new List<Product>();
             Product bestRival = null;
@@ -169,27 +187,41 @@ namespace DeviceForge.Client.Screens
 
             // ---- footer
             var foot = Kit.Row(10);
-            foot.style.marginTop = 18;
+            foot.style.marginTop = sheet ? Theme.T.Gap : 18;
             note = Kit.Dim("", Theme.FsSmall);
             note.style.flexShrink = 1;
             foot.Add(note);
             foot.Add(Kit.Spacer());
-            foot.Add(Kit.Button("Decide later", () => shell.CloseModal(card), Kit.BtnKind.Ghost, true));
-            confirm = Kit.Button("", () => Commit(shell, card, choice), Kit.BtnKind.Primary);
-            foot.Add(confirm);
+            if (!sheet)
+            {
+                foot.Add(Kit.Button("Decide later", () => shell.CloseModal(card), Kit.BtnKind.Ghost, true));
+                confirm = Kit.Button("", () => Commit(shell, card, choice), Kit.BtnKind.Primary);
+                foot.Add(confirm);
+            }
             col.Add(foot);
 
             refresh = () =>
             {
                 for (int i = 0; i < cards.Count; i++) cards[i].EnableInClassList("df-card--selected", i == choice);
-                confirm.text = choice == 0 ? "Skip the Expo" : "Book the " + Names[choice].ToLowerInvariant() + " · " + Game.Money(StandCost(g, choice - 1));
+                if (confirm != null)
+                    confirm.text = choice == 0 ? "Skip the Expo" : sheet ? "Book " + (choice == 1 ? "small" : "large") + " · " + Game.Money(StandCost(g, choice - 1)) : "Book the " + Names[choice].ToLowerInvariant() + " · " + Game.Money(StandCost(g, choice - 1));
                 note.text = choice == 0 ? "Your devices will sit out the awards this year." : "Paid now, from marketing. Cash after: " + Game.Money(g.S.Cash - StandCost(g, choice - 1)) + ".";
             };
             if (!g.CanSpend(StandCost(g, 0))) choice = 0;
-            refresh();
-
-            card = shell.OpenModal(col, 720);
-            card.style.overflow = Overflow.Hidden;
+            if (sheet)
+            {
+                card = shell.OpenSheet("Pocket Expo " + g.Year + " · invitation", col, 720, true,
+                    new SheetAction("Decide later", () => shell.CloseModal(card), Kit.BtnKind.Ghost),
+                    new SheetAction("Book", () => Commit(shell, card, choice), Kit.BtnKind.Primary));
+                confirm = ProductsUi.SheetButton(card, "Book");
+                refresh();
+            }
+            else
+            {
+                refresh();
+                card = shell.OpenModal(col, 720);
+                card.style.overflow = Overflow.Hidden;
+            }
             for (int i = 0; i < cards.Count; i++) Tween.PopIn(cards[i], 0.32f, 0.1f + 0.07f * i);
             Sfx.Chime();
         }

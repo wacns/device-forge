@@ -190,6 +190,19 @@ namespace DeviceForge.Core
             return prod;
         }
 
+        public const int ExKobbelWarning = 4;
+
+        /// <summary>
+        /// The week a rival's next release is known to land, or -1 if the player cannot know it. With an
+        /// Ex-Kobbel lead, Kobbel's (rival 0) release is known from 4 weeks before it.
+        /// </summary>
+        public int KnownNextRelease(int rival)
+        {
+            if (rival != 0 || rival >= S.Rivals.Count || S.Rivals[rival].Bankrupt || !HasTrait("Ex-Kobbel")) return -1;
+            int due = S.Rivals[rival].NextRelease;
+            return due - S.Week <= ExKobbelWarning && due >= S.Week ? due : -1;
+        }
+
         /// <summary>A rival only builds for a band if its designer can reach this quality index there (§7.5 builder call, tuned in M1).</summary>
         public const double RivalMinQx = 0.80;
 
@@ -228,6 +241,13 @@ namespace DeviceForge.Core
                         rs.NextRelease = S.Week + (int)(def.CadenceWeeks * _rng.Range(0.8, 1.2));
                         continue;
                     }
+                }
+                // Ex-Kobbel lead: Kobbel's next launch is telegraphed 4 weeks early (§11.1)
+                if (i == 0 && rs.NextRelease - S.Week <= ExKobbelWarning && rs.NextRelease > S.Week && rs.Telegraphed != rs.NextRelease && HasTrait("Ex-Kobbel"))
+                {
+                    rs.Telegraphed = rs.NextRelease;
+                    Ticker("Your Ex-Kobbel lead hears Kobbel will launch a new handset in about " + (rs.NextRelease - S.Week) + " weeks", 1, 0);
+                    Emit(EventKind.RivalReaction, "Tip from your Ex-Kobbel lead: Kobbel launches in about " + (rs.NextRelease - S.Week) + " weeks", -1, -1, 0);
                 }
                 if (S.Week >= rs.NextRelease)
                 {

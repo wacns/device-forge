@@ -1,0 +1,107 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DeviceForge.Core.Tests.Harness;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace DeviceForge.Core.Tests
+{
+    /// <summary>
+    /// Balance diagnostics: print-only, never fail, and skipped unless HARNESS_DIAG=1. Run them with
+    /// HARNESS_DIAG=1 dotnet test Tests/DeviceForge.Core.Tests --filter Diagnostic --logger "console;verbosity=detailed"
+    /// </summary>
+    public class DiagnosticTests
+    {
+        private readonly ITestOutputHelper _out;
+        public DiagnosticTests(ITestOutputHelper o) { _out = o; }
+
+        private static bool On { get { return Environment.GetEnvironmentVariable("HARNESS_DIAG") == "1"; } }
+
+        /// <summary>Why the §10.1 bulk-order trigger is false in a selling week (T12a), for the greedy bot.</summary>
+        [Fact]
+        public void DiagnosticOfferTriggers()
+        {
+            if (!On) return;
+            int seeds = 60;
+            long weeks = 0, trig = 0, gap = 0, age = 0, reff = 0, rate = 0, held = 0, open = 0, none = 0, offers = 0;
+            foreach (var kind in new[] { BotKind.Greedy })
+                for (ulong seed = 1000; seed < 1000 + (ulong)seeds; seed++)
+                {
+                    var g = Game.NewGame(seed);
+                    var bot = new Bot(g, BotPolicy.For(kind), seed);
+                    for (int w = 0; w < Runner.SliceWeeks && !g.S.Bankrupt; w++)
+                    {
+                        bot.Week();
+                        g.Tick();
+                        offers += g.Events.Count(e => e.Kind == EventKind.OfferNew);
+                        var sell = g.S.Products.Where(p => p.Owner < 0 && g.OnSale(p) && p.LaunchWeek >= 0).ToList();
+                        if (sell.Count == 0) continue;
+                        weeks++;
+                        if (g.S.Week - g.S.LastOfferWeek < 5) gap++;
+                        bool any = false;
+                        foreach (var p in sell)
+                        {
+                            int a = g.S.Week - p.LaunchWeek;
+                            bool ok = a >= 2 && a <= 30 && p.Reff >= 6 && g.BulkRate(p) >= 1000 && !g.S.Offers.Any(o => o.Type == 0 && o.ProductId == p.Id);
+                            any |= ok;
+                        }
+                        if (any) { trig++; continue; }
+                        var n = sell.OrderByDescending(p => p.LaunchWeek).First();
+                        int na = g.S.Week - n.LaunchWeek;
+                        if (na < 2 || na > 30) age++;
+                        else if (g.S.Offers.Any(o => o.Type == 0 && o.ProductId == n.Id && o.Accepted)) held++;
+                        else if (g.S.Offers.Any(o => o.Type == 0 && o.ProductId == n.Id)) open++;
+                        else if (n.Reff < 6) reff++;
+                        else if (g.BulkRate(n) < 1000) rate++;
+                        else none++;
+                    }
+                }
+            Func<long, string> P = x => (100.0 * x / Math.Max(1, weeks)).ToString("0") + "%";
+            _out.WriteLine("selling weeks " + weeks + ", offers " + offers + " (one per " + (weeks / (double)Math.Max(1, offers)).ToString("0.0") + " weeks)");
+            _out.WriteLine("trigger true " + P(trig) + "; inside the 5-week gap " + P(gap));
+            _out.WriteLine("false because: age " + P(age) + ", accepted order pending " + P(held) + ", open offer " + P(open) + ", R_eff < 6 " + P(reff) + ", < 1,000 a week " + P(rate) + ", other " + P(none));
+        }
+
+        /// <summary>T5 with one more digit and a 95% interval, for careless and random at HARNESS_SEEDS (default 1,000).</summary>
+        [Fact]
+        public void DiagnosticBankruptcy()
+        {
+            if (!On) return;
+            int n;
+            if (!int.TryParse(Environment.GetEnvironmentVariable("HARNESS_SEEDS"), out n) || n <= 0) n = 1000;
+            foreach (var k in new[] { BotKind.Careless, BotKind.Random })
+            {
+                var rs = Runner.PlayMany(k, n);
+                double f = rs.Count(r => r.Bankrupt) / (double)rs.Count, se = Math.Sqrt(f * (1 - f) / rs.Count);
+                _out.WriteLine(k + ": " + (100 * f).ToString("0.0") + "% bankrupt (95% CI " + (100 * (f - 1.96 * se)).ToString("0.0") + "-" + (100 * (f + 1.96 * se)).ToString("0.0") + "%), median week " + Runner.Median(rs.Where(r => r.Bankrupt).Select(r => (double)r.BankruptWeek)).ToString("0"));
+            }
+        }
+
+        /// <summary>The T3 ceiling: the best rating a quality-seeking design reaches at x = 1.1 and at ref, by year.</summary>
+        [Fact]
+        public void DiagnosticRatingCeiling()
+        {
+            if (!On) return;
+            foreach (int weeks in new[] { 30, 60, 90, 120 })
+            {
+                var rs = new List<double>(); var rsRef = new List<double>();
+                for (ulong seed = 1; seed <= 6; seed++)
+                {
+                    var g = Game.NewGame(seed);
+                    var bot = new Bot(g, BotPolicy.For(BotKind.Greedy), seed);
+                    for (int w = 0; w < weeks; w++) { bot.Week(); g.Tick(); }
+                    var rng = new Rng(seed);
+                    foreach (var band in new[] { Band.Mainstream, Band.Flagship, Band.Value })
+                    {
+                        var c = Designer.Search(g, band, PriceRule.ValueX, 1.1, DesignGoal.Quality, rng, 300, 300);
+                        if (c != null) rs.Add(c.Rv.R);
+                        var c2 = Designer.Search(g, band, PriceRule.Ref, 1.1, DesignGoal.Quality, rng, 300, 300);
+                        if (c2 != null) rsRef.Add(c2.Rv.R);
+                    }
+                }
+                _out.WriteLine("week " + weeks + ": best R at x=1.1 " + string.Join(" ", rs.Select(x => x.ToString("0.0"))) + " | at ref " + string.Join(" ", rsRef.Select(x => x.ToString("0.0"))));
+            }
+        }
+    }
+}

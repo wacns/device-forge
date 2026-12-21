@@ -8,13 +8,33 @@ namespace DeviceForge.Client.Screens
 {
     public enum TileState { Owned, InProgress, Available, BaysFull, GateDate, GateMastery, Locked }
 
+    /// <summary>Tile metrics per frame (docs/LAYOUT.md §4.3): Wide 120 x 72, Regular 120 x 64, Compact 112 x 48 (104 x 44 at the floor).</summary>
+    public struct TileSize
+    {
+        public float W, H, Gap;
+        /// <summary>Two-line tile (tier · RP, then the name): the state shows by fill, the rest is in the drawer.</summary>
+        public bool Compact;
+
+        public static TileSize For(bool compactFrame, bool floor)
+        {
+            if (compactFrame) return floor ? new TileSize { W = 104, H = 44, Gap = 4, Compact = true } : new TileSize { W = 112, H = 48, Gap = 4, Compact = true };
+            if (Layout.Wide) return new TileSize { W = 120, H = 72, Gap = 6 };
+            return new TileSize { W = 120, H = 64, Gap = 6 };
+        }
+    }
+
     /// <summary>
-    /// One research tier tile, 120 x 72 (GAME_DESIGN §13.2): tier number, RP and cash on top, the name,
-    /// then a state line (owned, progress, start, date gate or the mastery bar). Built once, updated in place.
+    /// One research tier tile (GAME_DESIGN §13.2): tier number, RP and cash on top, the name, then a state line
+    /// (owned, progress, start, date gate or the mastery bar). On Compact it has two lines ("T2 · 40 RP", the name) and
+    /// shows its state by fill. Built once, updated in place. A df-hit: tap selects it on touch, click starts it with a mouse.
     /// </summary>
     public sealed class ResearchTile : VisualElement
     {
+        /// <summary>Wide sizes (kept for other code); per-frame sizes come from <see cref="TileSize"/>.</summary>
         public const float W = 120, H = 72, GapX = 6;
+        public readonly TileSize Size;
+        private bool _selected;
+        private Game _lastGame;
 
         public readonly TrackId Track;
         public readonly int Tier;
@@ -31,17 +51,21 @@ namespace DeviceForge.Client.Screens
         private readonly Icon _check;
         private float _shownProgress = -1;
 
-        public ResearchTile(TrackId track, int tier)
+        public ResearchTile(TrackId track, int tier) : this(track, tier, new TileSize { W = W, H = H, Gap = GapX }) { }
+
+        public ResearchTile(TrackId track, int tier, TileSize size)
         {
             Track = track;
             Tier = tier;
+            Size = size;
             Def = Defs.Tier(track, tier);
-            style.width = W; style.height = H;
+            AddToClassList("df-hit");
+            style.width = size.W; style.height = size.H;
             style.flexShrink = 0;
-            style.marginRight = GapX;
-            style.paddingLeft = style.paddingRight = 8;
-            style.paddingTop = 7; style.paddingBottom = 7;
-            Kit.Radius(this, 10);
+            style.marginRight = size.Gap;
+            style.paddingLeft = style.paddingRight = size.Compact ? 7 : 8;
+            style.paddingTop = style.paddingBottom = size.Compact ? 4 : size.H < 70 ? 5 : 7;
+            Kit.Radius(this, size.Compact ? 8 : 10);
             Kit.Border(this, Theme.Hairline);
             style.overflow = Overflow.Hidden;
             style.justifyContent = Justify.SpaceBetween;
@@ -57,20 +81,24 @@ namespace DeviceForge.Client.Screens
             top.style.flexDirection = FlexDirection.Row;
             top.style.alignItems = Align.Center;
             top.pickingMode = PickingMode.Ignore;
-            _tag = Kit.Display("T" + tier, 11, Theme.TextFaint, true);
+            _tag = Kit.Display("T" + tier, 12, Theme.TextFaint, true);
             _tag.style.letterSpacing = 1;
             _tag.style.marginRight = 4;
             top.Add(_tag);
-            top.Add(Kit.Spacer());
-            _cost = Kit.Display("", 11, Theme.TextDim);
+            if (!size.Compact) top.Add(Kit.Spacer());
+            _cost = Kit.Display("", 12, Theme.TextDim);
             _cost.style.whiteSpace = WhiteSpace.NoWrap;
             top.Add(_cost);
             _check = new Icon(IconKind.Check, 14, Theme.Ink);
             _check.style.marginLeft = 4;
+            if (size.Compact) top.Add(Kit.Spacer());
             top.Add(_check);
             Add(top);
 
-            _name = Kit.Display(Def != null ? Def.Name : "", Def != null && Def.Name.Length > 12 ? 13 : 14, Theme.Text, true);
+            _name = Kit.Display(Def != null ? Def.Name : "", 14, Theme.Text, true);
+            // raw size (not Kit-mapped): 14 on every class, 13 for long names on Wide / Regular
+            _name.style.fontSize = size.Compact ? Theme.T.Fs : Def != null && Def.Name.Length > 12 ? 13 : 14;
+            _name.AddToClassList("df-ellipsis");
             _name.style.whiteSpace = WhiteSpace.NoWrap;
             _name.style.overflow = Overflow.Hidden;
             _name.style.textOverflow = TextOverflow.Ellipsis;
@@ -86,22 +114,50 @@ namespace DeviceForge.Client.Screens
             var metaRow = new VisualElement();
             metaRow.style.flexDirection = FlexDirection.Row;
             metaRow.style.alignItems = Align.Center;
-            _meta = Kit.Display("", 11, Theme.TextDim);
+            _meta = Kit.Display("", 12, Theme.TextDim);
             _meta.style.whiteSpace = WhiteSpace.NoWrap;
             _meta.style.overflow = Overflow.Hidden;
             _meta.style.flexShrink = 1;
             metaRow.Add(_meta);
             metaRow.Add(Kit.Spacer());
-            _right = Kit.Display("", 11, Theme.Warn, true);
+            _right = Kit.Display("", 12, Theme.Warn, true);
             _right.style.whiteSpace = WhiteSpace.NoWrap;
             metaRow.Add(_right);
             bottom.Add(metaRow);
             Add(bottom);
+            if (size.Compact)
+            {
+                // two lines: the state line goes (fill shows it); the bar rides along the tile's bottom edge
+                metaRow.style.display = DisplayStyle.None;
+                bottom.style.position = Position.Absolute;
+                bottom.style.left = 0; bottom.style.right = 0; bottom.style.bottom = 0;
+                _bar.style.marginBottom = 0;
+                Kit.Radius(_bar, 0);
+                _check.style.width = 12; _check.style.height = 12;
+            }
 
             foreach (var c in Children()) c.pickingMode = PickingMode.Ignore;
         }
 
         public bool Clickable { get { return State == TileState.Available || State == TileState.BaysFull; } }
+
+        /// <summary>The touch selection: an amber ring (the drawer / preview shows this tile).</summary>
+        public bool Selected
+        {
+            get { return _selected; }
+            set
+            {
+                if (_selected == value) return;
+                _selected = value;
+                if (!value && _lastGame != null) Restyle(_lastGame); else ApplySelection();
+            }
+        }
+
+        private void ApplySelection()
+        {
+            if (!_selected) return;
+            Kit.Border(this, Theme.Amber, 2);
+        }
 
         /// <summary>Works out the tile's state from the game and restyles it.</summary>
         public void Apply(Game g, ResearchModel.BaySim sim)
@@ -133,13 +189,18 @@ namespace DeviceForge.Client.Screens
 
         private void Restyle(Game g)
         {
+            _lastGame = g;
             var tc = ResearchModel.TrackColor(Track);
             _check.style.display = DisplayStyle.None;
             _bar.style.display = DisplayStyle.None;
             _right.text = "";
             RemoveFromClassList("df-card--hover");
             style.borderLeftWidth = style.borderRightWidth = style.borderTopWidth = style.borderBottomWidth = 1;
-            _cost.text = Def.Rp > 0 ? (Def.Rp >= 1000 ? (Def.Rp / 1000.0).ToString("0.#") + "k" : Def.Rp.ToString()) + " RP · " + ResearchModel.CompactMoney(Cash) : "Starting tech";   // 4-digit RP would run into the tier tag
+            string rp = Def.Rp >= 1000 ? (Def.Rp / 1000.0).ToString("0.#") + "k" : Def.Rp.ToString();
+            // 4-digit RP would run into the tier tag; on Compact the cash moves to the drawer
+            if (Size.Compact) _cost.text = Def.Rp > 0 ? "· " + rp + " RP" : "· start";
+            else _cost.text = Def.Rp > 0 ? rp + " RP · " + ResearchModel.CompactMoney(Cash) : "Starting tech";
+            if (Size.Compact) { _cost.style.flexShrink = 1; _cost.style.overflow = Overflow.Hidden; }
             _glow.style.backgroundColor = tc;
             double sur = g.Surcharge(Track) - 1;
 
@@ -177,7 +238,7 @@ namespace DeviceForge.Client.Screens
                     _tag.style.color = Theme.Amber;
                     _cost.style.color = Theme.Text;
                     _name.style.color = Theme.Text;
-                    _meta.text = "Click to start";
+                    _meta.text = Layout.Touch ? "Ready to start" : "Click to start";
                     _meta.style.color = Theme.Amber;
                     if (sur > 0.0005) _right.text = "+" + (sur * 100).ToString("0") + "%";
                     break;
@@ -226,6 +287,7 @@ namespace DeviceForge.Client.Screens
                     _meta.style.color = Theme.TextFaint;
                     break;
             }
+            ApplySelection();
         }
 
         private void AnimateBar(float to)

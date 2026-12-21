@@ -21,6 +21,8 @@ namespace DeviceForge.Client.SetPieces
         private IVisualElementScheduledItem _tick;
         private float _last;
         private readonly System.Random _rng = new System.Random(4242);
+        /// <summary>Size of the throw and the flecks (1 = a 1080 u tall stage; about 0.5 on a phone).</summary>
+        public float Scale = 1;
 
         public Confetti()
         {
@@ -36,14 +38,14 @@ namespace DeviceForge.Client.SetPieces
             for (int i = 0; i < count && _ps.Count < Cap; i++)
             {
                 float ang = R(-160, -20) * Mathf.Deg2Rad;
-                float sp = R(260, 720);
+                float sp = R(260, 720) * Scale;
                 _ps.Add(new P
                 {
                     Pos = at + new Vector2(R(-20, 20), R(-10, 10)),
                     Vel = new Vector2(Mathf.Cos(ang) * sp, Mathf.Sin(ang) * sp),
                     Rot = R(0, 360), Spin = R(-540, 540),
                     Life = 0, Max = R(1.6f, 2.6f),
-                    W = R(6, 12), H = R(3, 6),
+                    W = R(6, 12) * Mathf.Max(0.6f, Scale), H = R(3, 6) * Mathf.Max(0.6f, Scale),
                     C = colors[_rng.Next(colors.Count)],
                 });
             }
@@ -62,9 +64,9 @@ namespace DeviceForge.Client.SetPieces
                 var p = _ps[i];
                 p.Life += dt;
                 if (p.Life >= p.Max) { _ps.RemoveAt(i); continue; }
-                p.Vel.y += 900 * dt;              // gravity
+                p.Vel.y += 900 * Scale * dt;      // gravity
                 p.Vel *= Mathf.Pow(0.35f, dt);     // air drag
-                p.Vel.x += Mathf.Sin(p.Life * 7 + p.Rot) * 40 * dt;   // flutter
+                p.Vel.x += Mathf.Sin(p.Life * 7 + p.Rot) * 40 * Scale * dt;   // flutter
                 p.Pos += p.Vel * dt;
                 p.Rot += p.Spin * dt;
                 _ps[i] = p;
@@ -248,57 +250,97 @@ namespace DeviceForge.Client.SetPieces
             public bool Short;
             public VisualElement Content;
             public Confetti Confetti;
+            public VisualElement Hint;
             public int Index = -1;
             public bool AwardEnded;
             public float EndedAt;
             public int Wins;
+            public bool Finale;
+        }
+
+        /// <summary>The composition for the current safe size (LAYOUT §4.10): today's on a full 1920 x 1080, else from tokens.</summary>
+        private struct Geo
+        {
+            public bool Full, Compact;
+            public Vector2 O;            // the 1920 x 1080 frame's origin in Safe (Full only)
+            public float TitleTop, TitleFs, RowBottom, WhyBottom, WhySide, ColW, ColMargin, StageH, DevView, Env;
+        }
+
+        private static Geo Measure(SetPieceStage st)
+        {
+            float W = st.W, H = st.H;
+            var g = new Geo();
+            g.Full = st.Wide && W >= 1900 && H >= 1040;
+            g.Compact = st.Compact || H < 560 || W < 760;
+            if (g.Full)
+            {
+                g.O = new Vector2((W - 1920) / 2, (H - 1080) / 2);
+                g.TitleTop = g.O.y + 84; g.TitleFs = 60; g.RowBottom = H - (g.O.y + 930); g.WhyBottom = H - (g.O.y + 1000); g.WhySide = g.O.x + 200;
+                g.ColW = 360; g.ColMargin = 30; g.StageH = 470; g.DevView = 280; g.Env = 1;
+                return g;
+            }
+            g.TitleFs = Theme.FsGiant;   // 48 Compact, 72 Regular (never below 32: it wraps instead)
+            float titleBlock, captions;
+            if (g.Compact)
+            {
+                g.TitleTop = Theme.T.FsTiny * 1.3f + 4; g.RowBottom = 40;   // under the caps line (they would touch at 640 u) g.WhyBottom = 0; g.WhySide = 0;
+                g.ColMargin = 6;
+                g.ColW = Mathf.Min(240, (W - 6 * g.ColMargin) / 3);
+                titleBlock = Theme.T.FsTiny * 1.3f + Theme.T.FsGiant * 1.15f + Theme.T.Fs * 1.3f + 8;
+                captions = Theme.T.FsBig * 1.2f + 2 * Theme.T.FsSmall * 1.3f + 8;
+                g.Env = 0.6f;
+            }
+            else
+            {
+                g.TitleTop = 16; g.RowBottom = 84; g.WhyBottom = 16; g.WhySide = 80;
+                g.ColMargin = 20;
+                g.ColW = Mathf.Min(320, (W - 6 * g.ColMargin) / 3);
+                titleBlock = Theme.T.FsTiny * 1.3f + Theme.T.FsGiant * 1.15f + Theme.T.Fs * 1.3f + 16;
+                captions = Theme.T.FsBig * 1.2f + 2 * Theme.T.FsSmall * 1.3f + 12;
+                g.Env = 0.85f;
+            }
+            g.StageH = Mathf.Clamp(H - g.RowBottom - captions - g.TitleTop - titleBlock - 8, 110, 470);
+            g.DevView = Mathf.Min(g.ColW * 0.95f, g.StageH * 0.78f, 280);
+            return g;
         }
 
         private static void Build(SetPieceStage stage, Game g, List<Game.AwardResult> awards, int year)
         {
             stage.BeginPhase("expo", 3);
             var n = new Night { Stage = stage, G = g, Awards = awards, Year = year, Short = stage.Short || stage.Reduced };
-            var root = stage.Root;
+            BuildBase(n);
 
-            // backdrop: a warm hall glow, the night's caps line
-            var glow = new SetPiece.Glow { Color = Theme.Amber, Strength = 0.6f };
-            glow.style.position = Position.Absolute;
-            glow.style.left = Length.Percent(10); glow.style.right = Length.Percent(10); glow.style.top = Length.Percent(-30); glow.style.bottom = Length.Percent(30);
-            root.Add(glow);
-            var caps = Kit.Caps("Pocket Expo " + year + " · awards night", Theme.Amber);
-            caps.style.position = Position.Absolute; caps.style.left = 80; caps.style.top = 36;
-            root.Add(caps);
-
-            n.Content = SetPiece.Fill();
-            n.Content.pickingMode = PickingMode.Ignore;
-            root.Add(n.Content);
-            n.Confetti = new Confetti();
-            root.Add(n.Confetti);
-            root.Add(SetPiece.SkipHint());
-
-            root.RegisterCallback<ClickEvent>(e =>
+            // a tap moves on once an award has ended (the first tap of an award ends it: the stage's own skip)
+            stage.Root.RegisterCallback<ClickEvent>(e =>
             {
-                if (e.target is Button) return;
+                if (e.target is Button || stage.Guarded || SetPiece.FromTip(e.target as VisualElement, stage.Root)) return;
                 if (n.AwardEnded && Tween.Now - n.EndedAt > 0.25f) NextAward(n);
             });
 
             if (n.Short) { stage.Done(); NextAward(n); return; }
 
             // intro: the year's revenue draws
+            var geo = Measure(stage);
             var intro = Kit.Col(14);
             intro.style.position = Position.Absolute;
-            intro.style.left = 200; intro.style.right = 200; intro.style.top = 150;
+            if (geo.Full) { intro.style.left = geo.O.x + 200; intro.style.right = stage.W - (geo.O.x + 1720); intro.style.top = geo.O.y + 150; }
+            else
+            {
+                intro.style.left = geo.Compact ? 0 : 80; intro.style.right = geo.Compact ? 0 : 80;
+                intro.style.top = geo.Compact ? 24 : 48; intro.style.bottom = geo.Compact ? 0 : 32;
+            }
             intro.pickingMode = PickingMode.Ignore;
-            intro.Add(SetPiece.Headline("AWARDS NIGHT", 72));
+            intro.Add(SetPiece.Headline("AWARDS NIGHT", SetPiece.Fs(72, Theme.FsGiant)));
             double rev = 0;
             var vals = new List<float>();
             foreach (var w in g.S.RevenueWeeks) { rev += w; vals.Add((float)w); }
             var sub = Kit.Text("Your year: " + Game.Money(rev) + " in revenue across the last 52 weeks. " + awards.Count + (awards.Count == 1 ? " award" : " awards") + " tonight.", Theme.Fs, Theme.TextDim);
             sub.style.unityTextAlign = TextAnchor.MiddleCenter;
             intro.Add(sub);
-            var chart = new LineChart { Color = Theme.Company(g.S.CompanyColor), Area = true, LineWidth = 3 };
-            chart.style.height = 300;
-            chart.style.marginTop = 30;
+            var chart = new LineChart { Color = Theme.Company(g.S.CompanyColor), Area = true, LineWidth = geo.Compact ? 2 : 3 };
+            if (geo.Full) chart.style.height = 300;
+            else { chart.style.flexGrow = 1; chart.style.maxHeight = 420; chart.style.minHeight = 80; }
+            chart.style.marginTop = Theme.Sp(30);
             if (vals.Count >= 2) chart.Set(vals);
             intro.Add(chart);
             n.Content.Add(intro);
@@ -306,7 +348,31 @@ namespace DeviceForge.Client.SetPieces
             if (vals.Count >= 2) chart.Animate();
             Sfx.Whoosh();
             stage.OnSkip = () => { n.AwardEnded = true; n.EndedAt = Tween.Now - 1; NextAward(n); };
+            stage.Relayout = () => { BuildBase(n); NextAward(n); };
             stage.At(2.6f, () => { stage.Done(); NextAward(n); });
+        }
+
+        /// <summary>The night's frame: the hall glow (bleeds), the caps line, the content layer, confetti and the skip control.</summary>
+        private static void BuildBase(Night n)
+        {
+            var stage = n.Stage;
+            var geo = Measure(stage);
+            var glow = new SetPiece.Glow { Color = Theme.Amber, Strength = 0.6f };
+            glow.style.position = Position.Absolute;
+            glow.style.left = Length.Percent(10); glow.style.right = Length.Percent(10); glow.style.top = Length.Percent(-30); glow.style.bottom = Length.Percent(30);
+            stage.Back.Add(glow);
+            var caps = Kit.Caps("Pocket Expo " + n.Year + " · awards night", Theme.Amber);
+            caps.style.position = Position.Absolute;
+            caps.style.left = geo.Full ? geo.O.x + 80 : 0; caps.style.top = geo.Full ? geo.O.y + 36 : 0;
+            stage.Safe.Add(caps);
+
+            n.Content = SetPiece.Fill();
+            n.Content.pickingMode = PickingMode.Ignore;
+            stage.Safe.Add(n.Content);
+            n.Confetti = new Confetti { Scale = Mathf.Clamp(stage.H / 1000f, 0.45f, 1f) };
+            stage.Safe.Add(n.Confetti);
+            n.Hint = stage.SkipControl();
+            if (n.Finale) n.Hint.style.display = DisplayStyle.None;
         }
 
         private static void NextAward(Night n)
@@ -363,17 +429,26 @@ namespace DeviceForge.Client.SetPieces
         {
             var stage = n.Stage;
             var g = n.G;
+            bool relay = stage.Relaying;
             bool mineWon = a.Winner.Owner < 0;
             var host = n.Content;
+            var geo = Measure(stage);
+            stage.Relayout = () => { BuildBase(n); ShowAward(n, a, criterion); };
+            stage.OnAdvance = () => { if (n.AwardEnded) NextAward(n); };
 
             var title = Kit.Col(4);
             title.style.position = Position.Absolute;
-            title.style.left = 0; title.style.right = 0; title.style.top = 84;
+            title.style.left = 0; title.style.right = 0; title.style.top = geo.TitleTop;
             title.style.alignItems = Align.Center;
             title.pickingMode = PickingMode.Ignore;
             title.Add(Kit.Caps("Award " + (n.Index + 1) + " of " + n.Awards.Count, Theme.TextDim));
-            title.Add(SetPiece.Headline(a.Award.ToUpperInvariant(), 60));
-            title.Add(Kit.Text(criterion, Theme.Fs, Theme.TextDim));
+            var head = SetPiece.Headline(a.Award.ToUpperInvariant(), (int)geo.TitleFs);
+            head.style.whiteSpace = WhiteSpace.Normal;
+            if (!geo.Full) head.style.maxWidth = stage.W - 2 * stage.SkipReserve;
+            title.Add(head);
+            var crit = Kit.Text(criterion, Theme.Fs, Theme.TextDim);
+            crit.style.unityTextAlign = TextAnchor.MiddleCenter;
+            title.Add(crit);
             host.Add(title);
 
             // nominees: winner in the middle when shown alone (short), otherwise in Core's order
@@ -381,13 +456,15 @@ namespace DeviceForge.Client.SetPieces
             if (n.Short) noms = new List<Product> { a.Winner };
             var row = new VisualElement();
             row.style.position = Position.Absolute;
-            row.style.left = 0; row.style.right = 0; row.style.bottom = 150;
+            row.style.left = 0; row.style.right = 0; row.style.bottom = geo.RowBottom;
             row.style.flexDirection = FlexDirection.Row;
             row.style.justifyContent = Justify.Center;
             row.style.alignItems = Align.FlexEnd;
             row.pickingMode = PickingMode.Ignore;
             host.Add(row);
 
+            float sw = geo.ColW, sh = geo.StageH, dv = geo.DevView;
+            float lift = 46 * dv / 280f;
             var cols = new List<VisualElement>();
             var plinths = new List<Plinth>();
             var devices = new List<VisualElement>();
@@ -399,57 +476,65 @@ namespace DeviceForge.Client.SetPieces
                 if (p == a.Winner) winIdx = i;
                 var oc = Theme.OwnerColor(p.Owner, g.S.CompanyColor);
                 var col = new VisualElement();
-                col.style.width = 360; col.style.marginLeft = col.style.marginRight = 30;
+                col.style.width = sw; col.style.marginLeft = col.style.marginRight = geo.ColMargin;
                 col.style.alignItems = Align.Center;
                 col.pickingMode = PickingMode.Ignore;
                 var stageBox = new VisualElement();
-                stageBox.style.width = 360; stageBox.style.height = 470;
+                stageBox.style.width = sw; stageBox.style.height = sh;
                 stageBox.pickingMode = PickingMode.Ignore;
                 var pl = new Plinth { Owner = oc };
                 pl.style.position = Position.Absolute; pl.style.left = 0; pl.style.right = 0; pl.style.top = 0; pl.style.bottom = 0;
                 stageBox.Add(pl);
                 var dev = new SetPieceDeviceFront { Design = p.Design };
                 dev.style.position = Position.Absolute;
-                dev.style.width = 280; dev.style.height = 280;
-                dev.style.left = 40; dev.style.top = 470 * pl.PlinthTop + 4 - (p.Design != null ? SetPiece.BodyRect(p.Design, 280).yMax : 260);
+                dev.style.width = dv; dev.style.height = dv;
+                dev.style.left = (sw - dv) / 2;
+                dev.style.top = sh * pl.PlinthTop + 4 - (p.Design != null ? SetPiece.BodyRect(p.Design, dv).yMax : dv * 0.93f);
                 dev.pickingMode = PickingMode.Ignore;
                 stageBox.Add(dev);
                 var chip = Kit.Chip("WINNER", Theme.Amber, true);
-                chip.style.position = Position.Absolute; chip.style.top = 30; chip.style.alignSelf = Align.Center;
-                chip.style.left = 180 - 44;
-                chip.style.opacity = 0;
-                stageBox.Add(chip);
+                chip.style.position = Position.Absolute; chip.style.top = geo.Compact ? 0 : 30;
+                var chipWrap = new VisualElement();
+                chipWrap.style.position = Position.Absolute; chipWrap.style.left = 0; chipWrap.style.right = 0; chipWrap.style.top = geo.Compact ? 0 : 30;
+                chipWrap.style.alignItems = Align.Center;
+                chipWrap.pickingMode = PickingMode.Ignore;
+                chip.style.position = Position.Relative; chip.style.top = 0;
+                chipWrap.Add(chip);
+                chipWrap.style.opacity = 0;
+                stageBox.Add(chipWrap);
                 col.Add(stageBox);
                 var nm = Kit.Display(p.Name, Theme.FsBig, Theme.Text, true);
-                nm.style.marginTop = 8;
+                nm.style.marginTop = Theme.Sp(8);
                 col.Add(nm);
                 col.Add(Kit.Display(g.OwnerName(p.Owner), Theme.FsSmall, oc));
-                col.Add(Kit.Display(Metric(a.Award, p) + " · " + Game.Money(p.Price), Theme.FsSmall, Theme.TextDim));
+                var met = Kit.Display(Metric(a.Award, p) + " · " + Game.Money(p.Price), Theme.FsSmall, Theme.TextDim);
+                met.style.unityTextAlign = TextAnchor.MiddleCenter;
+                col.Add(met);
                 row.Add(col);
-                cols.Add(col); plinths.Add(pl); devices.Add(dev); winChips.Add(chip);
+                cols.Add(col); plinths.Add(pl); devices.Add(dev); winChips.Add(chipWrap);
             }
 
+            float ew = 180 * geo.Env, eh = 150 * geo.Env;
+            float envTop = geo.Full ? geo.O.y + 240 : geo.TitleTop + Theme.T.FsTiny * 1.3f + Theme.T.FsGiant * 1.15f + Theme.T.Fs * 1.3f + 12;
             var env = new Envelope();
             env.style.position = Position.Absolute;
-            env.style.width = 180; env.style.height = 150;
-            env.style.left = Length.Percent(50); env.style.top = 240;
-            env.style.translate = new Translate(-90, 0);
+            env.style.width = ew; env.style.height = eh;
+            env.style.left = Length.Percent(50); env.style.top = envTop;
+            env.style.translate = new Translate(-ew / 2, 0);
             env.style.opacity = 0;
             host.Add(env);
             var envLine = Kit.Text("And the award goes to…", Theme.Fs, Theme.TextDim);
-            envLine.style.position = Position.Absolute; envLine.style.left = 0; envLine.style.right = 0; envLine.style.top = 400;
-            envLine.style.unityTextAlign = TextAnchor.MiddleCenter;
             envLine.style.opacity = 0;
-            host.Add(envLine);
+            host.Add(SetPiece.Centered(envLine, envTop + eh + 10));
 
             var why = Kit.Text("", Theme.Fs, Theme.Warn);
-            why.style.position = Position.Absolute; why.style.left = 200; why.style.right = 200; why.style.bottom = 80;
+            why.style.position = Position.Absolute; why.style.left = geo.WhySide; why.style.right = geo.WhySide; why.style.bottom = geo.WhyBottom;
             why.style.unityTextAlign = TextAnchor.MiddleCenter;
             host.Add(why);
             string whyText = WhyLine(n, a);
 
             bool lifted = false;
-            Action lift = () =>
+            Action lift_ = () =>
             {
                 if (lifted) return;
                 lifted = true;
@@ -459,21 +544,27 @@ namespace DeviceForge.Client.SetPieces
                     var pl = plinths[i]; var dev = devices[i];
                     if (i == winIdx)
                     {
-                        Tween.To(0.7f, k => { dev.style.translate = new Translate(0, -46 * k); pl.Shaft = Mathf.Clamp01(k * 1.4f); pl.Redraw(); }, Tween.OutBack, null, 0, pl);
-                        winChips[i].style.opacity = 1;
-                        Tween.PopIn(winChips[i], 0.35f, 0.25f);
+                        if (relay) { dev.style.translate = new Translate(0, -lift); pl.Shaft = 1; pl.Redraw(); winChips[i].style.opacity = 1; }
+                        else
+                        {
+                            Tween.To(0.7f, k => { dev.style.translate = new Translate(0, -lift * k); pl.Shaft = Mathf.Clamp01(k * 1.4f); pl.Redraw(); }, Tween.OutBack, null, 0, pl);
+                            winChips[i].style.opacity = 1;
+                            Tween.PopIn(winChips[i], 0.35f, 0.25f);
+                        }
                     }
                     else
                     {
                         var c = cols[i];
-                        Tween.To(0.5f, k => { pl.Dim = k; pl.Redraw(); c.style.opacity = 1 - 0.55f * k; }, Tween.OutCubic, null, 0, pl);
+                        if (relay) { pl.Dim = 1; pl.Redraw(); c.style.opacity = 0.45f; }
+                        else Tween.To(0.5f, k => { pl.Dim = k; pl.Redraw(); c.style.opacity = 1 - 0.55f * k; }, Tween.OutCubic, null, 0, pl);
                     }
                 }
+                if (relay) return;
                 n.Stage.Root.schedule.Execute(() =>
                 {
                     if (!n.Stage.Alive || winIdx >= devices.Count) return;
                     var d = devices[winIdx].worldBound;
-                    var origin = n.Stage.Root.worldBound.position;
+                    var origin = n.Confetti.worldBound.position;
                     var at = new Vector2(d.center.x, d.yMin + d.height * 0.35f) - origin;
                     var oc = Theme.OwnerColor(a.Winner.Owner, g.S.CompanyColor);
                     n.Confetti.Burst(at, new[] { oc, Theme.Amber, Theme.Paper, Theme.Hex(0xFFD166) }, mineWon ? 120 : 70);
@@ -489,23 +580,25 @@ namespace DeviceForge.Client.SetPieces
             {
                 if (n.AwardEnded) return;
                 foreach (var c in cols) { Tween.Cancel(c); c.style.opacity = c == cols[winIdx] ? 1 : 0.45f; c.style.translate = new Translate(0, 0); }
-                lift();
+                lift_();
                 Tween.Cancel(why);
                 if (!string.IsNullOrEmpty(whyText)) { why.text = whyText; why.style.opacity = 1; }
                 n.AwardEnded = true;
                 n.EndedAt = Tween.Now;
                 stage.Done();
-                // move on by itself after a pause, unless the player already clicked on
+                // move on by itself after a pause, unless the player already tapped on
                 int idx = n.Index;
                 stage.Root.schedule.Execute(() => { if (stage.Alive && n.Index == idx) NextAward(n); }).StartingIn(n.Short ? 1400 : 2600);
             };
             stage.OnSkip = end;
 
+            if (relay) { n.AwardEnded = false; end(); return; }
+
             if (n.Short)
             {
                 Tween.FadeIn(title, 0.2f);
                 Tween.FadeIn(cols[0], 0.25f);
-                stage.At(0.3f, lift);
+                stage.At(0.3f, lift_);
                 stage.At(0.6f, showWhy);
                 stage.At(1.5f, end);
                 return;
@@ -517,7 +610,8 @@ namespace DeviceForge.Client.SetPieces
             {
                 var c = cols[i];
                 c.style.opacity = 0;
-                Tween.To(0.55f, k => { c.style.opacity = k; c.style.translate = new Translate(0, 60 * (1 - k)); }, Tween.OutQuint, null, 0.3f + 0.14f * i, c);
+                float rise = 60 * (geo.Compact ? 0.5f : 1f);
+                Tween.To(0.55f, k => { c.style.opacity = k; c.style.translate = new Translate(0, rise * (1 - k)); }, Tween.OutQuint, null, 0.3f + 0.14f * i, c);
             }
             stage.At(1.4f, () =>
             {
@@ -526,7 +620,7 @@ namespace DeviceForge.Client.SetPieces
                 Tween.To(0.8f, k => { env.Open = Mathf.Clamp01((k - 0.25f) / 0.75f); env.Redraw(); }, Tween.InOutCubic, null, 0, env);
             });
             stage.At(1.95f, () => Sfx.Stamp());
-            stage.At(2.3f, lift);
+            stage.At(2.3f, lift_);
             stage.At(3.1f, showWhy);
             stage.At(string.IsNullOrEmpty(whyText) ? 3.4f : 4.6f, end);
         }
@@ -534,35 +628,44 @@ namespace DeviceForge.Client.SetPieces
         private static void Finale(Night n)
         {
             var stage = n.Stage;
-            stage.BeginPhase("expo.finale", int.MaxValue);
+            if (!stage.Relaying) stage.BeginPhase("expo.finale", int.MaxValue);
+            n.Finale = true;
             stage.Done();
+            stage.Relayout = () => { BuildBase(n); Finale(n); };
+            stage.OnAdvance = stage.Close;
+            if (n.Hint != null) n.Hint.style.display = DisplayStyle.None;
+            bool compact = stage.Compact || stage.H < 560;
             var c = Kit.Col(16);
             c.style.position = Position.Absolute;
-            c.style.left = 0; c.style.right = 0; c.style.top = 200;
+            c.style.left = 0; c.style.right = 0; c.style.top = 0; c.style.bottom = 0;
+            c.style.justifyContent = Justify.Center;
             c.style.alignItems = Align.Center;
             c.Add(Kit.Caps("Pocket Expo " + n.Year, Theme.Amber));
-            c.Add(SetPiece.Headline(n.Wins == 0 ? "NO TROPHIES THIS YEAR" : n.Wins == 1 ? "ONE TROPHY FOR THE SHELF" : n.Wins + " TROPHIES FOR THE SHELF", 56, n.Wins > 0 ? Theme.Amber : Theme.Text));
+            var hl = SetPiece.Headline(n.Wins == 0 ? "NO TROPHIES THIS YEAR" : n.Wins == 1 ? "ONE TROPHY FOR THE SHELF" : n.Wins + " TROPHIES FOR THE SHELF", SetPiece.Fs(56, Theme.FsHuge), n.Wins > 0 ? Theme.Amber : Theme.Text);
+            hl.style.whiteSpace = WhiteSpace.Normal;
+            hl.style.maxWidth = stage.W - 2 * stage.SkipReserve;
+            c.Add(hl);
             string sub = n.Wins > 0
                 ? "Each win adds 5 points of brand awareness and 3 of loyalty in its band, and a trophy on the lab shelf."
                 : "Rivals took every award. A device rated 8 or more, on a stand, is how you get on a plinth next year.";
             var sl = Kit.Text(sub, Theme.Fs, Theme.TextDim);
-            sl.style.maxWidth = 900; sl.style.unityTextAlign = TextAnchor.MiddleCenter;
+            sl.style.maxWidth = Mathf.Min(900, stage.W - 32); sl.style.unityTextAlign = TextAnchor.MiddleCenter;
             c.Add(sl);
             foreach (var a in n.Awards)
             {
                 var r = Kit.Row(10);
                 bool mine = a.Winner.Owner < 0;
-                r.Add(new Icon(IconKind.Trophy, 22, mine ? Theme.Amber : Theme.TextFaint));
+                r.Add(new Icon(IconKind.Trophy, Theme.T.Icon, mine ? Theme.Amber : Theme.TextDim));
                 r.Add(Kit.Text(a.Award + ": ", Theme.Fs, Theme.TextDim));
                 r.Add(Kit.Strong(n.G.OwnerName(a.Winner.Owner) + " " + a.Winner.Name, Theme.Fs, Theme.OwnerColor(a.Winner.Owner, n.G.S.CompanyColor)));
                 c.Add(r);
             }
             var b = Kit.Button("Back to the lab", () => stage.Close(), Kit.BtnKind.Primary);
-            b.style.marginTop = 20; b.style.minWidth = 240;
+            b.style.marginTop = Theme.Sp(20); if (!compact) b.style.minWidth = 240;
             c.Add(b);
             n.Content.pickingMode = PickingMode.Position;
             n.Content.Add(c);
-            Tween.FadeIn(c, 0.4f);
+            if (!stage.Relaying) Tween.FadeIn(c, 0.4f);
             n.AwardEnded = false;
         }
     }

@@ -32,49 +32,96 @@ namespace DeviceForge.Client.SetPieces
             });
         }
 
-        private const float CardW = 380;
+        private enum Frame { Full, Regular, Compact }
 
         /// <summary>Runs the reveal as the next phase of an open stage (the launch show calls this).</summary>
         public static void Begin(SetPieceStage st, Game g, Product p)
         {
+            bool relay = st.Relaying;
             st.BeginPhase("review", 3);
             var f = ReviewFacts.For(g, p);
-            var root = st.Root;
-            root.Clear();
+            st.Clear();
             if (f == null) { st.Done(); st.Close(); return; }
+            st.Relayout = () => Begin(st, g, p);
             var rv = f.Rv;
+            var root = st.Root;
+            var safe = st.Safe;
             root.style.backgroundColor = Theme.Hex(0x111214);
 
-            // a warm desk light from the top
+            // ---- frame (LAYOUT §4.10): today's 1920 x 1080 layout when it fits; the Regular layout (cards 340 x 300,
+            // ring 140, waterfall 880 x 260) from about 1060 x 840; else Compact: 3 paper cards over a 120 u row with the
+            // ring, the top counterfactual and the actions. The waterfall is cut on Compact ("Full breakdown" has it).
+            float W = st.W, H = st.H;
+            var frame = st.Wide && W >= 1900 && H >= 1040 ? Frame.Full : (!st.Compact && W >= 1060 && H >= 840 ? Frame.Regular : Frame.Compact);
+            bool compact = frame == Frame.Compact;
+            float reserve = st.SkipReserve;
+            var o = frame == Frame.Full ? new Vector2((W - 1920) / 2, (H - 1080) / 2) : Vector2.zero;
+
+            // a warm desk light from the top (bleeds)
+            var scr = st.Screen;
+            float gs = scr.x / 1920f;
             var glow = new SetPiece.Glow { Color = Theme.Hex(0xFFE3B0), Strength = 0.35f };
-            var glowBox = SetPiece.Abs(960 - 900, -700, 1800, 1500);
+            var glowBox = SetPiece.Abs(scr.x / 2 - 900 * gs, -700 * gs, 1800 * gs, 1500 * gs);
             glowBox.Add(glow);
             glow.style.flexGrow = 1;
-            root.Add(glowBox);
+            st.Back.Add(glowBox);
 
+            // ---- the header
             var kicker = Kit.Caps("The reviews are in · " + g.DateLabel, Theme.Amber);
-            kicker.style.position = Position.Absolute; kicker.style.left = 0; kicker.style.right = 0; kicker.style.top = 40;
-            kicker.style.unityTextAlign = TextAnchor.MiddleCenter;
-            root.Add(kicker);
-            var title = SetPiece.Headline(p.Name.ToUpperInvariant(), 40, Theme.Text);
-            title.style.position = Position.Absolute; title.style.left = 0; title.style.right = 0; title.style.top = 62;
-            root.Add(title);
+            var title = SetPiece.Headline(p.Name.ToUpperInvariant(), SetPiece.Fs(40, Theme.FsTitle), Theme.Text);
+            if (compact)
+            {
+                // one line: caps on the left, the name beside it
+                var head = Kit.Row(16);
+                head.style.position = Position.Absolute;
+                head.style.left = 0; head.style.top = 0; head.style.right = reserve;
+                head.style.minHeight = 28;
+                head.pickingMode = PickingMode.Ignore;
+                head.Add(kicker);
+                title.style.unityTextAlign = TextAnchor.MiddleLeft;
+                title.style.flexShrink = 1;
+                head.Add(title);
+                safe.Add(head);
+            }
+            else if (frame == Frame.Full)
+            {
+                safe.Add(SetPiece.Centered(kicker, o.y + 40, reserve));
+                safe.Add(SetPiece.Centered(title, o.y + 62, reserve));
+            }
+            else
+            {
+                safe.Add(SetPiece.Centered(kicker, 4, reserve));
+                safe.Add(SetPiece.Centered(title, 24, reserve));
+            }
 
-            // ---- the three cards, fanned
+            // ---- the three cards, fanned (±4° today, ±3° on Compact so the text stays inside the safe area)
             int n = Defs.Personas.Length;
+            float cardW, cardH, gap, cardTop, fanStep;
+            if (frame == Frame.Full) { cardW = 380; cardH = 330; gap = 36; cardTop = o.y + 130; fanStep = 4; }
+            else if (frame == Frame.Regular) { cardW = 340; cardH = 300; gap = 24; cardTop = 78; fanStep = 4; }
+            else
+            {
+                gap = 12;
+                cardW = Mathf.Min(250, (W - 2 * gap - 8) / n);
+                cardTop = 40;
+                cardH = Mathf.Clamp(H - 120 - cardTop - 16, 150, 220);
+                fanStep = 3;
+            }
             var holders = new List<VisualElement>();
             var cards = new List<ReviewPersonaCard>();
-            float gap = 36, total = n * CardW + (n - 1) * gap, x0 = 960 - total / 2;
+            float total = n * cardW + (n - 1) * gap, x0 = W / 2 - total / 2;
             for (int i = 0; i < n; i++)
             {
-                var holder = SetPiece.Abs(x0 + i * (CardW + gap), 130, CardW, 330);
-                float fan = (i - (n - 1) / 2f) * 4f;
+                var holder = SetPiece.Abs(x0 + i * (cardW + gap), cardTop, cardW, cardH);
+                float fan = (i - (n - 1) / 2f) * fanStep;
                 holder.style.rotate = new Rotate(new Angle(fan));
-                holder.style.translate = new Translate(0, Mathf.Abs(fan) * 2.5f);
-                var c = new ReviewPersonaCard(f, i, CardW, false);
-                c.style.height = 330;
+                holder.style.translate = new Translate(0, Mathf.Abs(fan) * (compact ? 1.5f : 2.5f));
+                var c = new ReviewPersonaCard(f, i, cardW, false);
+                c.style.height = cardH;
+                c.style.minHeight = cardH;
+                if (!st.Wide) FitCard(c, compact);
                 holder.Add(c);
-                root.Add(holder);
+                safe.Add(holder);
                 holders.Add(holder);
                 cards.Add(c);
             }
@@ -83,33 +130,37 @@ namespace DeviceForge.Client.SetPieces
             for (int i = 0; i < n; i++) order.Add(i);
             order.Sort((a, b) => Math.Abs(cards[a].Value - rv.R).CompareTo(Math.Abs(cards[b].Value - rv.R)));
 
-            // ---- the ring and the pull quote (bottom left)
-            var ringBox = SetPiece.Abs(150, 530, 300, -1);
+            // ---- the ring, the waterfall, the top counterfactual and the actions
+            float ringSize = frame == Frame.Full ? 240 : frame == Frame.Regular ? 140 : 104;
+            var ringBox = new VisualElement();
             ringBox.style.alignItems = Align.Center;
-            var ring = new ReviewRing(240, "REVIEW");
+            ringBox.style.flexShrink = 0;
+            var ring = new ReviewRing(ringSize, "REVIEW");
             ring.Ring.Value = 0; ring.Number.text = "";
             ringBox.Add(ring);
-            var ringNote = Kit.Dim("The mean of the three outlets, 5.5 plus the terms.", Theme.FsTiny);
-            ringNote.style.marginTop = 12; ringNote.style.unityTextAlign = TextAnchor.MiddleCenter;
-            ringBox.Add(ringNote);
+            var ringNote = Kit.Dim("The mean of the three outlets, 5.5 plus the terms.", Theme.FsSmall);
+            ringNote.style.marginTop = Theme.Sp(12); ringNote.style.unityTextAlign = TextAnchor.MiddleCenter;
+            ringNote.style.maxWidth = frame == Frame.Full ? 300 : 200;
+            if (!compact) ringBox.Add(ringNote);
             var pip = Kit.Text("", Theme.FsSmall, Theme.TextDim);
-            pip.style.marginTop = 10; pip.style.unityTextAlign = TextAnchor.MiddleCenter;
-            ringBox.Add(pip);
+            pip.style.marginTop = Theme.Sp(10); pip.style.unityTextAlign = compact ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
+            pip.style.maxWidth = frame == Frame.Full ? 300 : 360;
             ringBox.style.opacity = 0;
-            root.Add(ringBox);
 
-            // ---- the waterfall (bottom right)
-            var wfBox = SetPiece.Abs(520, 520, 1250, -1);
-            wfBox.pickingMode = PickingMode.Position;
-            var wfPanel = ReviewKit.Panel("Why " + rv.R.ToString("0.0") + ": the rating from 5.5, term by term");
-            var wf = new ReviewWaterfall(f, 290);
-            wf.Reveal(0, false);
-            wfPanel.Add(wf);
-            wfBox.Add(wfPanel);
-            wfBox.style.opacity = 0;
-            root.Add(wfBox);
+            VisualElement wfBox = null;
+            ReviewWaterfall wf = null;
+            if (!compact)
+            {
+                wfBox = new VisualElement();
+                wfBox.pickingMode = PickingMode.Position;
+                var wfPanel = ReviewKit.Panel("Why " + rv.R.ToString("0.0") + ": the rating from 5.5, term by term");
+                wf = new ReviewWaterfall(f, frame == Frame.Full ? 290 : 260);
+                wf.Reveal(0, false);
+                wfPanel.Add(wf);
+                wfBox.Add(wfPanel);
+                wfBox.style.opacity = 0;
+            }
 
-            // ---- the top counterfactual and the actions
             var cfs = f.Counterfactuals(1);
             VisualElement cfRow = null;
             if (cfs.Count > 0)
@@ -118,19 +169,16 @@ namespace DeviceForge.Client.SetPieces
                 cfRow.style.backgroundColor = Theme.Hex(0x161A20);
                 cfRow.style.borderLeftWidth = 3; cfRow.style.borderLeftColor = Theme.Teal;
                 var cap = Kit.Caps("What would have moved it most", Theme.Teal);
-                cap.style.marginLeft = 12; cap.style.marginTop = 4;
+                cap.style.marginLeft = Theme.Sp(12); cap.style.marginTop = 4;
                 cfRow.Add(cap);
                 cfRow.Add(ReviewKit.CounterfactualRow(cfs[0]));
-                cfRow.style.position = Position.Absolute;
-                cfRow.style.left = 520; cfRow.style.top = 940; cfRow.style.width = 700;
                 cfRow.style.opacity = 0;
-                root.Add(cfRow);
             }
-            var actions = Kit.Row(12);
-            actions.style.position = Position.Absolute;
-            actions.style.right = 150; actions.style.top = 975;
-            actions.Add(Kit.Button("Back to the lab", () => { st.Done(); st.Close(); }, Kit.BtnKind.Ghost));
-            var full = Kit.Button("See the full breakdown", () =>
+
+            var actions = compact ? Kit.Col(8) : Kit.Row(12);
+            actions.style.flexShrink = 0;
+            var backBtn = Kit.Button("Back to the lab", () => { st.Done(); st.Close(); }, Kit.BtnKind.Ghost);
+            var full = Kit.Button(compact ? "Full breakdown" : "See the full breakdown", () =>
             {
                 var shell = st.Shell;
                 int id = p.Id;
@@ -138,19 +186,87 @@ namespace DeviceForge.Client.SetPieces
                 st.Close();
                 if (Flows.OpenReview != null) Flows.OpenReview(shell, id);
             }, Kit.BtnKind.Primary);
-            full.style.minWidth = 260;
-            actions.Add(full);
+            if (frame == Frame.Full) full.style.minWidth = 260;
+            if (compact) { actions.Add(full); actions.Add(backBtn); actions.style.alignItems = Align.Stretch; }
+            else { actions.Add(backBtn); actions.Add(full); }
             actions.style.opacity = 0;
             actions.style.display = DisplayStyle.None;
-            root.Add(actions);
-            var hint = SetPiece.SkipHint();
-            root.Add(hint);
+
+            if (frame == Frame.Full)
+            {
+                // today's absolute layout, centred in the safe area
+                ringBox.style.position = Position.Absolute; ringBox.style.left = o.x + 150; ringBox.style.top = o.y + 530; ringBox.style.width = 300;
+                ringBox.Add(pip);
+                safe.Add(ringBox);
+                wfBox.style.position = Position.Absolute; wfBox.style.left = o.x + 520; wfBox.style.top = o.y + 520; wfBox.style.width = 1250;
+                safe.Add(wfBox);
+                if (cfRow != null)
+                {
+                    cfRow.style.position = Position.Absolute;
+                    cfRow.style.left = o.x + 520; cfRow.style.top = o.y + 940; cfRow.style.width = 700;
+                    safe.Add(cfRow);
+                }
+                actions.style.position = Position.Absolute;
+                actions.style.right = W - (o.x + 1770); actions.style.top = o.y + 975;
+                safe.Add(actions);
+            }
+            else if (frame == Frame.Regular)
+            {
+                // under the cards: ring | waterfall, then counterfactual | actions (flex, so it fits 1060 x 800 and up)
+                var lower = new VisualElement();
+                lower.style.position = Position.Absolute;
+                lower.style.left = x0; lower.style.right = W - (x0 + total);
+                lower.style.top = cardTop + cardH + 28; lower.style.bottom = 0;
+                lower.pickingMode = PickingMode.Ignore;
+                var top = Kit.Row(24, Align.FlexStart);
+                top.pickingMode = PickingMode.Ignore;
+                ringBox.style.width = 200;
+                ringBox.Add(pip);
+                top.Add(ringBox);
+                wfBox.style.flexGrow = 1; wfBox.style.flexShrink = 1;
+                top.Add(wfBox);
+                lower.Add(top);
+                lower.Add(Kit.Spacer());
+                var bottom = Kit.Row(16, Align.FlexEnd);
+                bottom.pickingMode = PickingMode.Ignore;
+                if (cfRow != null) { cfRow.style.flexGrow = 1; cfRow.style.flexShrink = 1; cfRow.style.maxWidth = 640; bottom.Add(cfRow); }
+                bottom.Add(Kit.Spacer());
+                bottom.Add(actions);
+                lower.Add(bottom);
+                safe.Add(lower);
+            }
+            else
+            {
+                // Compact: a 120 u row at the bottom: ring 104 | (Pip line) counterfactual | Full breakdown / Back
+                var rowB = Kit.Row(12, Align.Center);
+                rowB.style.position = Position.Absolute;
+                rowB.style.left = 0; rowB.style.right = 0; rowB.style.bottom = 0; rowB.style.height = 120;
+                rowB.pickingMode = PickingMode.Ignore;
+                rowB.Add(ringBox);
+                var mid = Kit.Col(4);
+                mid.style.flexGrow = 1; mid.style.flexShrink = 1;
+                mid.pickingMode = PickingMode.Ignore;
+                pip.style.display = DisplayStyle.None;
+                mid.Add(pip);
+                if (cfRow != null) { cfRow.style.maxWidth = 480; mid.Add(cfRow); }
+                rowB.Add(mid);
+                rowB.Add(actions);
+                safe.Add(rowB);
+            }
+            var hint = st.SkipControl();
 
             // ---- beats
+            Action greyPip = () =>
+            {
+                ring.Grey();
+                pip.text = "Pip: \u201C" + PipLine(p) + "\u201D";
+                pip.style.display = DisplayStyle.Flex;
+                if (compact && cfRow != null) cfRow.style.display = DisplayStyle.None;   // one line of room: Pip has it
+            };
             Action ringEnd = () =>
             {
                 if (rv.R >= 8.5) { Sfx.Fanfare(); Tween.Pulse(ring, 0.08f, 0.45f); }
-                else if (rv.R < 4) { ring.Grey(); pip.text = "Pip: \u201C" + PipLine(p) + "\u201D"; Tween.FadeIn(pip, 0.3f); }
+                else if (rv.R < 4) { greyPip(); Tween.FadeIn(pip, 0.3f); }
             };
             Action fillRing = () =>
             {
@@ -160,7 +276,7 @@ namespace DeviceForge.Client.SetPieces
             };
             Action showCf = () =>
             {
-                if (cfRow != null) { cfRow.style.opacity = 1; Tween.SlideIn(cfRow, 60, 0.32f); Sfx.Whoosh(); }
+                if (cfRow != null) { cfRow.style.opacity = 1; Tween.SlideIn(cfRow, 60 * (compact ? 0.5f : 1f), 0.32f); Sfx.Whoosh(); }
             };
             Action showActions = () =>
             {
@@ -186,13 +302,14 @@ namespace DeviceForge.Client.SetPieces
                 Tween.Cancel(ring.Ring);
                 ringBox.style.opacity = 1;
                 ring.Set(rv.R);
-                if (rv.R < 4) { ring.Grey(); pip.text = "Pip: \u201C" + PipLine(p) + "\u201D"; }
-                wfBox.style.opacity = 1;
-                wf.Reveal(wf.Count, false);
+                if (rv.R < 4) greyPip();
+                if (wfBox != null) { wfBox.style.opacity = 1; wf.Reveal(wf.Count, false); }
                 if (cfRow != null) cfRow.style.opacity = 1;
                 showActions();
             };
             st.OnSkip = endState;
+
+            if (relay) { endState(); return; }
 
             if (st.Reduced)
             {
@@ -213,13 +330,13 @@ namespace DeviceForge.Client.SetPieces
                 }
                 st.At(0.5f, () => Sfx.Stamp());
                 st.At(0.6f, fillRing);
-                st.At(1.5f, () => { wfBox.style.opacity = 1; Tween.FadeIn(wfBox, 0.3f); wf.Reveal(wf.Count, true); Sfx.Tick(); });
-                st.At(1.9f, showCf);
-                st.At(2.4f, showActions);
+                if (wfBox != null) st.At(1.5f, () => { wfBox.style.opacity = 1; Tween.FadeIn(wfBox, 0.3f); wf.Reveal(wf.Count, true); Sfx.Tick(); });
+                st.At(compact ? 1.4f : 1.9f, showCf);
+                st.At(compact ? 1.9f : 2.4f, showActions);
                 return;
             }
 
-            // full: about 7.5 s
+            // full: about 7.5 s (about 5.5 s on Compact, which has no waterfall)
             for (int i = 0; i < n; i++)
             {
                 var h = holders[i];
@@ -227,8 +344,9 @@ namespace DeviceForge.Client.SetPieces
                 c.ButLine.style.opacity = 0; c.Closer.style.opacity = 0;
                 var rest = h.style.translate.value;
                 float restY = rest.y.value;
+                float drop = compact ? 120 : 220;
                 h.style.opacity = 0;
-                Tween.To(0.45f, k => { h.style.opacity = Mathf.Clamp01(k * 2); h.style.translate = new Translate(0, restY + 220 * (1 - k)); }, Tween.OutQuint, null, 0.08f * i, h);
+                Tween.To(0.45f, k => { h.style.opacity = Mathf.Clamp01(k * 2); h.style.translate = new Translate(0, restY + drop * (1 - k)); }, Tween.OutQuint, null, 0.08f * i, h);
             }
             st.At(0.15f, () => Sfx.Whoosh());
             float t = 0.8f;
@@ -253,17 +371,40 @@ namespace DeviceForge.Client.SetPieces
             }
             float tr = t + 0.1f;                    // ~3.9 s
             st.At(tr, fillRing);
-            float tw = tr + 1.4f;                   // ~5.3 s
-            st.At(tw, () => { wfBox.style.opacity = 1; Tween.FadeIn(wfBox, 0.25f); });
-            int bars = wf.Count;
-            for (int i = 1; i <= bars; i++)
+            float tc;
+            if (wfBox != null)
             {
-                int k = i;
-                st.At(tw + 0.15f + 0.14f * i, () => { wf.Reveal(k); Sfx.Tick(0.85f + 0.06f * k); });
+                float tw = tr + 1.4f;               // ~5.3 s
+                st.At(tw, () => { wfBox.style.opacity = 1; Tween.FadeIn(wfBox, 0.25f); });
+                int bars = wf.Count;
+                for (int i = 1; i <= bars; i++)
+                {
+                    int k = i;
+                    st.At(tw + 0.15f + 0.14f * i, () => { wf.Reveal(k); Sfx.Tick(0.85f + 0.06f * k); });
+                }
+                tc = tw + 0.3f + 0.14f * bars;      // ~6.9 s
             }
-            float tc = tw + 0.3f + 0.14f * bars;    // ~6.9 s
+            else tc = tr + 1.4f;
             st.At(tc, showCf);
             st.At(tc + 0.5f, showActions);
+        }
+
+        /// <summary>
+        /// Fits a persona card (Screens/ReviewWidgets.cs builds it for the 1920 x 1080 layout) to a smaller card:
+        /// tighter padding, a 48 u stamp; on Compact only the outlet, the score and the pull quote (3 lines at 14).
+        /// </summary>
+        private static void FitCard(ReviewPersonaCard c, bool compact)
+        {
+            Kit.Pad(c.Face, compact ? 10 : 16);
+            c.Face.style.overflow = Overflow.Hidden;
+            float stamp = compact ? 48 : 60;
+            c.Stamp.style.width = stamp; c.Stamp.style.height = stamp;
+            Kit.Radius(c.Stamp, stamp / 2);
+            if (!compact) return;
+            c.ButLine.style.display = DisplayStyle.None;
+            c.Closer.style.display = DisplayStyle.None;
+            c.Quote.style.maxHeight = 3 * 14 * 1.35f;
+            c.Quote.style.overflow = Overflow.Hidden;
         }
 
         /// <summary>Pip's one dry line when the ring greys under 4 (§13.3).</summary>

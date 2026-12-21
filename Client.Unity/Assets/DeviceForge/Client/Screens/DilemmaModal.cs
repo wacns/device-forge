@@ -59,13 +59,33 @@ namespace DeviceForge.Client.Screens
             var p = g.ProductById(d.ProductId);
             var options = g.DilemmaOptions(d);
             VisualElement card = null;
+            // Compact (and narrow Regular): a full-screen sheet, vignette and story left, options right, Choose in the
+            // header. Touch everywhere: tap selects an option and [Choose] commits (the choice is final); mouse on
+            // Wide keeps click-to-commit (LAYOUT §4.6).
+            bool sheet = shell.IsSheet(720);
+            bool selectMode = Layout.Touch || sheet;
+            int selected = -1;
+            Button chooseBtn = null;
+            var optCards = new List<VisualElement>();
 
             var col = Kit.Col(0);
+            VisualElement leftCol = col, rightCol = col;
+            if (sheet)
+            {
+                var two = Kit.Row(16, Align.FlexStart);
+                leftCol = Kit.Col(0);
+                leftCol.style.width = Mathf.Clamp(Layout.Safe.width * 0.38f, 240, 330); leftCol.style.flexShrink = 0;
+                rightCol = Kit.Col(0);
+                rightCol.style.flexGrow = 1; rightCol.style.flexShrink = 1; rightCol.style.minWidth = 0;
+                two.Add(leftCol); two.Add(rightCol);
+                col.Add(two);
+            }
 
             // ---- vignette header, bled to the card's edges
             var head = new VisualElement();
-            head.style.height = 200;
-            head.style.marginLeft = head.style.marginRight = head.style.marginTop = -28;
+            head.style.height = sheet ? 140 : 200;
+            if (!sheet) head.style.marginLeft = head.style.marginRight = head.style.marginTop = -28;
+            if (sheet) Kit.Radius(head, Theme.T.Radius);
             head.style.borderTopLeftRadius = head.style.borderTopRightRadius = Theme.Radius;
             head.style.overflow = Overflow.Hidden;
             head.style.flexShrink = 0;
@@ -96,7 +116,7 @@ namespace DeviceForge.Client.Screens
             badge.style.backgroundColor = new Color(Theme.Ink.r, Theme.Ink.g, Theme.Ink.b, 0.8f);
             Kit.Radius(badge, 10);
             badge.style.paddingLeft = 10; badge.style.paddingRight = 12; badge.style.paddingTop = 6; badge.style.paddingBottom = 6;
-            var fuse = new DealFuse(120, 20);
+            var fuse = new DealFuse(sheet ? 64 : 120, 20);
             fuse.Set(DealText.FuseFraction(d.CreatedWeek, d.Deadline, g.S.Week), left <= 0);
             badge.Add(fuse);
             var fl = Kit.Display(DealText.LeftLabel(left), Theme.FsSmall, left <= 0 ? Theme.Red : Theme.Text, true);
@@ -111,12 +131,13 @@ namespace DeviceForge.Client.Screens
             kick.style.paddingLeft = kick.style.paddingRight = 8; kick.style.paddingTop = kick.style.paddingBottom = 4;
             Kit.Radius(kick, 6);
             head.Add(kick);
-            col.Add(head);
+            leftCol.Add(head);
 
             // ---- title and situation
             var tr = Kit.Row(12);
-            tr.style.marginTop = 22;
-            tr.Add(Kit.Display(TitleOf(d), Theme.FsTitle, Theme.Text, true));
+            tr.style.marginTop = sheet ? Theme.T.Gap : 22;
+            tr.style.flexWrap = Wrap.Wrap;
+            if (!sheet) tr.Add(Kit.Display(TitleOf(d), Theme.FsTitle, Theme.Text, true));
             tr.Add(Kit.Spacer());
             if (p != null)
             {
@@ -124,24 +145,25 @@ namespace DeviceForge.Client.Screens
                 Kit.Tip(chip, () => p.Name + ": " + Game.Units(p.Units) + " sold, " + Game.Units(p.Stock) + " in stock, unit cost " + DealText.UnitPrice(p.UnitCost) + ", price " + DealText.UnitPrice(p.Price) + ".");
                 tr.Add(chip);
             }
-            col.Add(tr);
+            leftCol.Add(tr);
             var text = Kit.Text(d.Text, Theme.Fs, Theme.Text);
             text.style.marginTop = 8;
-            col.Add(text);
+            leftCol.Add(text);
             var why = Kit.Dim(Context(g, d, p), Theme.FsSmall);
             why.style.marginTop = 6;
-            col.Add(why);
+            leftCol.Add(why);
 
             // ---- options
-            var opts = Kit.Col(10);
-            opts.style.marginTop = 18;
+            var opts = Kit.Col(sheet ? 16 : 10);
+            opts.style.marginTop = sheet ? 0 : 18;
             for (int i = 0; i < options.Count; i++)
             {
                 int idx = i;
                 var o = options[i];
                 bool isDefault = i == options.Count - 1;
-                var oc = Kit.Card(16);
+                var oc = Kit.Card(sheet ? 18 : 16);
                 oc.AddToClassList("df-card--hover");
+                oc.style.minHeight = 64;
                 oc.style.backgroundColor = Theme.Raised;
                 oc.style.flexDirection = FlexDirection.Row;
                 oc.style.alignItems = Align.Center;
@@ -152,6 +174,7 @@ namespace DeviceForge.Client.Screens
                 var lc = Kit.Col(4);
                 lc.style.flexGrow = 1; lc.style.flexShrink = 1;
                 var lr = Kit.Row(10);
+                lr.style.flexWrap = Wrap.Wrap;
                 lr.Add(Kit.Display(o.Label, 20, Theme.Text, true));
                 if (isDefault)
                 {
@@ -167,10 +190,10 @@ namespace DeviceForge.Client.Screens
 
                 var rc = Kit.Col(4);
                 rc.style.alignItems = Align.FlexEnd;
-                rc.style.marginLeft = 16;
-                rc.style.minWidth = 120;
+                rc.style.marginLeft = sheet ? 8 : 16;
+                rc.style.minWidth = sheet ? 0 : 120;
                 var cost = Kit.Display(o.Cost > 0 ? Game.Money(o.Cost) : "Free", 22, o.Cost > 0 ? Theme.Amber : Theme.TextDim, true);
-                Kit.Tip(cost, () => o.Cost > 0 ? CostTip(d, p, o) : "No cash changes hands.");
+                if (!Layout.Touch) Kit.Tip(cost, () => o.Cost > 0 ? CostTip(d, p, o) : "No cash changes hands.");
                 rc.Add(cost);
                 if (o.Odds < 1)
                 {
@@ -180,22 +203,58 @@ namespace DeviceForge.Client.Screens
                 }
                 oc.Add(rc);
 
-                oc.RegisterCallback<ClickEvent>(_ => Choose(shell, card, dilemmaId, idx, o.Label));
+                if (Layout.Touch) Kit.Tip(oc, () => (o.Cost > 0 ? CostTip(d, p, o) : "No cash changes hands.") + (o.Odds < 1 ? " " + (o.Odds * 100).ToString("0") + "% chance the bad outcome happens, rolled once when you choose." : ""));
+                if (selectMode)
+                {
+                    Kit.Click(oc, () =>
+                    {
+                        selected = idx;
+                        for (int k = 0; k < optCards.Count; k++) optCards[k].EnableInClassList("df-card--selected", k == idx);
+                        if (chooseBtn != null) chooseBtn.SetEnabled(true);
+                    });
+                }
+                else Kit.Click(oc, () => Choose(shell, card, dilemmaId, idx, o.Label));
+                optCards.Add(oc);
                 opts.Add(oc);
                 Tween.SlideIn(oc, 24, 0.3f, 0.12f + 0.06f * i);
             }
-            col.Add(opts);
+            rightCol.Add(opts);
 
             // ---- footer
+            Action commit = () =>
+            {
+                if (selected < 0) { Sfx.Error(); return; }
+                Choose(shell, card, dilemmaId, selected, options[selected].Label);
+            };
             var foot = Kit.Row(10);
-            foot.style.marginTop = 18;
+            foot.style.marginTop = sheet ? Theme.T.Gap : 18;
             foot.Add(Kit.Dim("Choosing is final. The news will remember it.", Theme.FsSmall));
             foot.Add(Kit.Spacer());
-            foot.Add(Kit.Button("Decide later", () => shell.CloseModal(card), Kit.BtnKind.Ghost, true));
+            if (!sheet)
+            {
+                foot.Add(Kit.Button("Decide later", () => shell.CloseModal(card), Kit.BtnKind.Ghost, true));
+                if (selectMode)
+                {
+                    chooseBtn = Kit.Button("Choose", commit, Kit.BtnKind.Primary);
+                    chooseBtn.SetEnabled(false);
+                    foot.Add(chooseBtn);
+                }
+            }
             col.Add(foot);
 
-            card = shell.OpenModal(col, 720);
-            card.style.overflow = Overflow.Hidden;
+            if (sheet)
+            {
+                card = shell.OpenSheet(TitleOf(d), col, 720, true,
+                    new SheetAction("Decide later", () => shell.CloseModal(card), Kit.BtnKind.Ghost),
+                    new SheetAction("Choose", commit, Kit.BtnKind.Primary));
+                chooseBtn = ProductsUi.SheetButton(card, "Choose");
+                if (chooseBtn != null) chooseBtn.SetEnabled(false);
+            }
+            else
+            {
+                card = shell.OpenModal(col, 720);
+                card.style.overflow = Overflow.Hidden;
+            }
             Sfx.Whoosh();
         }
 

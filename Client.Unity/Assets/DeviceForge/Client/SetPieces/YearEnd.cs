@@ -60,16 +60,23 @@ namespace DeviceForge.Client.SetPieces
         private readonly VisualElement _labels;
         private readonly List<Label> _values = new List<Label>();
 
+        /// <summary>height &lt;= 0: the chart takes the space left in a flex column (the waterfall grows to fill).</summary>
         public PnlWaterfall(List<Step> steps, float height)
         {
             style.flexDirection = FlexDirection.Column;
             _chart = new Chart();
             _chart.Steps = steps;
-            _chart.style.height = height;
+            if (height > 0) _chart.style.height = height;
+            else
+            {
+                style.flexGrow = 1; style.flexShrink = 1;
+                _chart.style.flexGrow = 1; _chart.style.flexShrink = 1; _chart.style.minHeight = 60;
+            }
             Add(_chart);
             _labels = new VisualElement();
             _labels.style.flexDirection = FlexDirection.Row;
-            _labels.style.marginTop = 10;
+            _labels.style.flexShrink = 0;
+            _labels.style.marginTop = Theme.Sp(10);
             Add(_labels);
             foreach (var s in steps)
             {
@@ -143,17 +150,38 @@ namespace DeviceForge.Client.SetPieces
             return SetPiece.Run(shell, stage => Build(stage, g, rep, index));
         }
 
-        private static void Build(SetPieceStage stage, Game g, YearReport rep, int index)
+        /// <summary>Page turning that outlives a relayout: one set of Root handlers per stage (tap, swipe), pointing at the live build.</summary>
+        private sealed class Pager
+        {
+            public Action Next, Prev;
+            public int Current = -1;
+            public Vector2 Down;
+            public bool Pressed, Swiped;
+        }
+
+        private static void Build(SetPieceStage stage, Game g, YearReport rep, int index, int startPage = 0, Pager pager = null)
         {
             stage.BeginPhase("yearend", 3);
             stage.Done();   // the report is paged by the player: clicks turn pages, they are not skips
-            bool instant = stage.Short || stage.Reduced;
+            bool instant = stage.Short || stage.Reduced || stage.Relaying;
+            bool compact = stage.Compact || stage.H < 560;
+            bool touch = Layout.Touch;
+            if (pager == null)
+            {
+                pager = new Pager();
+                RegisterPaging(stage, pager);
+            }
+            var pg = pager;
+            stage.Relayout = () => Build(stage, g, rep, index, Mathf.Max(0, pg.Current), pg);
+
             var root = new VisualElement();
+            root.name = "yearend";
             root.style.position = Position.Absolute;
             root.style.left = 0; root.style.right = 0; root.style.top = 0; root.style.bottom = 0;
-            root.style.paddingLeft = root.style.paddingRight = 120;
-            root.style.paddingTop = 64; root.style.paddingBottom = 48;
-            stage.Root.Add(root);
+            if (stage.Wide && !compact) { root.style.paddingLeft = root.style.paddingRight = 120; root.style.paddingTop = 64; root.style.paddingBottom = 48; }
+            else if (!compact) { root.style.paddingLeft = root.style.paddingRight = 48; root.style.paddingTop = 32; root.style.paddingBottom = 24; }
+            else { root.style.paddingLeft = root.style.paddingRight = touch ? 4 : Theme.T.Pad; root.style.paddingTop = 2; root.style.paddingBottom = touch ? 0 : 8; }
+            stage.Safe.Add(root);
 
             var head = Kit.Row(16);
             head.Add(Kit.Caps(g.S.CompanyName + " · year-end report", Theme.Amber));
@@ -163,45 +191,60 @@ namespace DeviceForge.Client.SetPieces
             root.Add(head);
 
             var page = new VisualElement();
-            page.style.flexGrow = 1;
-            page.style.marginTop = 28;
+            page.style.flexGrow = 1; page.style.flexShrink = 1;
+            page.style.marginTop = Theme.Sp(28);
             root.Add(page);
 
+            // footer: [Close] (touch: iOS has no Back key) [See all] ... hint ... [Back] [[Next]] (Back beside Next off Wide)
             var foot = Kit.Row(12);
-            foot.style.marginTop = 20;
+            foot.style.marginTop = Theme.Sp(20);
+            foot.style.flexShrink = 0;
             var back = Kit.Button("Back", null, Kit.BtnKind.Ghost);
             var next = Kit.Button("Next", null, Kit.BtnKind.Primary);
-            next.style.minWidth = 160;
-            foot.Add(back);
+            next.style.minWidth = compact ? 112 : 160;
+            var extra = Kit.Row(8);
+            if (touch) foot.Add(Kit.Button("Close", () => stage.Close(), Kit.BtnKind.Ghost));
+            if (stage.Wide && !compact) foot.Add(back);
+            foot.Add(extra);
             foot.Add(Kit.Spacer());
-            foot.Add(Kit.Caps("Click or → for the next page · Esc closes the report", Theme.TextFaint));
-            foot.Add(Kit.Fixed(16));
+            var hintText = touch ? "Swipe or tap Next" : "Click or \u2192 for the next page \u00B7 Esc closes the report";
+            var hint = Kit.Caps(hintText, Theme.TextDim);
+            hint.style.flexShrink = 1;
+            if (!(compact && !touch && stage.W < 700)) foot.Add(hint);
+            foot.Add(Kit.Fixed(Theme.Sp(16)));
+            if (!(stage.Wide && !compact)) foot.Add(back);
             foot.Add(next);
             root.Add(foot);
 
+            // rows that fit on a Compact page: the page area minus the title block, at 32 u a row plus gaps
+            float pageArea = stage.H - 15 - Theme.Sp(28) - Theme.Sp(20) - Theme.T.CtlH - 8;
+            int maxRows = compact ? Mathf.Clamp(Mathf.FloorToInt((pageArea - 72) / 37f), 3, 6) : 10;
+
             var pages = new List<Func<VisualElement>>
             {
-                () => PagePnl(g, rep, instant),
-                () => PageUnits(g, rep, instant),
-                () => PageRatings(g, rep, instant),
-                () => PageNextYear(g, rep, index),
+                () => PagePnl(g, rep, instant, compact),
+                () => PageUnits(stage, g, rep, instant, compact, maxRows, extra),
+                () => PageRatings(g, rep, instant, compact),
+                () => PageNextYear(g, rep, index, compact),
             };
             var dotEls = new List<VisualElement>();
             for (int i = 0; i < pages.Count; i++) { var d = Kit.Dot(Theme.Hairline, 10); dotEls.Add(d); dots.Add(d); }
 
-            int current = -1;
             Action<int> show = null;
             show = i =>
             {
                 if (i < 0 || !stage.Alive) return;
                 if (i >= pages.Count) { stage.Done(); stage.Close(); return; }
-                bool forward = i > current;
-                current = i;
+                bool forward = i > pg.Current;
+                pg.Current = i;
                 page.Clear();
+                extra.Clear();
                 var el = pages[i]();
                 el.style.flexGrow = 1;
                 page.Add(el);
-                if (instant) SetPiece.Fade(el, 0, 1, stage.Reduced ? 1f : 0.25f); else Tween.SlideIn(el, forward ? 80 : -80, 0.4f);
+                if (stage.Relaying) { }
+                else if (instant) SetPiece.Fade(el, 0, 1, stage.Reduced ? 1f : 0.25f);
+                else Tween.SlideIn(el, (forward ? 80 : -80) * (compact ? 0.5f : 1f), 0.4f);
                 for (int k = 0; k < dotEls.Count; k++)
                 {
                     dotEls[k].style.backgroundColor = k == i ? Theme.Amber : k < i ? Theme.TextDim : Theme.Hairline;
@@ -209,43 +252,90 @@ namespace DeviceForge.Client.SetPieces
                 }
                 back.style.visibility = i == 0 ? Visibility.Hidden : Visibility.Visible;
                 next.text = i == pages.Count - 1 ? "Done" : "Next";
-                Sfx.Whoosh();
+                if (!stage.Relaying) Sfx.Whoosh();
             };
-            next.clicked += () => show(current + 1);
-            back.clicked += () => show(current - 1);
-            root.RegisterCallback<ClickEvent>(e => { if (!(e.target is Button)) show(current + 1); });
+            pg.Next = () => show(pg.Current + 1);
+            pg.Prev = () => show(pg.Current - 1);
+            next.clicked += () => show(pg.Current + 1);
+            back.clicked += () => show(pg.Current - 1);
             root.focusable = true;
             root.RegisterCallback<KeyDownEvent>(e =>
             {
-                if (e.keyCode == KeyCode.RightArrow || e.keyCode == KeyCode.Return || e.keyCode == KeyCode.Space) show(current + 1);
-                if (e.keyCode == KeyCode.LeftArrow) show(current - 1);
+                if (e.keyCode == KeyCode.RightArrow || e.keyCode == KeyCode.Return || e.keyCode == KeyCode.Space) show(pg.Current + 1);
+                if (e.keyCode == KeyCode.LeftArrow) show(pg.Current - 1);
             });
             root.schedule.Execute(() => root.Focus()).StartingIn(50);
-            show(0);
+            int start = Mathf.Clamp(startPage, 0, pages.Count - 1);
+            pg.Current = stage.Relaying ? start : -1;
+            show(start);
+        }
+
+        /// <summary>
+        /// Tap on empty space = next page (not on a button, and not on a figure with a tip on touch: that tap opens the
+        /// tip). A horizontal swipe of 60 u turns the page either way, and swallows the click it ends with.
+        /// Registered on the stage Root, so a click on Root[0] (the smoke runner's page turn) bubbles here.
+        /// </summary>
+        private static void RegisterPaging(SetPieceStage stage, Pager pg)
+        {
+            var r = stage.Root;
+            r.RegisterCallback<PointerDownEvent>(e => { pg.Pressed = true; pg.Swiped = false; pg.Down = e.position; }, TrickleDown.TrickleDown);
+            r.RegisterCallback<PointerUpEvent>(e =>
+            {
+                if (!pg.Pressed) return;
+                pg.Pressed = false;
+                var d = (Vector2)e.position - pg.Down;
+                if (Mathf.Abs(d.x) < 60 || Mathf.Abs(d.x) < Mathf.Abs(d.y) * 1.5f) return;
+                pg.Swiped = true;
+                if (d.x < 0) pg.Next?.Invoke(); else pg.Prev?.Invoke();
+            }, TrickleDown.TrickleDown);
+            r.RegisterCallback<ClickEvent>(e =>
+            {
+                if (pg.Swiped) { pg.Swiped = false; return; }
+                if (!stage.Alive || stage.Guarded) return;
+                for (var t = e.target as VisualElement; t != null && t != r; t = t.parent)
+                    if (t is Button || t.ClassListContains("df-hit") || t.ClassListContains("df-btn")) return;
+                if (SetPiece.FromTip(e.target as VisualElement, r)) return;
+                pg.Next?.Invoke();
+            });
         }
 
         // ---------------------------------------------------------------- pages
 
-        private static VisualElement PageTitle(string caps, string title, string sub)
+        private static VisualElement PageTitle(string caps, string title, string sub, bool compact)
         {
             var c = Kit.Col(6);
+            c.style.flexShrink = 0;
             c.Add(Kit.Caps(caps, Theme.TextDim));
-            c.Add(Kit.Display(title, Theme.FsHuge, Theme.Text, true));
-            if (!string.IsNullOrEmpty(sub)) c.Add(Kit.Text(sub, Theme.Fs, Theme.TextDim));
+            c.Add(Kit.Display(title, compact ? Theme.FsTitle : Theme.FsHuge, Theme.Text, true));
+            if (!string.IsNullOrEmpty(sub))
+            {
+                var l = Kit.Text(sub, Theme.Fs, Theme.TextDim);
+                if (compact)
+                {
+                    // one line on Compact; the whole sentence is a tap / hover away
+                    l.style.whiteSpace = WhiteSpace.NoWrap;
+                    l.style.overflow = Overflow.Hidden;
+                    l.style.textOverflow = TextOverflow.Ellipsis;
+                    Kit.Tip(l, () => sub);
+                }
+                c.Add(l);
+            }
             return c;
         }
 
-        private static VisualElement PagePnl(Game g, YearReport rep, bool instant)
+        private static VisualElement PagePnl(Game g, YearReport rep, bool instant, bool compact)
         {
             var p = Kit.Col(24);
             string verdict = rep.Profit >= 0 ? "A profit of " + Game.Money(rep.Profit) + "." : "A loss of " + Game.Money(-rep.Profit) + ".";
-            p.Add(PageTitle("Page 1 · profit and loss", rep.Year + " in review", verdict + " " + Game.Units(rep.Units) + " devices sold, and " + Game.Money(rep.CashEnd) + " in the bank at the close."));
+            p.Add(PageTitle("Page 1 · profit and loss", rep.Year + " in review", verdict + " " + Game.Units(rep.Units) + " devices sold, and " + Game.Money(rep.CashEnd) + " in the bank at the close.", compact));
 
             var stats = Kit.Row(48);
-            stats.Add(BigStat("Revenue", Game.Money(rep.Revenue), Theme.Teal, "What your products earned after the retailers' 25% cut, plus bulk orders."));
-            stats.Add(BigStat("Profit", Game.Money(rep.Profit), rep.Profit >= 0 ? Theme.Lime : Theme.Red, "Revenue minus the cost of the units sold, payroll, research, marketing and everything else."));
-            stats.Add(BigStat("Margin", rep.Revenue > 0 ? (rep.Profit / rep.Revenue * 100).ToString("0") + "%" : "—", Theme.Text, "Profit as a share of revenue."));
-            stats.Add(BigStat("Cash at year end", Game.Money(rep.CashEnd), rep.CashEnd >= 0 ? Theme.Text : Theme.Warn, "Cash in the bank on the last week of " + rep.Year + "."));
+            stats.style.flexShrink = 0;
+            int fs = compact ? Theme.FsBig : Theme.FsTitle;
+            stats.Add(BigStat("Revenue", Game.Money(rep.Revenue), Theme.Teal, "What your products earned after the retailers' 25% cut, plus bulk orders.", fs));
+            stats.Add(BigStat("Profit", Game.Money(rep.Profit), rep.Profit >= 0 ? Theme.Lime : Theme.Red, "Revenue minus the cost of the units sold, payroll, research, marketing and everything else.", fs));
+            stats.Add(BigStat("Margin", rep.Revenue > 0 ? (rep.Profit / rep.Revenue * 100).ToString("0") + "%" : "—", Theme.Text, "Profit as a share of revenue.", fs));
+            stats.Add(BigStat(compact ? "Cash at close" : "Cash at year end", Game.Money(rep.CashEnd), rep.CashEnd >= 0 ? Theme.Text : Theme.Warn, "Cash in the bank on the last week of " + rep.Year + ".", fs));
             p.Add(stats);
 
             var steps = new List<PnlWaterfall.Step>
@@ -258,17 +348,18 @@ namespace DeviceForge.Client.SetPieces
                 new PnlWaterfall.Step { Name = "Other", Value = -rep.Other, Tip = "Rent or upkeep, lab levels, tooling, interest, returns, holding costs and recalls." },
                 new PnlWaterfall.Step { Name = "Profit", Value = rep.Profit, Total = true, Tip = "What is left." },
             };
-            var wf = new PnlWaterfall(steps, 380);
+            // Wide: today's 380 u chart; elsewhere the chart fills what the page has left
+            var wf = new PnlWaterfall(steps, Layout.Wide && !compact ? 380 : 0);
             p.Add(wf);
             wf.schedule.Execute(() => wf.Play(instant)).StartingIn(instant ? 0 : 350);
             return p;
         }
 
-        private static VisualElement BigStat(string label, string value, Color c, string tip)
+        private static VisualElement BigStat(string label, string value, Color c, string tip, int size = Theme.FsTitle)
         {
             var s = Kit.Col(4);
             s.Add(Kit.Caps(label));
-            s.Add(Kit.Display(value, Theme.FsTitle, c, true));
+            s.Add(Kit.Display(value, size, c, true));
             Kit.Tip(s, () => tip);
             return s;
         }
@@ -287,9 +378,34 @@ namespace DeviceForge.Client.SetPieces
             return u;
         }
 
-        private static VisualElement PageUnits(Game g, YearReport rep, bool instant)
+        private static VisualElement PageUnits(SetPieceStage stage, Game g, YearReport rep, bool instant, bool compact, int maxRows, VisualElement footExtra)
         {
             var p = Kit.Col(20);
+            var rows = UnitRows(g, rep);
+            long mine = 0, all = 0;
+            foreach (var kv in rows) { all += kv.Value; if (kv.Key.Owner < 0) mine += kv.Value; }
+            string sub = all > 0 ? "You sold " + Game.Units(mine) + " of the " + Game.Units(all) + " handsets the tracked makers sold (" + (mine * 100.0 / all).ToString("0") + "%)." : "No handsets sold this year.";
+            p.Add(PageTitle("Page 2 · units by product", "Who sold what", sub, compact));
+
+            var list = Kit.Col(compact ? 6 : 10);
+            long max = rows.Count > 0 ? rows[0].Value : 1;
+            int n = Math.Min(compact ? maxRows : 10, rows.Count);
+            for (int i = 0; i < n; i++) list.Add(UnitRow(g, rep, rows[i].Key, rows[i].Value, max, instant, i, compact));
+            if (rows.Count > n)
+            {
+                if (compact)
+                {
+                    // "+N more" opens the whole list in a sheet; the button sits in the footer (no room for a 44 u row)
+                    footExtra.Add(Kit.LinkButton("+ " + (rows.Count - n) + " more \u203A", () => AllUnits(stage, g, rep), Theme.Amber));
+                }
+                else list.Add(Kit.Dim("+ " + (rows.Count - n) + " more with smaller sales.", Theme.FsSmall));
+            }
+            p.Add(list);
+            return p;
+        }
+
+        private static List<KeyValuePair<Product, long>> UnitRows(Game g, YearReport rep)
+        {
             var rows = new List<KeyValuePair<Product, long>>();
             foreach (var pr in g.S.Products)
             {
@@ -297,46 +413,64 @@ namespace DeviceForge.Client.SetPieces
                 if (u > 0) rows.Add(new KeyValuePair<Product, long>(pr, u));
             }
             rows.Sort((a, b) => b.Value.CompareTo(a.Value));
-            long mine = 0, all = 0;
-            foreach (var kv in rows) { all += kv.Value; if (kv.Key.Owner < 0) mine += kv.Value; }
-            string sub = all > 0 ? "You sold " + Game.Units(mine) + " of the " + Game.Units(all) + " handsets the tracked makers sold (" + (mine * 100.0 / all).ToString("0") + "%)." : "No handsets sold this year.";
-            p.Add(PageTitle("Page 2 · units by product", "Who sold what", sub));
+            return rows;
+        }
 
-            var list = Kit.Col(10);
-            long max = rows.Count > 0 ? rows[0].Value : 1;
-            int n = Math.Min(10, rows.Count);
-            for (int i = 0; i < n; i++)
+        /// <summary>One product's bar. Wide / Regular: two-line name block, 40 u. Compact: one line, 32 u (LAYOUT §4.10).</summary>
+        private static VisualElement UnitRow(Game g, YearReport rep, Product pr, long u, long max, bool instant, int i, bool compact)
+        {
+            bool me = pr.Owner < 0;
+            var col = Theme.OwnerColor(pr.Owner, g.S.CompanyColor);
+            var row = Kit.Row(14);
+            row.style.height = compact ? 32 : 40;
+            row.style.flexShrink = 0;
+            string meta = g.OwnerName(pr.Owner) + " · " + Defs.BandNames[Mathf.Clamp(pr.Band, 0, 2)] + " · " + Game.Money(pr.Price);
+            if (compact)
             {
-                var pr = rows[i].Key;
-                long u = rows[i].Value;
-                bool me = pr.Owner < 0;
-                var col = Theme.OwnerColor(pr.Owner, g.S.CompanyColor);
-                var row = Kit.Row(14);
-                row.style.height = 40;
+                var name = Kit.Row(8);
+                name.style.width = 300; name.style.flexShrink = 1; name.style.overflow = Overflow.Hidden;
+                var nl = me ? Kit.Strong(pr.Name, Theme.Fs, Theme.Text) : Kit.Text(pr.Name, Theme.Fs, Theme.TextDim);
+                nl.style.whiteSpace = WhiteSpace.NoWrap; nl.style.flexShrink = 0;
+                name.Add(nl);
+                var ml = Kit.Text(meta, Theme.FsSmall, col);
+                ml.style.whiteSpace = WhiteSpace.NoWrap; ml.style.overflow = Overflow.Hidden; ml.style.textOverflow = TextOverflow.Ellipsis; ml.style.flexShrink = 1;
+                name.Add(ml);
+                row.Add(name);
+            }
+            else
+            {
                 var name = Kit.Col(0);
                 name.style.width = 300;
                 name.Add(me ? Kit.Strong(pr.Name, Theme.Fs, Theme.Text) : Kit.Text(pr.Name, Theme.Fs, Theme.TextDim));
-                name.Add(Kit.Text(g.OwnerName(pr.Owner) + " · " + Defs.BandNames[Mathf.Clamp(pr.Band, 0, 2)] + " · " + Game.Money(pr.Price), Theme.FsTiny, col));
+                name.Add(Kit.Text(meta, Theme.FsTiny, col));
                 row.Add(name);
-                var bar = new Kit.Bar(col, me ? 18 : 12, Theme.Raised);
-                bar.style.flexGrow = 1;
-                row.Add(bar);
-                var v = Kit.Display(Game.Units(u), Theme.Fs, me ? Theme.Text : Theme.TextDim, true);
-                v.style.width = 90; v.style.unityTextAlign = TextAnchor.MiddleRight;
-                row.Add(v);
-                float target = (float)u / max;
-                if (instant) bar.SetValue(target);
-                else Tween.To(0.6f, k => bar.SetValue(target * k), Tween.OutCubic, null, 0.25f + 0.07f * i, bar);
-                var prod = pr; long units = u;
-                Kit.Tip(row, () => prod.Name + " (" + g.OwnerName(prod.Owner) + "): " + Game.Units(units) + " units in " + rep.Year + ", " + Game.Units(prod.Units) + " since launch. Rated " + (prod.Review != null ? prod.Review.R.ToString("0.0") : "—") + ".");
-                list.Add(row);
             }
-            if (rows.Count > n) list.Add(Kit.Dim("+ " + (rows.Count - n) + " more with smaller sales.", Theme.FsSmall));
-            p.Add(list);
-            return p;
+            var bar = new Kit.Bar(col, me ? (compact ? 14 : 18) : (compact ? 10 : 12), Theme.Raised);
+            bar.style.flexGrow = 1;
+            row.Add(bar);
+            var v = Kit.Display(Game.Units(u), Theme.Fs, me ? Theme.Text : Theme.TextDim, true);
+            v.style.width = compact ? 64 : 90; v.style.unityTextAlign = TextAnchor.MiddleRight;
+            row.Add(v);
+            float target = (float)u / max;
+            if (instant) bar.SetValue(target);
+            else Tween.To(0.6f, k => bar.SetValue(target * k), Tween.OutCubic, null, 0.25f + 0.07f * i, bar);
+            var prod = pr; long units = u;
+            Kit.Tip(row, () => prod.Name + " (" + g.OwnerName(prod.Owner) + "): " + Game.Units(units) + " units in " + rep.Year + ", " + Game.Units(prod.Units) + " since launch. Rated " + (prod.Review != null ? prod.Review.R.ToString("0.0") : "—") + ".");
+            return row;
         }
 
-        private static VisualElement PageRatings(Game g, YearReport rep, bool instant)
+        /// <summary>Compact "+N more": every product's units this year in a sheet over the report.</summary>
+        private static void AllUnits(SetPieceStage stage, Game g, YearReport rep)
+        {
+            var rows = UnitRows(g, rep);
+            var body = Kit.Col(6);
+            long max = rows.Count > 0 ? rows[0].Value : 1;
+            for (int i = 0; i < rows.Count; i++) body.Add(UnitRow(g, rep, rows[i].Key, rows[i].Value, max, true, i, true));
+            VisualElement card = null;
+            card = stage.Shell.OpenSheet("Who sold what in " + rep.Year, body, 720, true, new SheetAction("Done", () => stage.Shell.CloseModal(card), Kit.BtnKind.Primary));
+        }
+
+        private static VisualElement PageRatings(Game g, YearReport rep, bool instant, bool compact)
         {
             var p = Kit.Col(20);
             var launched = new List<Product>();
@@ -347,8 +481,8 @@ namespace DeviceForge.Client.SetPieces
                 byBand[Mathf.Clamp(pr.Band, 0, 2)].Add(pr.Review.R);
                 if (pr.Owner < 0) launched.Add(pr);
             }
-            p.Add(PageTitle("Page 3 · ratings", "Against the field", launched.Count == 0 ? "You launched nothing in " + rep.Year + ". The field moved on without you." : "Each launch against the median rating of every handset launched in its band this year."));
-            var list = Kit.Col(18);
+            p.Add(PageTitle("Page 3 · ratings", "Against the field", launched.Count == 0 ? "You launched nothing in " + rep.Year + ". The field moved on without you." : "Each launch against the median rating of every handset launched in its band this year.", compact));
+            var list = Kit.Col(compact ? 6 : 18);
             int i = 0;
             foreach (var pr in launched)
             {
@@ -356,21 +490,36 @@ namespace DeviceForge.Client.SetPieces
                 double med = byBand[band].Count > 0 ? Market.Median(byBand[band]) : pr.Review.R;
                 double r = pr.Review.R;
                 var row = Kit.Row(16);
-                var nm = Kit.Col(0);
-                nm.style.width = 300;
-                nm.Add(Kit.Strong(pr.Name, Theme.Fs));
-                nm.Add(Kit.Dim(Defs.BandNames[band] + " · launched " + Game.DateString(pr.LaunchWeek), Theme.FsTiny));
-                row.Add(nm);
-                var bar = new Kit.Bar(Theme.RatingColor(r), 16, Theme.Raised);
+                if (compact) { row.style.height = 32; row.style.flexShrink = 0; }
+                if (compact)
+                {
+                    var nm = Kit.Row(8);
+                    nm.style.width = 260; nm.style.flexShrink = 1; nm.style.overflow = Overflow.Hidden;
+                    var nl = Kit.Strong(pr.Name, Theme.Fs); nl.style.whiteSpace = WhiteSpace.NoWrap; nl.style.flexShrink = 0;
+                    nm.Add(nl);
+                    var ml = Kit.Dim(Defs.BandNames[band] + " · " + Game.DateString(pr.LaunchWeek), Theme.FsSmall);
+                    ml.style.whiteSpace = WhiteSpace.NoWrap; ml.style.overflow = Overflow.Hidden; ml.style.textOverflow = TextOverflow.Ellipsis; ml.style.flexShrink = 1;
+                    nm.Add(ml);
+                    row.Add(nm);
+                }
+                else
+                {
+                    var nm = Kit.Col(0);
+                    nm.style.width = 300;
+                    nm.Add(Kit.Strong(pr.Name, Theme.Fs));
+                    nm.Add(Kit.Dim(Defs.BandNames[band] + " · launched " + Game.DateString(pr.LaunchWeek), Theme.FsTiny));
+                    row.Add(nm);
+                }
+                var bar = new Kit.Bar(Theme.RatingColor(r), compact ? 12 : 16, Theme.Raised);
                 bar.style.flexGrow = 1;
                 bar.SetMarker((float)(med / 10));
                 row.Add(bar);
                 var rv = Kit.Display(r.ToString("0.0"), Theme.FsBig, Theme.RatingColor(r), true);
-                rv.style.width = 60; rv.style.unityTextAlign = TextAnchor.MiddleRight;
+                rv.style.width = compact ? 44 : 60; rv.style.unityTextAlign = TextAnchor.MiddleRight;
                 row.Add(rv);
                 double d = r - med;
                 var dl = Kit.Display((d >= 0 ? "+" : "−") + Math.Abs(d).ToString("0.0") + " vs median", Theme.FsSmall, d >= 0 ? Theme.Lime : Theme.Red);
-                dl.style.width = 150;
+                dl.style.width = compact ? 116 : 150;
                 row.Add(dl);
                 float target = (float)(r / 10);
                 if (instant) bar.SetValue(target);
@@ -380,29 +529,37 @@ namespace DeviceForge.Client.SetPieces
                 list.Add(row);
                 i++;
             }
-            p.Add(list);
+            if (compact)
+            {
+                // more launches than the page holds scroll (rare: one company rarely ships more than 6 in a year)
+                var sc = Kit.Scroll();
+                sc.style.flexShrink = 1;
+                sc.Add(list);
+                p.Add(sc);
+            }
+            else p.Add(list);
             return p;
         }
 
-        private static VisualElement PageNextYear(Game g, YearReport rep, int index)
+        private static VisualElement PageNextYear(Game g, YearReport rep, int index, bool compact)
         {
             var p = Kit.Col(20);
-            p.Add(PageTitle("Page 4 · next year", (rep.Year + 1) + " ahead", "What changes when the calendar turns."));
+            p.Add(PageTitle("Page 4 · next year", (rep.Year + 1) + " ahead", "What changes when the calendar turns.", compact));
             var row = Kit.Row(Theme.Gap, Align.Stretch);
 
             var card = Kit.Card(24);
             card.style.flexGrow = 1; card.style.flexBasis = 0;
             card.style.borderTopWidth = 3; card.style.borderTopColor = Theme.Amber;
             card.Add(Kit.Caps("Next year", Theme.Amber));
-            card.Add(Kit.Fixed(-1, 10));
+            card.Add(Kit.Fixed(-1, Theme.Sp(10)));
             if (rep.Notes.Count == 0) card.Add(Kit.Text("No new must-haves and no research tiers open next year. A year to polish what you have.", Theme.Fs, Theme.TextDim));
             int k = 0;
             foreach (var n in rep.Notes)
             {
                 var line = Kit.Row(12);
-                line.style.marginBottom = 10;
+                line.style.marginBottom = Theme.Sp(10);
                 bool must = n.StartsWith("From ");
-                line.Add(new Icon(must ? IconKind.Warn : IconKind.Flask, 22, must ? Theme.Warn : Theme.Teal));
+                line.Add(new Icon(must ? IconKind.Warn : IconKind.Flask, Theme.T.Icon, must ? Theme.Warn : Theme.Teal));
                 var t = Kit.Text(n, Theme.Fs);
                 t.style.flexShrink = 1;
                 line.Add(t);
@@ -413,28 +570,31 @@ namespace DeviceForge.Client.SetPieces
             row.Add(card);
 
             var side = Kit.Col(Theme.Gap);
-            side.style.width = 520;
+            if (compact) { side.style.flexGrow = 1; side.style.flexBasis = 0; }
+            else side.style.width = 520;
             var aw = Kit.Card(20);
             aw.Add(Kit.Caps("Awards"));
-            aw.Add(Kit.Fixed(-1, 8));
+            aw.Add(Kit.Fixed(-1, Theme.Sp(8)));
             if (rep.Awards.Count == 0) aw.Add(Kit.Text("No trophies this year.", Theme.Fs, Theme.TextDim));
             foreach (var a in rep.Awards)
             {
                 var l = Kit.Row(10);
-                l.Add(new Icon(IconKind.Trophy, 22, Theme.Amber));
-                l.Add(Kit.Text(a, Theme.Fs));
+                l.Add(new Icon(IconKind.Trophy, Theme.T.Icon, Theme.Amber));
+                var at = Kit.Text(a, Theme.Fs);
+                at.style.flexShrink = 1;
+                l.Add(at);
                 aw.Add(l);
             }
             side.Add(aw);
             var rv = Kit.Card(20);
             rv.Add(Kit.Caps("Rivals to watch"));
-            rv.Add(Kit.Fixed(-1, 8));
+            rv.Add(Kit.Fixed(-1, Theme.Sp(8)));
             for (int i = 0; i < g.S.Rivals.Count && i < Defs.Rivals.Length; i++)
             {
                 var rs = g.S.Rivals[i];
                 if (rs.Bankrupt) continue;
                 var l = Kit.Row(10);
-                l.style.marginBottom = 6;
+                l.style.marginBottom = Theme.Sp(6);
                 l.Add(Kit.Dot(Theme.OwnerColor(i, 0), 10));
                 l.Add(Kit.Strong(Defs.Rivals[i].Name, Theme.FsSmall));
                 l.Add(Kit.Spacer());
@@ -445,7 +605,15 @@ namespace DeviceForge.Client.SetPieces
             }
             side.Add(rv);
             row.Add(side);
-            p.Add(row);
+            if (compact)
+            {
+                // two columns that scroll together when the notes run long
+                var sc = Kit.Scroll();
+                sc.style.flexShrink = 1;
+                sc.Add(row);
+                p.Add(sc);
+            }
+            else p.Add(row);
             return p;
         }
 

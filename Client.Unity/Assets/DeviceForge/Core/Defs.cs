@@ -393,7 +393,7 @@ namespace DeviceForge.Core
             new LoanDef { Name = "Large", Amount = 15_000_000, Rate = 0.12, Years = 5, MinRevenue = 30_000_000 },
         };
         public const double OverdraftRate = 0.18;
-        public const double OverdraftFloorMin = 500_000;
+        public const double OverdraftFloorMin = 650_000;   // §11.3 says $750k; tuned for T5 (TUNING.md)
         public const int InsolvencyWeeks = 8;
 
         // Production (§9).

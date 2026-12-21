@@ -56,42 +56,100 @@ namespace DeviceForge.Client.App
 
         // ---------------------------------------------------------------- menu
 
+        /// <summary>The menu (LAYOUT §4.9): a sheet on Compact (company on the left, rows on the right), a card elsewhere.</summary>
         public static void OpenMenu(Shell shell)
         {
-            var col = Kit.Col(12);
-            col.Add(Kit.Title("Solderline"));
-            col.Add(Kit.Dim("Everything is saved on this PC. No accounts, nothing online."));
-            col.Add(Kit.Divider());
+            var t = Theme.T;
             VisualElement card = null;
-            col.Add(Kit.Button("Resume", () => shell.CloseModal(card), Kit.BtnKind.Primary));
-            col.Add(Kit.Button("Save game", () => { shell.CloseModal(card); OpenSave(shell); }));
-            col.Add(Kit.Button("Load game", () => { shell.CloseModal(card); OpenLoad(shell); }));
-            col.Add(Kit.Button("New game", () => { shell.CloseModal(card); OpenNewGame(shell, false); }));
-            col.Add(Kit.Button("Settings", () => { shell.CloseModal(card); OpenSettings(shell); }));
-            col.Add(Kit.Button("Save and quit", () => { Session.Save("auto_latest"); Application.Quit(); }, Kit.BtnKind.Danger));
-            card = shell.OpenModal(col, 460);
+            var rows = Kit.Col(Layout.Wide ? 12 : 8);
+            rows.style.flexGrow = 1;
+            rows.Add(Kit.Button("Resume", () => shell.CloseModal(card), Kit.BtnKind.Primary));
+            if (Session.G != null) rows.Add(Kit.Button("Save game", () => { shell.CloseModal(card); OpenSave(shell); }));
+            rows.Add(Kit.Button("Load game", () => { shell.CloseModal(card); OpenLoad(shell); }));
+            rows.Add(Kit.Button("New game", () => { shell.CloseModal(card); OpenNewGame(shell, false); }));
+            rows.Add(Kit.Button("Settings", () => { shell.CloseModal(card); OpenSettings(shell); }));
+            // phones and tablets leave through the OS (and iOS has no quit at all): "Save and quit" is a desktop thing
+            if (!Application.isMobilePlatform)
+                rows.Add(Kit.Button("Save and quit", () => { Session.Save("auto_latest"); Application.Quit(); }, Kit.BtnKind.Danger));
+            const string note = "Everything is saved on this device. No accounts, nothing online.";
+
+            if (Layout.Compact)
+            {
+                var body = Kit.Row(16, Align.FlexStart);
+                var left = Kit.Col(6);
+                left.style.width = Mathf.Min(300, Layout.Safe.width * 0.4f);
+                left.style.flexShrink = 0;
+                var g = Session.G;
+                if (g != null)
+                {
+                    var name = Kit.Row(8);
+                    name.Add(Kit.Dot(Theme.Company(g.S.CompanyColor), 12));
+                    var nl = Kit.Display(g.S.CompanyName, Theme.FsBig, Theme.Text, true);
+                    nl.style.flexShrink = 1;
+                    name.Add(nl);
+                    left.Add(name);
+                    left.Add(Kit.Text(g.DateLabel, Theme.FsSmall, Theme.TextDim));
+                    left.Add(Kit.Display(Game.Money(g.S.Cash), Theme.FsBig, Theme.Text, true));
+                }
+                var n = Kit.Dim(note, Theme.FsSmall);
+                n.style.marginTop = t.Gap;
+                left.Add(n);
+                body.Add(left);
+                body.Add(rows);
+                card = shell.OpenSheet("Solderline", body, 460, true);
+                return;
+            }
+            var col = Kit.Col(12);
+            col.Add(Kit.Dim(note));
+            col.Add(Kit.Divider());
+            col.Add(rows);
+            card = shell.OpenSheet("Solderline", col, 460, true);
         }
 
         public static void OpenSave(Shell shell)
         {
             var col = Kit.Col(12);
-            col.Add(Kit.Title("Save game"));
+            col.Add(Kit.Caps("Name"));
             var field = new TextField { value = Session.G.S.CompanyName + " " + Session.G.Year };
             field.AddToClassList("df-field");
             col.Add(field);
+            var slots = Session.Slots();
+            if (slots.Count > 0)
+            {
+                col.Add(Kit.Caps("Existing saves (tap one to use its name)"));
+                foreach (var sl in slots)
+                {
+                    var slot = sl.Slot;
+                    var row = new VisualElement();
+                    row.AddToClassList("df-row");
+                    row.style.minHeight = Theme.T.RowH;
+                    var info = Kit.Col(2);
+                    info.style.flexShrink = 1;
+                    info.Add(Kit.Strong(sl.Slot, Theme.FsSmall));
+                    info.Add(Kit.Dim(sl.Company + " · " + sl.Date, Theme.FsTiny));
+                    row.Add(info);
+                    Kit.Click(row, () => field.value = slot);
+                    col.Add(row);
+                }
+            }
             VisualElement card = null;
-            var row = Kit.Row(10);
-            row.Add(Kit.Button("Cancel", () => shell.CloseModal(card), Kit.BtnKind.Ghost));
-            row.Add(Kit.Spacer());
-            row.Add(Kit.Button("Save", () =>
+            Action save = () =>
             {
                 string slot = Sanitize(field.value);
-                bool ok = Session.Save(slot);
-                shell.CloseModal(card);
-                shell.Toast(ok ? "Saved as \"" + slot + "\"" : "Could not save", ok ? Theme.Lime : Theme.Red, IconKind.Save);
-            }, Kit.BtnKind.Primary));
-            col.Add(row);
-            card = shell.OpenModal(col, 520);
+                Action write = () =>
+                {
+                    bool ok = Session.Save(slot);
+                    shell.CloseModal(card);
+                    shell.Toast(ok ? "Saved as \"" + slot + "\"" : "Could not save", ok ? Theme.Lime : Theme.Red, IconKind.Save);
+                };
+                bool exists = false;
+                foreach (var sl in Session.Slots()) if (sl.Slot == slot) exists = true;
+                if (exists) shell.Alert("Overwrite \"" + slot + "\"?", "The save with this name is replaced. This cannot be undone.", "Overwrite", write);
+                else write();
+            };
+            card = shell.OpenSheet("Save game", col, 520, true,
+                new SheetAction("Cancel", () => shell.CloseModal(card), Kit.BtnKind.Ghost),
+                new SheetAction("Save", save, Kit.BtnKind.Primary));
         }
 
         private static string Sanitize(string s)
@@ -104,126 +162,203 @@ namespace DeviceForge.Client.App
 
         public static void OpenLoad(Shell shell)
         {
-            var col = Kit.Col(10);
-            col.Add(Kit.Title("Load game"));
+            var col = Kit.Col(Layout.Compact ? 4 : 8);
             var slots = Session.Slots();
             VisualElement card = null;
             if (slots.Count == 0) col.Add(Kit.Dim("No saves yet."));
-            var scroll = Kit.Scroll();
-            scroll.style.maxHeight = 520;
             foreach (var s in slots)
             {
                 var slot = s.Slot;
                 var row = new VisualElement();
                 row.AddToClassList("df-row");
+                row.style.minHeight = Layout.Wide ? 52 : 64;
                 var info = Kit.Col(2);
-                info.Add(Kit.Strong(s.Slot));
-                info.Add(Kit.Dim(s.Company + " · " + s.Date + " · " + Game.Money(s.Cash) + " · saved " + s.Written.ToString("g")));
+                info.style.flexShrink = 1;
+                var nm = Kit.Strong(s.Slot);
+                if (!Layout.Wide) nm.style.fontSize = Theme.T.FsFigure;
+                info.Add(nm);
+                var sub = Kit.Dim(s.Company + " · " + s.Date + " · " + Game.Money(s.Cash) + " · saved " + s.Written.ToString("g"));
+                if (!Layout.Wide) sub.style.fontSize = 13;
+                info.Add(sub);
                 row.Add(info);
                 row.Add(Kit.Spacer());
-                row.Add(Kit.Button("Load", () =>
+                var lb = Kit.Button("Load", () =>
                 {
                     if (Session.Load(slot)) { shell.CloseModal(card); shell.Show(ScreenId.Home); shell.Toast("Loaded \"" + slot + "\"", Theme.Lime, IconKind.Save); }
                     else shell.Toast("That save could not be read", Theme.Red, IconKind.Warn);
-                }, Kit.BtnKind.Normal, true));
-                scroll.Add(row);
+                }, Kit.BtnKind.Normal, true);
+                lb.style.marginLeft = 8;
+                lb.style.flexShrink = 0;
+                row.Add(lb);
+                col.Add(row);
             }
-            col.Add(scroll);
-            col.Add(Kit.Button("Close", () => shell.CloseModal(card), Kit.BtnKind.Ghost));
-            card = shell.OpenModal(col, 720);
+            card = shell.OpenSheet("Load game", col, 720, true, new SheetAction("Close", () => shell.CloseModal(card), Kit.BtnKind.Ghost));
         }
 
+        /// <summary>Settings (LAYOUT §4.9): tabs Display / Pause / Sound on Compact, sections elsewhere.</summary>
         public static void OpenSettings(Shell shell)
         {
-            var col = Kit.Col(14);
-            col.Add(Kit.Title("Settings"));
             VisualElement card = null;
-            col.Add(Toggle("Reduce motion", Tween.ReduceMotion, v => Tween.ReduceMotion = v));
-            col.Add(Toggle("Pause on offers", Session.PauseOnOffer, v => Session.PauseOnOffer = v));
-            col.Add(Toggle("Pause on dilemmas", Session.PauseOnDilemma, v => Session.PauseOnDilemma = v));
-            col.Add(Toggle("Pause when a prototype is ready", Session.PauseOnPrototype, v => Session.PauseOnPrototype = v));
-            col.Add(Toggle("Pause on launches", Session.PauseOnLaunch, v => Session.PauseOnLaunch = v));
-            col.Add(Toggle("Pause on low stock", Session.PauseOnLowStock, v => Session.PauseOnLowStock = v));
-            col.Add(Toggle("Pause at year end", Session.PauseOnYearEnd, v => Session.PauseOnYearEnd = v));
-            var vol = Kit.Row(12);
-            vol.Add(Kit.Text("Sound volume"));
-            vol.Add(Kit.Slider(0, 1, Sfx.Volume, v => Sfx.Volume = v));
-            col.Add(vol);
-            var music = Kit.Row(12);
-            music.Add(Kit.Text("Music"));
-            music.Add(Kit.Slider(0, 1, Synth.MusicVolume, v => Synth.SetMusicVolume(v)));
-            col.Add(music);
-            col.Add(Toggle("Pip's tips", DeviceForge.Client.Tutorial.Pip.Enabled, v => DeviceForge.Client.Tutorial.Pip.Enabled = v));
-            col.Add(Kit.Button("Done", () => shell.CloseModal(card), Kit.BtnKind.Primary));
-            card = shell.OpenModal(col, 560);
+            Func<VisualElement> display = () =>
+            {
+                var c = Kit.Col(4);
+                var sizeRow = new VisualElement();
+                sizeRow.AddToClassList("df-row");
+                sizeRow.style.minHeight = Theme.T.RowH;
+                var sl = Kit.Col(2);
+                sl.style.flexShrink = 1;
+                sl.Add(Kit.Text("UI size"));
+                sl.Add(Kit.Dim("Bigger text and buttons. Steps that would not fit this screen do nothing.", Theme.FsTiny));
+                sizeRow.Add(sl);
+                sizeRow.Add(Kit.Spacer());
+                var steps = Layout.UserScaleSteps;
+                int idx = Array.IndexOf(steps, Layout.UserScale);
+                if (idx < 0) idx = 2;
+                var stepper = new Kit.Stepper(idx, 0, steps.Length - 1, 1, v => steps[Mathf.RoundToInt(v)] + "%", v => Layout.SetUserScale(steps[Mathf.RoundToInt(v)]));
+                sizeRow.Add(stepper);
+                c.Add(sizeRow);
+                c.Add(Kit.ToggleRow("Reduce motion", Tween.ReduceMotion, v => Tween.ReduceMotion = v));
+                if (Layout.Touch) c.Add(Kit.ToggleRow("Haptics", Kit.HapticsOn, v => Kit.HapticsOn = v));
+                c.Add(Kit.ToggleRow("Pip's tips", DeviceForge.Client.Tutorial.Pip.Enabled, v => DeviceForge.Client.Tutorial.Pip.Enabled = v));
+                return c;
+            };
+            Func<VisualElement> pause = () =>
+            {
+                var c = Kit.Col(4);
+                c.Add(Kit.ToggleRow("Pause on offers", Session.PauseOnOffer, v => Session.PauseOnOffer = v));
+                c.Add(Kit.ToggleRow("Pause on dilemmas", Session.PauseOnDilemma, v => Session.PauseOnDilemma = v));
+                c.Add(Kit.ToggleRow("Pause when a prototype is ready", Session.PauseOnPrototype, v => Session.PauseOnPrototype = v));
+                c.Add(Kit.ToggleRow("Pause on launches", Session.PauseOnLaunch, v => Session.PauseOnLaunch = v));
+                c.Add(Kit.ToggleRow("Pause on low stock", Session.PauseOnLowStock, v => Session.PauseOnLowStock = v));
+                c.Add(Kit.ToggleRow("Pause at year end", Session.PauseOnYearEnd, v => Session.PauseOnYearEnd = v));
+                return c;
+            };
+            Func<VisualElement> sound = () =>
+            {
+                var c = Kit.Col(4);
+                c.Add(SliderRow("Sound volume", Sfx.Volume, v => Sfx.Volume = v));
+                c.Add(SliderRow("Music", Synth.MusicVolume, v => Synth.SetMusicVolume(v)));
+                return c;
+            };
+
+            var body = Kit.Col(Layout.Compact ? 8 : 14);
+            if (Layout.Compact)
+            {
+                var host = new VisualElement();
+                var builders = new[] { display, pause, sound };
+                host.Add(builders[0]());
+                body.Add(Kit.Tabs(new[] { "Display", "Pause", "Sound" }, 0, i => { host.Clear(); host.Add(builders[i]()); }));
+                body.Add(host);
+            }
+            else
+            {
+                body.Add(Kit.Caps("Display"));
+                body.Add(display());
+                body.Add(Kit.Caps("Pause the clock"));
+                body.Add(pause());
+                body.Add(Kit.Caps("Sound"));
+                body.Add(sound());
+            }
+            card = shell.OpenSheet("Settings", body, 560, true, new SheetAction("Done", () => shell.CloseModal(card), Kit.BtnKind.Primary));
         }
 
-        public static VisualElement Toggle(string label, bool value, Action<bool> set)
+        private static VisualElement SliderRow(string label, float value, Action<float> set)
         {
             var row = new VisualElement();
             row.AddToClassList("df-row");
-            row.Add(Kit.Text(label));
-            row.Add(Kit.Spacer());
-            bool v = value;
-            var chip = Kit.Chip(v ? "On" : "Off", v ? Theme.Lime : Theme.TextDim, v);
-            row.Add(chip);
-            row.RegisterCallback<ClickEvent>(_ =>
-            {
-                v = !v; set(v); Sfx.Click();
-                var n = Kit.Chip(v ? "On" : "Off", v ? Theme.Lime : Theme.TextDim, v);
-                row.Remove(row[row.childCount - 1]);
-                row.Add(n);
-            });
+            row.style.minHeight = Theme.T.RowH;
+            var l = Kit.Text(label);
+            l.style.width = Layout.Compact ? 140 : 180;
+            l.style.flexShrink = 0;
+            row.Add(l);
+            row.Add(Kit.Slider(0, 1, value, set));
             return row;
         }
+
+        /// <summary>A toggle row (kept for callers): label left, a switch right, the whole row toggles.</summary>
+        public static VisualElement Toggle(string label, bool value, Action<bool> set) { return Kit.ToggleRow(label, value, set); }
 
         // ---------------------------------------------------------------- new game
 
         public static void OpenNewGame(Shell shell, bool first)
         {
-            var col = Kit.Col(16);
-            col.Add(Kit.Display("SOLDERLINE", 44, Theme.Amber, true));
-            col.Add(Kit.Text("January 2000. A garage, a soldering iron, two engineers and $1.5M. Design the pocket devices of the age, part by part, and outlast rivals who answer every launch you make."));
-            col.Add(Kit.Divider());
-            col.Add(Kit.Caps("Company name"));
+            var t = Theme.T;
+            bool compact = Layout.Compact;
+            var left = Kit.Col(compact ? 8 : 16);
+            if (!compact) left.Add(Kit.Display("SOLDERLINE", 44, Theme.Amber, true));
+            left.Add(Kit.Text("January 2000. A garage, a soldering iron, two engineers and $1.5M. Design the pocket devices of the age, part by part, and outlast rivals who answer every launch you make.", compact ? Theme.FsSmall : Theme.Fs));
+            if (!compact) left.Add(Kit.Divider());
+            left.Add(Kit.Caps("Company name"));
             var name = new TextField { value = "Pip & Co." };
             name.AddToClassList("df-field");
-            col.Add(name);
-            col.Add(Kit.Caps("Company colour"));
-            int color = 0;
-            var swatches = Kit.Row(8);
-            var sw = new List<VisualElement>();
-            for (int i = 0; i < Theme.CompanyHex.Length; i++)
-            {
-                int idx = i;
-                var s = Kit.Dot(Theme.Company(i), 34);
-                Kit.Border(s, i == 0 ? Theme.Text : new Color(0, 0, 0, 0), 3);
-                s.RegisterCallback<ClickEvent>(_ => { color = idx; foreach (var x in sw) Kit.Border(x, new Color(0, 0, 0, 0), 3); Kit.Border(s, Theme.Text, 3); Sfx.Click(); });
-                sw.Add(s);
-                swatches.Add(s);
-            }
-            col.Add(swatches);
+            left.Add(name);
             var seedField = new TextField { value = UnityEngine.Random.Range(1000, 99999).ToString() };
             seedField.AddToClassList("df-field");
+            seedField.keyboardType = TouchScreenKeyboardType.NumberPad;
             var seedRow = Kit.Row(12);
             seedRow.Add(Kit.Caps("World seed"));
             seedField.style.width = 160;
             seedRow.Add(seedField);
-            col.Add(seedRow);
+            var dice = Kit.IconButton(IconKind.Plus, () => seedField.value = UnityEngine.Random.Range(1000, 99999).ToString(), () => "A new random world");
+            seedRow.Add(dice);
+
+            var right = Kit.Col(compact ? 8 : 12);
+            right.Add(Kit.Caps("Company colour"));
+            int color = 0;
+            var swatches = new VisualElement();
+            swatches.style.flexDirection = FlexDirection.Row;
+            swatches.style.flexWrap = Wrap.Wrap;
+            var sw = new List<VisualElement>();
+            float hit = Mathf.Max(t.Swatch, Layout.Wide ? 34 : t.Swatch);
+            float dot = Layout.Wide ? 34 : t.Swatch - 8;
+            for (int i = 0; i < Theme.CompanyHex.Length; i++)
+            {
+                int idx = i;
+                var cell = new VisualElement();
+                cell.style.width = hit; cell.style.height = hit;
+                cell.style.alignItems = Align.Center; cell.style.justifyContent = Justify.Center;
+                cell.style.marginRight = Layout.Wide ? 8 : 4; cell.style.marginBottom = 4;
+                var s = Kit.Dot(Theme.Company(i), dot);
+                s.pickingMode = PickingMode.Ignore;
+                Kit.Border(s, i == 0 ? Theme.Text : new Color(0, 0, 0, 0), 3);
+                cell.Add(s);
+                Kit.Click(cell, () => { color = idx; foreach (var x in sw) Kit.Border(x, new Color(0, 0, 0, 0), 3); Kit.Border(s, Theme.Text, 3); });
+                sw.Add(s);
+                swatches.Add(cell);
+            }
+            right.Add(swatches);
+
             VisualElement card = null;
-            var row = Kit.Row(10);
-            if (!first) row.Add(Kit.Button("Cancel", () => shell.CloseModal(card), Kit.BtnKind.Ghost));
-            row.Add(Kit.Spacer());
-            row.Add(Kit.Button("Open the garage", () =>
+            Action open = () =>
             {
                 ulong seed;
                 if (!ulong.TryParse(seedField.value, out seed)) seed = (ulong)Math.Abs(seedField.value.GetHashCode());
                 Session.NewGame(seed, string.IsNullOrWhiteSpace(name.value) ? "Pip & Co." : name.value.Trim(), color);
                 shell.CloseModal(card);
                 shell.Show(ScreenId.Home);
-            }, Kit.BtnKind.Primary));
-            col.Add(row);
-            card = shell.OpenModal(col, 760, !first);
+            };
+            VisualElement body;
+            if (compact)
+            {
+                // fields in the top half (the soft keyboard covers the bottom), colours beside them
+                var row = Kit.Row(16, Align.FlexStart);
+                left.style.width = Length.Percent(48); left.style.flexShrink = 1;
+                left.Add(seedRow);
+                right.style.flexGrow = 1; right.style.flexShrink = 1;
+                row.Add(left);
+                row.Add(right);
+                body = row;
+            }
+            else
+            {
+                left.Add(right);
+                left.Add(seedRow);
+                body = left;
+            }
+            var actions = first
+                ? new[] { new SheetAction("Open the garage", open, Kit.BtnKind.Primary) }
+                : new[] { new SheetAction("Cancel", () => shell.CloseModal(card), Kit.BtnKind.Ghost), new SheetAction("Open the garage", open, Kit.BtnKind.Primary) };
+            card = shell.OpenSheet(compact ? "SOLDERLINE" : "", body, 760, !first, actions);
         }
 
         public static void OpenBankrupt(Shell shell)

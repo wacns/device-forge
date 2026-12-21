@@ -23,13 +23,24 @@ namespace DeviceForge.Client.Screens
 
         private void BuildRight(VisualElement col)
         {
+            BuildComing(col);
+            BuildRivalsWire(col);
+        }
+
+        private void BuildComing(VisualElement col)
+        {
             VisualElement h;
             var coming = Section("Coming in the next 12 months", () => "Must-haves are announced a year before they apply. A product without one loses 0.6 rating for each, on the shelf as well as in new reviews.", out h);
             _comingBody = new VisualElement();
             _comingBody.style.marginTop = 8;
             coming.Add(_comingBody);
             col.Add(coming);
+        }
 
+        /// <summary>The Rivals / Wire tabs, the rival cards and the Wire history.</summary>
+        private void BuildRivalsWire(VisualElement col)
+        {
+            VisualElement h;
             _rightTabsHost = new VisualElement();
             _rightTabsHost.style.marginBottom = 12;
             _rightTabsHost.style.flexShrink = 0;
@@ -55,7 +66,9 @@ namespace DeviceForge.Client.Screens
         /// <summary>Opens the Market board with the Wire history in view (for the bottom ticker).</summary>
         public static void OpenWire(App.Shell shell)
         {
+            if (Layout.Compact) { shell.OpenWire(); return; }   // no Wire column on Compact: the shell's Wire sheet
             RightTab = 1;
+            RegularTab = 1;   // Regular: the Rivals pane holds the Rivals / Wire tabs
             shell.Show(App.ScreenId.Market);
         }
 
@@ -65,6 +78,7 @@ namespace DeviceForge.Client.Screens
         private void ShowRightTab(int tab, bool animate)
         {
             RightTab = Mathf.Clamp(tab, 0, 1);
+            if (_rightTabsHost == null || _wireCard == null) return;
             if (_rightTabShown != RightTab)
             {
                 _rightTabsHost.Clear();
@@ -187,10 +201,12 @@ namespace DeviceForge.Client.Screens
             var def = Defs.Rivals[i];
             var rs = G.S.Rivals[i];
             var c = Theme.OwnerColor(i, 0);
-            var card = Kit.Card(16);
+            var card = Kit.Card(Layout.Wide ? 16 : 18);
             card.style.marginBottom = Theme.Gap;
             card.style.flexShrink = 0;
             card.style.borderLeftWidth = 3; card.style.borderLeftColor = c;
+            if (_frame == Frame.Compact) { card.style.width = 300; card.style.marginRight = Theme.Gap; card.style.marginBottom = 0; }
+            else if (_frame == Frame.Regular) card.style.width = Length.Percent(49);
 
             // ---- name, personality, status
             var head = HRow();
@@ -325,7 +341,7 @@ namespace DeviceForge.Client.Screens
                 var pn = Kit.Display(p.Name, Theme.FsSmall, here ? Theme.Text : Theme.TextDim, here);
                 pn.style.width = 82;
                 r.Add(pn);
-                var bt = Kit.Display(Defs.BandNames[p.Band].Substring(0, 1), 11, here ? c : Theme.TextFaint, true);
+                var bt = Kit.Display(Defs.BandNames[p.Band].Substring(0, 1), Theme.FsTiny, here ? c : Theme.TextFaint, true);
                 bt.style.width = 16;
                 r.Add(bt);
                 var pr = Kit.Display(Game.Money(p.Price), Theme.FsSmall, Theme.Text);
@@ -360,7 +376,7 @@ namespace DeviceForge.Client.Screens
             card.Add(cap);
             foreach (var t in lines)
             {
-                var w = Kit.Display(Game.DateString(Math.Max(0, t.Week)).ToUpperInvariant(), 11, Theme.TextFaint);
+                var w = Kit.Display(Game.DateString(Math.Max(0, t.Week)).ToUpperInvariant(), 12, Theme.TextFaint);
                 w.style.marginTop = 6; w.style.whiteSpace = WhiteSpace.NoWrap;
                 card.Add(w);
                 var tx = Kit.Text(t.Text, Theme.FsTiny, Theme.TextDim);
@@ -447,10 +463,10 @@ namespace DeviceForge.Client.Screens
                 var col = new VisualElement();
                 col.style.marginLeft = 10; col.style.flexShrink = 1; col.style.flexGrow = 1;
                 var top = HRow();
-                top.Add(Kit.Display(Game.DateString(Math.Max(0, item.Week)).ToUpperInvariant(), 11, Theme.TextFaint));
+                top.Add(Kit.Display(Game.DateString(Math.Max(0, item.Week)).ToUpperInvariant(), 12, Theme.TextFaint));
                 if (item.Rival >= 0 && item.Rival < Defs.Rivals.Length)
                 {
-                    var who = Kit.Display(Defs.Rivals[item.Rival].Name.ToUpperInvariant(), 11, c, true);
+                    var who = Kit.Display(Defs.Rivals[item.Rival].Name.ToUpperInvariant(), Theme.FsTiny, c, true);
                     who.style.marginLeft = 8;
                     top.Add(who);
                 }

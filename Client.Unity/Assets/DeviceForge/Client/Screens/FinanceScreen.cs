@@ -9,28 +9,48 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.Screens
 {
     /// <summary>
-    /// Finance (GAME_DESIGN §11.3, §13.2): a stat strip; the P&amp;L table (13 weeks, 52 weeks or by year)
-    /// and revenue by product on the left; the cash chart with the overdraft floor and a 12-week
-    /// forecast, the loan cards, and the insolvency clock with restructuring on the right.
+    /// Finance (GAME_DESIGN §11.3, §13.2, docs/LAYOUT.md §4.8): a stat strip; the P&amp;L table (13 weeks, 52 weeks or by
+    /// year) and revenue by product on the left; the cash chart with the overdraft floor and a 12-week forecast, the loan
+    /// cards, and the insolvency clock with restructuring on the right.
+    /// Frames: Wide = today; Regular = the same two scrolling columns at tablet sizes; Compact (and small Regular areas)
+    /// = the stat strip (scrolls sideways at the floor) over tabs [P&amp;L] [Cash] [Loans] [By product].
     /// </summary>
     public sealed class FinanceScreen : Instrument
     {
         public override string Title { get { return "Finance"; } }
+        private enum Frame { Compact, Regular, Wide }
 
-        private int _tab = 2;   // 0: 13 weeks, 1: 52 weeks, 2: by year
-        private VisualElement _table, _products, _loans, _clock;
+        private Frame _frame;
+        private int _tab = 2;   // P&L period: 0: 13 weeks, 1: 52 weeks, 2: by year
+        private int _pane;      // Compact tab: 0 P&L, 1 Cash, 2 Loans, 3 By product
+        private VisualElement _table, _products, _loans, _clock, _paneTabs;
+        private readonly List<VisualElement> _panes = new List<VisualElement>();
         private Label _cash, _floor, _burn, _rev52, _worth, _forecastLine, _chartHi, _chartLo, _tableNote;
         private CashChart _chart;
         private string _tableSig, _prodSig, _loanSig, _clockSig;
         private double _shownCash = double.NaN, _shownWorth = double.NaN;
         private bool _animateNext;
+        private float _labelW = 200;
+
+        private Frame PickFrame()
+        {
+            if (Layout.Wide) return Frame.Wide;
+            return Layout.UseCompactFrame(Shell.ContentSize) ? Frame.Compact : Frame.Regular;
+        }
 
         public override void Build(VisualElement root)
         {
+            _frame = PickFrame();
+            _panes.Clear();
+            _paneTabs = null;
+            _tableSig = _prodSig = _loanSig = _clockSig = null;
+            _shownCash = _shownWorth = double.NaN;
+            _labelW = _frame == Frame.Wide ? 200 : _frame == Frame.Regular ? 170 : Mathf.Clamp((Shell.ContentSize.x - 2 * Theme.T.Pad) * 0.2f, 120, 160);
             root.style.flexDirection = FlexDirection.Column;
             root.Add(BuildStrip());
+            if (_frame == Frame.Compact) { BuildCompact(root); return; }
 
-            var main = Kit.Row(Theme.Gap, Align.Stretch);
+            var main = Kit.Row(16, Align.Stretch);
             main.style.flexGrow = 1;
             main.style.minHeight = 0;
             main.style.marginTop = Theme.Gap;
@@ -40,27 +60,9 @@ namespace DeviceForge.Client.Screens
             var left = Kit.Scroll();
             left.style.flexGrow = 7; left.style.flexBasis = 0;
             main.Add(left);
-
-            var pnl = Kit.Card(18);
-            var ph = Kit.Row(12);
-            ph.style.marginBottom = 12;
-            ph.Add(Kit.Caps("Profit and loss"));
-            ph.Add(Kit.Spacer());
-            _tableNote = Kit.Dim("", Theme.FsTiny);
-            ph.Add(_tableNote);
-            ph.Add(Kit.Fixed(10));
-            ph.Add(Kit.Tabs(new[] { "13 weeks", "52 weeks", "By year" }, _tab, i => { _tab = i; _tableSig = null; _animateNext = true; Refresh(); }));
-            pnl.Add(ph);
-            _table = Kit.Col(0);
-            pnl.Add(_table);
-            left.Add(pnl);
-
-            var prod = Kit.Card(18);
+            left.Add(BuildPnl());
+            var prod = BuildProductsCard();
             prod.style.marginTop = Theme.Gap;
-            var prh = DeskUi.Header("Revenue by product", "Lifetime, after the retail cut");
-            prod.Add(prh);
-            _products = Kit.Col(8);
-            prod.Add(_products);
             left.Add(prod);
 
             // right: cash, loans, clock (5 columns)
@@ -68,19 +70,180 @@ namespace DeviceForge.Client.Screens
             right.style.flexGrow = 5; right.style.flexBasis = 0;
             main.Add(right);
             right.Add(BuildCash());
-
-            var lc = Kit.Card(18);
+            var lc = BuildLoansCard();
             lc.style.marginTop = Theme.Gap;
+            right.Add(lc);
+            _clock = Kit.Card(18);
+            _clock.style.marginTop = Theme.Gap;
+            right.Add(_clock);
+        }
+
+        private void BuildCompact(VisualElement root)
+        {
+            var t = Theme.T;
+            _paneTabs = Kit.Tabs(new[] { "P&L", "Cash", "Loans", "By product" }, _pane, SelectTab);
+            _paneTabs.name = "finance-tabs";
+            _paneTabs.style.flexShrink = 0;
+            _paneTabs.style.marginTop = t.Gap;
+            root.Add(_paneTabs);
+            var host = new VisualElement();
+            host.style.flexGrow = 1;
+            host.style.minHeight = 0;
+            host.style.marginTop = t.Gap;
+            root.Add(host);
+
+            var pnl = Kit.Scroll();
+            pnl.Add(BuildPnl());
+            AddPane(host, pnl);
+
+            var cash = Kit.Scroll();
+            cash.Add(BuildCash());
+            _clock = Kit.Card(18);
+            _clock.style.marginTop = t.Gap;
+            cash.Add(_clock);
+            AddPane(host, cash);
+
+            var loans = Kit.Scroll();
+            loans.Add(BuildLoansCard());
+            AddPane(host, loans);
+
+            var prod = Kit.Scroll();
+            prod.Add(BuildProductsCard());
+            AddPane(host, prod);
+            ShowPane();
+        }
+
+        private void AddPane(VisualElement host, VisualElement pane)
+        {
+            pane.style.position = Position.Absolute;
+            pane.style.left = 0; pane.style.right = 0; pane.style.top = 0; pane.style.bottom = 0;
+            _panes.Add(pane);
+            host.Add(pane);
+        }
+
+        /// <summary>Selects a Compact tab (0 P&amp;L, 1 Cash, 2 Loans, 3 By product). The smoke runner may call it.</summary>
+        public void SelectTab(int i)
+        {
+            _pane = Mathf.Clamp(i, 0, 3);
+            ShowPane();
+            if (_paneTabs != null)
+            {
+                int k = 0;
+                foreach (var c in _paneTabs.Children()) { c.EnableInClassList("df-tab--active", k == _pane); k++; }
+            }
+            if (_pane == 1) _chart?.Animate();
+        }
+
+        private void ShowPane()
+        {
+            for (int i = 0; i < _panes.Count; i++) _panes[i].style.display = i == _pane ? DisplayStyle.Flex : DisplayStyle.None;
+            if (_pane < _panes.Count) Tween.FadeIn(_panes[_pane], 0.14f);
+        }
+
+        public override void OnLayout()
+        {
+            if (Root == null || PickFrame() == _frame) return;
+            Root.Clear();
+            Build(Root);
+            OnShow();
+            Refresh();
+        }
+
+        private VisualElement BuildPnl()
+        {
+            bool compact = _frame == Frame.Compact;
+            var pnl = Kit.Card(18);
+            var ph = Kit.Row(12);
+            ph.style.marginBottom = Theme.Sp(12);
+            ph.style.flexWrap = Wrap.Wrap;
+            ph.Add(Kit.Caps("Profit and loss"));
+            ph.Add(Kit.Spacer());
+            _tableNote = Kit.Dim("", Theme.FsTiny);
+            _tableNote.style.flexShrink = 1;
+            ph.Add(_tableNote);
+            ph.Add(Kit.Fixed(10));
+            if (Layout.Touch)
+            {
+                // touch: one explanation for the whole table instead of per-row tips (LAYOUT §5.2)
+                var why = Kit.LinkButton("Why these numbers?", OpenPnlWhy, Theme.Amber);
+                why.name = "pnl-why";
+                ph.Add(why);
+            }
+            var tabs = Kit.Tabs(new[] { "13 weeks", "52 weeks", "By year" }, _tab, i => { _tab = i; _tableSig = null; _animateNext = true; Refresh(); });
+            if (compact && Shell.ContentSize.x < 700)
+            {
+                pnl.Add(ph);
+                tabs.style.marginBottom = Theme.T.Gap;
+                pnl.Add(tabs);
+            }
+            else if (compact)
+            {
+                // a landscape phone has the width but not the height: the period tabs join the header row and the
+                // note (which year is shown) goes, so the table starts one row higher
+                _tableNote.style.display = DisplayStyle.None;
+                ph.Insert(1, tabs);
+                tabs.style.marginLeft = Theme.T.Gap;
+                ph.style.marginBottom = Theme.T.GapS;
+                pnl.Add(ph);
+            }
+            else
+            {
+                ph.Add(tabs);
+                pnl.Add(ph);
+            }
+            _table = Kit.Col(0);
+            pnl.Add(_table);
+            return pnl;
+        }
+
+        private VisualElement BuildProductsCard()
+        {
+            var prod = Kit.Card(18);
+            var prh = DeskUi.Header("Revenue by product", "Lifetime, after the retail cut");
+            prod.Add(prh);
+            _products = Kit.Col(8);
+            prod.Add(_products);
+            return prod;
+        }
+
+        private VisualElement BuildLoansCard()
+        {
+            var lc = Kit.Card(18);
             var lh = DeskUi.Header("Loans", "Early repayment is free");
             Kit.Tip(lh, () => "Loans pay out at once and are repaid in equal weekly instalments of interest and principal. Repaying early costs nothing extra.");
             lc.Add(lh);
             _loans = Kit.Col(10);
             lc.Add(_loans);
-            right.Add(lc);
+            return lc;
+        }
 
-            _clock = Kit.Card(18);
-            _clock.style.marginTop = Theme.Gap;
-            right.Add(_clock);
+        private void OpenPnlWhy()
+        {
+            var body = Kit.Col(0);
+            string[,] lines =
+            {
+                { "Revenue", "What your products earned after the retailers' 25% cut, plus bulk orders." },
+                { "Units sold (cost)", "The unit cost of the devices sold. Stock is paid for when a batch is ordered (30%) and delivered (70%); it shows here when it sells." },
+                { "Gross margin", "Revenue minus the cost of the units sold." },
+                { "Payroll", "You, your engineers and your leads, plus any severance." },
+                { "Research", "Cash paid up front to start research projects." },
+                { "Marketing", "Weekly marketing, launch events, focus groups and Expo stands." },
+                { "Other", "Rent or upkeep, lab levels, tooling, interest, returns, holding and recalls." },
+                { "Profit", "What is left after every cost. There is no corporate tax." },
+            };
+            for (int i = 0; i < lines.GetLength(0); i++)
+            {
+                var r = Kit.Col(2);
+                r.style.paddingTop = r.style.paddingBottom = 6;
+                r.style.borderBottomWidth = 1; r.style.borderBottomColor = Theme.Hairline;
+                r.Add(Kit.Strong(lines[i, 0], Theme.Fs));
+                r.Add(Kit.Text(lines[i, 1], Theme.FsSmall, Theme.TextDim));
+                body.Add(r);
+            }
+            var note = Kit.Dim("The 13- and 52-week views fill in as weeks pass while you play; By year has every closed year and this year so far. The last column is each line as a share of revenue.", Theme.FsSmall);
+            note.style.marginTop = Theme.T.Gap;
+            body.Add(note);
+            Shell.OpenSheet("Profit and loss, line by line", body, 620);
         }
 
         public override void OnShow()
@@ -114,7 +277,29 @@ namespace DeviceForge.Client.Screens
             strip.style.flexDirection = FlexDirection.Row;
             strip.style.alignItems = Align.Center;
             strip.style.flexShrink = 0;
-            Action<VisualElement> add = e => { e.style.flexGrow = 1; e.style.flexBasis = 0; strip.Add(e); };
+            VisualElement host = strip;
+            float minW = 0;
+            if (_frame == Frame.Compact)
+            {
+                // 5 stats of at least 150 u; below that (the floor) the strip scrolls sideways with Cash first
+                strip.style.paddingTop = strip.style.paddingBottom = 6;
+                minW = 150;
+                var sc = new ScrollView(ScrollViewMode.Horizontal);
+                sc.AddToClassList("df-scroll");
+                sc.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+                sc.verticalScrollerVisibility = ScrollerVisibility.Hidden;
+                sc.style.flexGrow = 1;
+                sc.contentContainer.style.flexDirection = FlexDirection.Row;
+                sc.contentContainer.style.flexGrow = 1;
+                strip.Add(sc);
+                host = sc.contentContainer;
+            }
+            Action<VisualElement> add = e =>
+            {
+                e.style.flexGrow = 1; e.style.flexBasis = 0;
+                if (minW > 0) { e.style.minWidth = minW; e.style.minHeight = Theme.T.MinTarget; }
+                host.Add(e);
+            };
             add(DeskUi.Stat("Cash", () => G == null ? "" : "Cash in the bank. It turns amber below zero (you are in the overdraft, at 18% a year) and red below the floor.", out _cash, Theme.FsTitle));
             add(DeskUi.Stat("Overdraft floor", () => G == null ? "" : "You can borrow down to " + Game.Money(G.OverdraftFloor) + ": the larger of " + Game.Money(Defs.OverdraftFloorMin) + " and 12 weeks of expenses (" + Game.Money(G.S.ExpenseAvg) + " a week now). Below it, spending freezes and an 8-week clock starts.", out _floor, Theme.FsBig, Theme.TextDim));
             add(DeskUi.Stat("Weekly expenses", () => G == null ? "" : "Trailing 12-week average of payroll, rent or upkeep, marketing, holding and interest. Payroll alone is " + Game.Money(G.WeeklyPayroll()) + " a week.", out _burn));
@@ -235,16 +420,17 @@ namespace DeviceForge.Client.Screens
 
             // header
             var head = TableRow(true);
-            head.Add(Cell("", 200, Theme.TextDim, false, true));
+            head.Add(Cell("", _labelW, Theme.TextDim, false, true));
             foreach (var c in cols)
             {
                 var col = c;
                 var h = Cell(c.Name.ToUpperInvariant(), 0, Theme.TextDim, false, true);
-                Kit.Tip(h, () => col.Tip);
+                if (!Layout.Touch) Kit.Tip(h, () => col.Tip);
                 head.Add(h);
             }
-            if (_tab == 2) head.Add(Cell("MARGIN", 110, Theme.TextDim, false, true));
-            else head.Add(Cell("OF REVENUE", 110, Theme.TextDim, false, true));
+            float mw = MarginW();
+            if (_tab == 2) head.Add(Cell("MARGIN", mw, Theme.TextDim, false, true));
+            else head.Add(Cell(_frame == Frame.Compact ? "OF REV." : "OF REVENUE", mw, Theme.TextDim, false, true));
             _table.Add(head);
 
             var last = cols[cols.Count - 1];
@@ -268,12 +454,15 @@ namespace DeviceForge.Client.Screens
             if (_animateNext) Tween.FadeIn(_table, 0.25f);
         }
 
+        private float MarginW() { return _frame == Frame.Wide ? 110 : _frame == Frame.Regular ? 96 : 72; }
+
+        /// <summary>A read-only table row: 38 on Wide, 36 on Regular, 30 on Compact (LAYOUT §4.8; not a tap target).</summary>
         private VisualElement TableRow(bool header)
         {
             var r = new VisualElement();
             r.style.flexDirection = FlexDirection.Row;
             r.style.alignItems = Align.Center;
-            r.style.height = header ? 30 : 38;
+            r.style.height = header ? 30 : _frame == Frame.Wide ? 38 : _frame == Frame.Regular ? 36 : 30;
             r.style.borderBottomWidth = 1; r.style.borderBottomColor = Theme.Hairline;
             r.style.paddingLeft = r.style.paddingRight = 8;
             return r;
@@ -284,17 +473,20 @@ namespace DeviceForge.Client.Screens
             var l = caps ? Kit.Caps(text, c) : Kit.Display(text, Theme.Fs, c, strong);
             if (width > 0) { l.style.width = width; l.style.flexShrink = 0; }
             else { l.style.flexGrow = 1; l.style.flexBasis = 0; l.style.unityTextAlign = TextAnchor.MiddleRight; }
-            if (width > 0 && width < 150) l.style.unityTextAlign = TextAnchor.MiddleRight;
+            if (width > 0 && width < 115) l.style.unityTextAlign = TextAnchor.MiddleRight;
+            l.style.whiteSpace = WhiteSpace.NoWrap;
             return l;
         }
 
         private void AddLine(string name, List<Col> cols, Func<Col, double> f, Col basis, bool total, string tip, Color? color = null, List<Col> otherCols = null)
         {
             var r = TableRow(false);
-            r.AddToClassList("df-row");
+            bool touch = Layout.Touch;
+            if (!touch) r.AddToClassList("df-row");   // hover highlight for the per-row tips; on touch the rows are read-only
             if (total) r.style.backgroundColor = new Color(1, 1, 1, 0.025f);
             var nl = total ? Kit.Strong(name, Theme.Fs) : Kit.Text(name, Theme.Fs, Theme.TextDim);
-            nl.style.width = 200; nl.style.flexShrink = 0;
+            nl.style.width = _labelW; nl.style.flexShrink = 0;
+            nl.style.whiteSpace = WhiteSpace.NoWrap;
             r.Add(nl);
             foreach (var c in cols)
             {
@@ -303,14 +495,14 @@ namespace DeviceForge.Client.Screens
                 string s = v < 0 ? "−" + Game.Money(-v) : Game.Money(v);
                 if (Math.Abs(v) < 0.5) { s = "—"; col = Theme.TextFaint; }
                 var cell = Cell(s, 0, col, total);
-                if (otherCols != null) { var cc = c; Kit.Tip(cell, () => cc.OtherTip); }
+                if (otherCols != null && !touch) { var cc = c; Kit.Tip(cell, () => cc.OtherTip); }
                 r.Add(cell);
             }
             double bv = f(basis);
             string share = basis.Revenue > 0.5 ? (bv / basis.Revenue * 100).ToString("0") + "%" : "—";
-            r.Add(Cell(share, 110, Theme.TextDim, false));
+            r.Add(Cell(share, MarginW(), Theme.TextDim, false));
             string t = tip ?? (otherCols != null && otherCols.Count > 0 ? otherCols[otherCols.Count - 1].OtherTip : "");
-            if (!string.IsNullOrEmpty(t)) Kit.Tip(nl, () => t);
+            if (!string.IsNullOrEmpty(t) && !touch) Kit.Tip(nl, () => t);
             _table.Add(r);
         }
 
@@ -330,9 +522,10 @@ namespace DeviceForge.Client.Screens
             foreach (var p in list)
             {
                 var row = Kit.Row(12);
-                row.style.height = 34;
+                row.style.height = _frame == Frame.Wide ? 34 : 48;
                 var nm = Kit.Col(0);
-                nm.style.width = 200;
+                nm.style.width = _labelW;
+                nm.style.flexShrink = 0;
                 nm.Add(Kit.Strong(p.Name, Theme.FsSmall));
                 nm.Add(Kit.Dim(StageName(p) + " · " + Game.Money(p.Price), Theme.FsTiny));
                 row.Add(nm);
@@ -343,6 +536,7 @@ namespace DeviceForge.Client.Screens
                 row.Add(bar);
                 var v = Kit.Display(Game.Money(p.Revenue), Theme.FsSmall, Theme.Text, true);
                 v.style.width = 90; v.style.unityTextAlign = TextAnchor.MiddleRight;
+                v.style.flexShrink = 0;
                 row.Add(v);
                 var sh = Kit.Dim((p.Revenue / Math.Max(1, total) * 100).ToString("0") + "%", Theme.FsTiny);
                 sh.style.width = 44; sh.style.unityTextAlign = TextAnchor.MiddleRight;
@@ -354,7 +548,7 @@ namespace DeviceForge.Client.Screens
                     for (int k = Math.Max(0, prod.Weekly.Count - 13); k < prod.Weekly.Count; k++) u13 += prod.Weekly[k];
                     return prod.Name + ": " + Game.Units(prod.Units) + " units since launch for " + Game.Money(prod.Revenue) + " (" + Game.Money(prod.Price * (1 - Defs.ChannelCut)) + " each after the 25% retail cut). " + Game.Units(u13) + " sold in the last 13 weeks; " + Game.Units(prod.Stock) + " in stock.";
                 });
-                row.RegisterCallback<ClickEvent>(_ => { if (Flows.OpenProduct != null) Flows.OpenProduct(Shell, prod.Id); });
+                Kit.Click(row, () => { if (Flows.OpenProduct != null) Flows.OpenProduct(Shell, prod.Id); else Shell.Show(ScreenId.Products); });
                 _products.Add(row);
                 i++;
             }
@@ -379,7 +573,8 @@ namespace DeviceForge.Client.Screens
         {
             var card = Kit.Card(18);
             var h = Kit.Row(12);
-            h.style.marginBottom = 10;
+            h.style.marginBottom = Theme.Sp(10);
+            h.style.flexWrap = Wrap.Wrap;
             h.Add(Kit.Caps("Cash"));
             h.Add(Kit.Spacer());
             _cashSwatch = Legend(Theme.Lime, "Cash", false);   // recoloured to the company colour with the series
@@ -388,7 +583,7 @@ namespace DeviceForge.Client.Screens
             h.Add(Legend(Theme.Red, "Overdraft floor", true));
             card.Add(h);
             var box = new VisualElement();
-            box.style.height = 260;
+            box.style.height = _frame == Frame.Wide ? 260 : _frame == Frame.Regular ? 240 : 180;
             _chart = new CashChart();
             _chart.style.flexGrow = 1;
             _chart.style.marginLeft = 64;
@@ -402,7 +597,7 @@ namespace DeviceForge.Client.Screens
             Kit.Tip(box, () => G == null ? "" : "Cash at the end of each week (up to two years back), the overdraft floor at " + Game.Money(G.OverdraftFloor) + " and a 12-week forecast. " + ForecastTip());
             card.Add(box);
             _forecastLine = Kit.Text("", Theme.FsSmall, Theme.Text);
-            _forecastLine.style.marginTop = 10;
+            _forecastLine.style.marginTop = Theme.Sp(10);
             card.Add(_forecastLine);
             return card;
         }
@@ -488,7 +683,7 @@ namespace DeviceForge.Client.Screens
                 double pay = Payment(d);
                 double interest = pay * d.Years * 52 - d.Amount;
                 var c = Kit.Card(14);
-                c.style.flexGrow = 1; c.style.flexBasis = 0;
+                c.style.flexGrow = 1; c.style.flexBasis = 0; c.style.minWidth = 0;
                 c.style.backgroundColor = Theme.Raised;
                 if (!eligible) c.style.opacity = 0.6f;
                 c.Add(Kit.Caps(d.Name + " loan", eligible ? Theme.Amber : Theme.TextFaint));
@@ -522,12 +717,13 @@ namespace DeviceForge.Client.Screens
                 var r = Kit.Row(12);
                 r.AddToClassList("df-row");
                 var cl = Kit.Col(0);
+                cl.style.flexShrink = 1;
                 cl.Add(Kit.Strong(d.Name + " loan: " + Game.Money(l.Principal) + " left", Theme.FsSmall));
                 cl.Add(Kit.Dim(Game.Money(l.Payment) + " a week · " + l.WeeksLeft + " weeks to go (to " + Game.DateString(G.S.Week + l.WeeksLeft) + ")", Theme.FsTiny));
                 r.Add(cl);
                 r.Add(Kit.Spacer());
                 var total = new Kit.Bar(Theme.Teal, 6);
-                total.style.width = 120;
+                total.style.width = _frame == Frame.Compact ? 72 : 120;
                 total.SetValue((float)(1 - l.Principal / d.Amount));
                 r.Add(total);
                 bool can = G.S.Cash >= l.Principal;
@@ -545,28 +741,15 @@ namespace DeviceForge.Client.Screens
             var d = Defs.Loans[def];
             double pay = Payment(d);
             int weeks = d.Years * 52;
-            var col = Kit.Col(14);
-            col.Add(Kit.Title("Borrow " + Game.Money(d.Amount) + "?"));
-            var grid = Kit.Row(36);
-            grid.Add(Kit.Stat("Rate", (d.Rate * 100).ToString("0") + "% a year"));
-            grid.Add(Kit.Stat("Weekly payment", Game.Money(pay)));
-            grid.Add(Kit.Stat("For", weeks + " weeks"));
-            grid.Add(Kit.Stat("Interest in all", Game.Money(pay * weeks - d.Amount), Theme.Warn));
-            col.Add(grid);
-            col.Add(Kit.Dim("The cash arrives now. Payments start next week and run to " + Game.DateString(G.S.Week + weeks) + ". You can repay early at any time for free."));
-            VisualElement card = null;
-            var row = Kit.Row(10);
-            row.Add(Kit.Button("Not now", () => Shell.CloseModal(card), Kit.BtnKind.Ghost));
-            row.Add(Kit.Spacer());
-            row.Add(Kit.Button("Borrow " + Game.Money(d.Amount), () =>
-            {
-                string err;
-                Shell.CloseModal(card);
-                if (G.TakeLoan(def, out err)) { Sfx.Coin(); Shell.Toast("Borrowed " + Game.Money(d.Amount) + " at " + (d.Rate * 100).ToString("0") + "%: " + Game.Money(pay) + " a week.", Theme.Lime, IconKind.Cash); Session.Changed(); }
-                else { Sfx.Error(); Shell.Toast(err, Theme.Red, IconKind.Warn); }
-            }, Kit.BtnKind.Primary));
-            col.Add(row);
-            card = Shell.OpenModal(col, 720);
+            // a confirm: an Alert on every class (LAYOUT §4.9)
+            Shell.Alert("Borrow " + Game.Money(d.Amount) + "?",
+                (d.Rate * 100).ToString("0") + "% a year: " + Game.Money(pay) + " a week for " + weeks + " weeks, " + Game.Money(pay * weeks - d.Amount) + " of interest in all. The cash arrives now; payments start next week and run to " + Game.DateString(G.S.Week + weeks) + ". You can repay early at any time for free.",
+                "Borrow " + Game.Money(d.Amount), () =>
+                {
+                    string err;
+                    if (G.TakeLoan(def, out err)) { Sfx.Coin(); Shell.Toast("Borrowed " + Game.Money(d.Amount) + " at " + (d.Rate * 100).ToString("0") + "%: " + Game.Money(pay) + " a week.", Theme.Lime, IconKind.Cash); Session.Changed(); }
+                    else { Sfx.Error(); Shell.Toast(err, Theme.Red, IconKind.Warn); }
+                }, "Not now");
         }
 
         // ---------------------------------------------------------------- insolvency clock and restructuring
@@ -664,21 +847,13 @@ namespace DeviceForge.Client.Screens
         {
             if (G.S.Facility <= 1) return;
             var back = Defs.Facilities[G.S.Facility - 2];
-            var col = Kit.Col(14);
-            col.Add(Kit.Title("Sell the " + G.Facility.Name + "?"));
-            col.Add(Kit.Text("You get " + Game.Money(G.FacilitySaleValue()) + " now and move back to the " + back.Name + ": room for " + back.StaffCap + " engineers and " + back.Bays + (back.Bays == 1 ? " research bay" : " research bays") + ". Projects in the closed bays stop."));
-            VisualElement card = null;
-            var row = Kit.Row(10);
-            row.Add(Kit.Button("Keep it", () => Shell.CloseModal(card), Kit.BtnKind.Ghost));
-            row.Add(Kit.Spacer());
-            row.Add(Kit.Button("Sell", () =>
-            {
-                Shell.CloseModal(card);
-                double v = G.FacilitySaleValue();
-                if (G.SellFacility()) { Sfx.Thump(); Shell.Toast("Sold for " + Game.Money(v) + ". Back in the " + G.Facility.Name + ".", Theme.Warn, IconKind.Home); Session.Changed(); }
-            }, Kit.BtnKind.Danger));
-            col.Add(row);
-            card = Shell.OpenModal(col, 720);
+            Shell.Alert("Sell the " + G.Facility.Name + "?",
+                "You get " + Game.Money(G.FacilitySaleValue()) + " now and move back to the " + back.Name + ": room for " + back.StaffCap + " engineers and " + back.Bays + (back.Bays == 1 ? " research bay" : " research bays") + ". Projects in the closed bays stop.",
+                "Sell", () =>
+                {
+                    double v = G.FacilitySaleValue();
+                    if (G.SellFacility()) { Sfx.Thump(); Shell.Toast("Sold for " + Game.Money(v) + ". Back in the " + G.Facility.Name + ".", Theme.Warn, IconKind.Home); Session.Changed(); }
+                }, "Keep it", true);
         }
     }
 }

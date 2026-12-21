@@ -30,18 +30,25 @@ namespace DeviceForge.Client
         private void Start()
         {
             Application.targetFrameRate = 60;
-            SmokeDir = Arg("-smoke");
+            SmokeDir = Arg("-smoke") ?? SmokeRunner.PlatformSmokeDir();
+#if UNITY_EDITOR
+            // play mode: scale a copy, so the Panel asset on disk keeps its settings
+            Document.panelSettings = Instantiate(Document.panelSettings);
+#endif
+            // the panel scale, size class, input profile and safe area must be known before anything is built
+            Layout.Init(Document.panelSettings);
             if (SmokeDir != null)
             {
                 SmokeRunner.EnableHeadlessHudIfNoDisplay(Document.panelSettings);
                 Session.OverrideSaveDir = System.IO.Path.Combine(SmokeDir, "saves");
             }
             var root = Document.rootVisualElement;
+            Layout.Track(root);
             root.styleSheets.Add(Style);
             root.style.flexGrow = 1;
 
             ScreenMaterial.SetTexture("_BaseMap", DevicePreview.Wallpaper(256, 512, new Color(0.10f, 0.12f, 0.35f), new Color(0.02f, 0.02f, 0.06f)));
-            Preview = DevicePreview.Create(BodyMaterial, ScreenMaterial, GlassMaterial, 1024, 1024);
+            Preview = DevicePreview.Create(BodyMaterial, ScreenMaterial, GlassMaterial, 512, 512);   // a starting hint: the texture sizes itself to the largest preview
 
             var audio = gameObject.AddComponent<AudioSource>();
             Sfx.Source = audio;
@@ -79,6 +86,8 @@ namespace DeviceForge.Client
         {
             var t = Type.GetType("DeviceForge.Client.Screens." + typeName);
             if (t != null) return (App.Instrument)Activator.CreateInstance(t);
+            // a missing screen type is an error (so a smoke run fails): on IL2CPP it can mean the linker stripped it
+            Debug.LogError("[DeviceForge] Screen type not found: " + typeName + " (stripped by the linker, or not written yet)");
             return new PlaceholderScreen(typeName.Replace("Screen", ""));
         }
 
@@ -90,6 +99,7 @@ namespace DeviceForge.Client
 
         private void Update()
         {
+            Layout.Poll();
             Tween.Update();
             Session.Update(Time.unscaledDeltaTime);
             Shell?.CurrentScreen?.Update();
@@ -101,7 +111,7 @@ namespace DeviceForge.Client
             var kb = Keyboard.current;
             if (kb == null || Shell == null) return;
             if (Document.rootVisualElement.panel?.focusController?.focusedElement is TextField) return;
-            if (kb.escapeKey.wasPressedThisFrame) { if (Shell.ModalOpen) Shell.CloseTopModal(); else if (Shell.Current != ScreenId.Home) Shell.Show(ScreenId.Home); else Flows.OpenMenu(Shell); }
+            if (kb.escapeKey.wasPressedThisFrame) Back();
             if (Shell.ModalOpen) return;
             if (kb.spaceKey.wasPressedThisFrame) Session.TogglePause();
             if (kb.digit1Key.wasPressedThisFrame) Session.SetSpeed(1);
@@ -112,9 +122,37 @@ namespace DeviceForge.Client
             for (int i = 0; i < fk.Length; i++) if (kb[fk[i]].wasPressedThisFrame) Shell.Show((ScreenId)i);
         }
 
+        /// <summary>
+        /// Esc on Windows, the system Back button/gesture on Android (the Input System reports it as Escape).
+        /// Same order on every platform (docs/LAYOUT.md §5.6, Shell.Back): gesture, tip, set piece, top modal, drawer /
+        /// selection, then the Lab, then the menu. The game never exits on Back.
+        /// </summary>
+        public void Back()
+        {
+            if (Shell == null) return;
+            Shell.Back();
+        }
+
         private void OnApplicationQuit()
         {
             if (Session.G != null && SmokeDir == null) Session.Save("auto_latest");
+        }
+
+        // Mobile OSes kill backgrounded apps without a quit message: save whenever the app is suspended or loses focus.
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) Suspend(); else Session.Resumed();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) Suspend(); else Session.Resumed();
+        }
+
+        private void Suspend()
+        {
+            if (Session.G == null || SmokeDir != null) return;
+            Session.SaveOnSuspend("auto_latest");
         }
 
         public static string Arg(string name)

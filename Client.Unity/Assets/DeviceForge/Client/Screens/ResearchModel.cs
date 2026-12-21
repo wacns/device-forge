@@ -130,6 +130,15 @@ namespace DeviceForge.Client.Screens
             return -1;
         }
 
+        /// <summary>True when this tier can be started right now (next tier, gates met, a bay free). Cash is checked separately.</summary>
+        public static bool Startable(Game g, TrackId t, int tier)
+        {
+            if (g == null) return false;
+            if (tier != g.S.Tiers[(int)t] + 1 || g.InProgress(t) || FreeBay(g) < 0) return false;
+            string why;
+            return g.NextTierAvailable(t, out why);
+        }
+
         public static int BayOf(Game g, TrackId t)
         {
             for (int i = 0; i < g.S.Bays.Count; i++) if (g.S.Bays[i].Track == (int)t) return i;

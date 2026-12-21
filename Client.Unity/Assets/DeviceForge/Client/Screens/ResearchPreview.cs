@@ -27,6 +27,12 @@ namespace DeviceForge.Client.Screens
         private readonly Label _rightCaps, _warn;
         private readonly StatBlock[] _stats = new StatBlock[5];
         private readonly VisualElement _left;
+        private readonly Button _start;
+
+        /// <summary>The panel's Start (Touch, and Mouse as an extra: LAYOUT §4.3). The screen starts the project.</summary>
+        public Action<TrackId, int> OnStart;
+        public TrackId? ShownTrack { get { return _track; } }
+        public int ShownTier { get { return _tier; } }
 
         private TrackId? _track;
         private int _tier;
@@ -39,19 +45,35 @@ namespace DeviceForge.Client.Screens
         public ResearchPreviewPanel()
         {
             AddToClassList("df-card");
-            Kit.Pad(this, 16);
+            Kit.Pad(this, Layout.Wide ? 16 : Theme.T.CardPad);
+            Kit.Radius(this, Theme.T.Radius);
             style.flexDirection = FlexDirection.Row;
-            style.height = 164;
+            if (Layout.Wide) style.height = 164;
+            else style.minHeight = 150;
             style.flexShrink = 0;
 
             _left = new VisualElement();
-            _left.style.width = 470;
+            _left.style.width = Layout.Wide ? 470 : 380;
             _left.style.flexShrink = 0;
+            // the tier's name with the Start button beside it (it adds no height)
+            var nameRow = new VisualElement();
+            nameRow.style.flexDirection = FlexDirection.Row;
+            nameRow.style.alignItems = Align.Center;
+            var nameCol = new VisualElement();
+            nameCol.style.flexGrow = 1; nameCol.style.flexShrink = 1; nameCol.style.minWidth = 0;
             _tierCaps = Kit.Caps("");
-            _left.Add(_tierCaps);
+            nameCol.Add(_tierCaps);
             _tierName = Kit.Display("", 22, Theme.Text, true);
             _tierName.style.marginTop = 2;
-            _left.Add(_tierName);
+            nameCol.Add(_tierName);
+            nameRow.Add(nameCol);
+            _start = Kit.Button("Start", () => { if (_track.HasValue) OnStart?.Invoke(_track.Value, _tier); }, Kit.BtnKind.Primary, true);
+            _start.name = "preview-start";
+            _start.style.flexShrink = 0;
+            _start.style.marginLeft = 8;
+            _start.style.display = DisplayStyle.None;
+            nameRow.Add(_start);
+            _left.Add(nameRow);
             _effect = Kit.Text("", Theme.FsSmall, Theme.Text);
             _effect.style.marginTop = 4;
             _left.Add(_effect);
@@ -69,7 +91,7 @@ namespace DeviceForge.Client.Screens
             Add(_left);
 
             var div = Kit.Divider(true);
-            div.style.marginLeft = 20; div.style.marginRight = 20;
+            div.style.marginLeft = div.style.marginRight = Layout.Wide ? 20 : 14;
             Add(div);
 
             var right = new VisualElement();
@@ -96,7 +118,8 @@ namespace DeviceForge.Client.Screens
                 sb.Root = new VisualElement();
                 sb.Root.style.flexGrow = 1;
                 sb.Root.style.flexBasis = 0;
-                sb.Root.style.paddingLeft = i == 0 ? 0 : 14;
+                sb.Root.style.paddingLeft = i == 0 ? 0 : Layout.Wide ? 14 : 10;
+                sb.Root.style.minWidth = 0;
                 if (i > 0) { sb.Root.style.borderLeftWidth = 1; sb.Root.style.borderLeftColor = Theme.Hairline; }
                 sb.Caps = Kit.Caps(caps[i]);
                 sb.Root.Add(sb.Caps);
@@ -146,15 +169,17 @@ namespace DeviceForge.Client.Screens
         private void ShowIdle()
         {
             _p = null;
-            _tierCaps.text = "HOVER PREVIEW";
+            _start.style.display = DisplayStyle.None;
+            _tierCaps.text = Layout.Touch ? "PREVIEW" : "HOVER PREVIEW";
             _tierCaps.style.color = Theme.TextDim;
-            _tierName.text = "Hover a tier to see what it buys";
+            _tierName.text = Layout.Touch ? "Tap a tier to see what it buys" : "Hover a tier to see what it buys";
             _tierName.style.color = Theme.Text;
             _effect.text = _design != null
                 ? "The numbers on the right come from the same bench model as the Bench, run on the " + _design.Name + " with that tier fitted."
                 : "Design a device on the Bench first; every tier then previews its effect on it.";
             _chips.Clear();
             _gate.text = "Bright tiles can start now. Owned tiles are filled in their track's colour.";
+            if (Layout.Touch) _gate.text = "Bright tiles can start now: tap one, then Start. Owned tiles are filled in their track's colour.";
             _pip.text = PipLine();
             bool pip = !string.IsNullOrEmpty(_pip.text);
             _pip.style.display = pip ? DisplayStyle.Flex : DisplayStyle.None;
@@ -169,7 +194,7 @@ namespace DeviceForge.Client.Screens
             if (G.S.Tiers[(int)TrackId.Cells] >= 2 || G.InProgress(TrackId.Cells)) return "";
             string why;
             if (!G.NextTierAvailable(TrackId.Cells, out why)) return "";
-            return "Pip: \"Research raises the ceiling. You still build to it.\" Hover Li-ion, then start it.";
+            return "Pip: \"Research raises the ceiling. You still build to it.\" " + (Layout.Touch ? "Tap Li-ion, then Start." : "Hover Li-ion, then start it.");
         }
 
         private void ShowTier(TrackId t, int tier)
@@ -205,6 +230,11 @@ namespace DeviceForge.Client.Screens
             }
             _gate.text = GateLine(t, td);
             _gate.style.color = isOwned ? Theme.Lime : Theme.TextDim;
+            bool can = ResearchModel.Startable(G, t, tier);
+            double startCash = G.ResearchCash(t, tier);
+            _start.style.display = can ? DisplayStyle.Flex : DisplayStyle.None;
+            _start.text = "Start · " + ResearchModel.CompactMoney(startCash);
+            _start.SetEnabled(G.CanSpend(startCash));
             ShowDelta(t, tier);
         }
 
@@ -234,7 +264,7 @@ namespace DeviceForge.Client.Screens
             return s;
         }
 
-        private string GateLine(TrackId t, TierDef td)
+        internal static string GateLine(TrackId t, TierDef td)
         {
             int owned = G.S.Tiers[(int)t];
             if (td.Tier <= owned) return td.Tier == 1 ? "Starting tech: known from day one." : "Researched. Your designs can use it now.";
@@ -257,7 +287,7 @@ namespace DeviceForge.Client.Screens
             if (parts.Count == 0)
             {
                 if (ResearchModel.FreeBay(G) < 0) return "Ready to start, but every bay is busy.";
-                return G.CanSpend(G.ResearchCash(t, td.Tier)) ? "Ready to start: click the tile." : "Ready, but not enough cash above the overdraft floor.";
+                return G.CanSpend(G.ResearchCash(t, td.Tier)) ? (Layout.Touch ? "Ready to start: press Start." : "Ready to start: click the tile or press Start.") : "Ready, but not enough cash above the overdraft floor.";
             }
             string line = string.Join(", ", parts) + ".";
             return char.ToUpperInvariant(line[0]) + line.Substring(1);
@@ -399,7 +429,8 @@ namespace DeviceForge.Client.Screens
                 bool on = _design != null && _design.Id == id;
                 var chip = Kit.Chip(d.Name, on ? Theme.Amber : Theme.TextDim, on);
                 chip.style.marginLeft = 4;
-                chip.RegisterCallback<ClickEvent>(_ => { Sfx.Click(); Session.SelectedDesignId = id; Refresh(); });
+                Kit.Click(chip, () => { Session.SelectedDesignId = id; Refresh(); });
+                if (Layout.Touch || !Layout.Wide) { chip.style.minHeight = Theme.T.MinTarget; chip.style.marginTop = chip.style.marginBottom = -9; }
                 Kit.Tip(chip, () => on ? "Previews run on this design (the Bench's current design)." : "Preview on " + d.Name + " instead. This also selects it on the Bench.");
                 _designChips.Add(chip);
             }

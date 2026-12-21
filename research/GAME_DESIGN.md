@@ -910,14 +910,16 @@ Offers, rivals, the Market board, the surcharge and the first dilemma (the gentl
 
 ### 13.1 Navigation model
 
-- **Frame**: Home is the lab. Every other screen is an **instrument** that slides in from the right (320 ms) while the lab dims 40% behind it.
-- **Left rail** (64 px, collapsible): Home, Bench, Research, Market, Products, Offers, Company, Finance, with badge pips. Keys F2–F9 open them; Esc returns.
-- **Top bar** (56 px): company mark, date, speed (Pause / 1× / 2× / 3× / Skip), cash as a rolling counter with a 12-week forecast sparkline, RP a week, and the alert bell.
-- **Bottom ticker** (28 px): rival moves and headlines with named causes; clicking one opens its source.
-- **Modals only for commitments**: launch and batch order, negotiation, dilemmas, set pieces.
-- **Scaling**: 1920 × 1080 reference, PanelSettings scale-with-screen (match 0.5), user UI scale 80–150%. Minimum target 44 pt for the later touch build; press-and-hold replaces hover on mobile.
-- **Keys**: Space, 1–4, Ctrl+D, A, C, U, X (X-ray), F1 (Codex), Esc.
-- (builder call) **Instrument area.** At the reference resolution an instrument fills the space between the rail, top bar and ticker: 1856 × 996 px, with 24 px padding and a 12-column grid with 16 px gutters. **Reviews** has no rail entry; it opens from a product card or after a review reveal. The **Museum** opens from the lab shelf hotspot. Single-key shortcuts are ignored while a text field has focus.
+**Platforms (decision).** The game is mainly for mobile, **landscape only** (left and right). Windows is a supported second platform. There is one adaptive UI, not separate apps. Sizes are in units of about 1 pt, and every screen re-flows across three size classes: **Compact** (phone, about 900 × 410 units), **Regular** (tablet, about 1200 × 900) and **Wide** (desktop, 1600 × 900 and up). **`docs/LAYOUT.md` is the build spec** for scaling, size classes, safe areas, tokens, the shell per class, every screen's Compact and Regular wireframe, touch rules and the layout checks. Where this section and LAYOUT.md differ on sizes, LAYOUT.md wins. The sketches in §13.2 are the **Wide** layouts.
+
+- **Frame**: Home is the lab. Every other screen is an **instrument** that slides in from the right (320 ms) while the lab dims 40% behind it. On Compact, instruments cross-fade and the lab is not drawn behind them.
+- **Left rail**: Bench, Research, Market, Products, Offers, Company, Finance, with badge pips, plus Home (the lab). On Compact the rail is 56 units wide with 7 items, and Home is the ⌂ button at the left of the top bar. On Regular and Wide it is 72 wide with all 8 and Settings. Keys F2–F9 open them on Windows; Esc or Android Back returns.
+- **Top bar** (44 / 56 / 60 units by class): company mark, date, speed (Pause / 1× / 2× / 3× / Skip; on Compact Pause, a speed-cycle button and Skip), cash as a rolling counter (with a 12-week forecast sparkline on Regular and Wide), RP a week, the menu `≡`, and on Compact the Wire button.
+- **Bottom ticker** (32 units on Regular and Wide): rival moves and headlines with named causes; tapping one opens its source. On Compact it folds into the top bar's Wire button, and new items slide in as a one-line strip under the top bar.
+- **Modals only for commitments**: launch and batch order, negotiation, dilemmas, set pieces. On Compact every modal is a full-screen sheet with its commit button in the sheet header. Short confirms are small centred alerts on every class.
+- **Scaling**: the panel scale is set at runtime: `scale = dpi / 160` on phones and tablets, times the user UI size (80–150%). (builder call) Desktops use `dpi / 96`, because dpi / 160 would make a 1080p monitor a 3200 × 1800 canvas (LAYOUT.md §1.1). The canvas never drops below 640 × 360 units. Safe areas (notches, rounded corners, gesture bar) are respected. Minimum touch target is 44 units and minimum text is 12 units (body 14). Tips open on tap or press-and-hold on touch, and on hover with a mouse. Details are in LAYOUT.md §1–§2.
+- **Keys** (Windows extras; every one also has an on-screen control, LAYOUT.md §5.1): Space, 1–4, Ctrl+D, A, C, U, X (X-ray), R, B, Del, F1 (Codex), Esc.
+- (builder call) **Instrument area.** At 1920 × 1080 on Wide, an instrument fills the space between the rail, top bar and ticker: 1848 × 988 units, with 24 padding and a 12-column grid with 16 gutters. Regular uses 8 columns. Compact uses the four frames in LAYOUT.md §2.5. **Reviews** has no rail entry; it opens from a product card or after a review reveal. The **Museum** opens from the lab shelf hotspot. Single-key shortcuts are ignored while a text field has focus.
 
 ### 13.2 Screens and layouts
 
@@ -969,7 +971,7 @@ Other screens:
 - **Restructuring and post-mortem modals**: the same 720 px frame. Restructuring lists the three options with their cash effect and the weeks left on the clock. The post-mortem shows the 3 largest drains as bars, then the autosave cards.
 - **Research tiles**: 120 × 72 px. Each shows name, RP and cash, plus a gate bar and the surcharge badge.
 
-### 13.3 Signature moments (timed beats; every one is skippable with Esc or a click)
+### 13.3 Signature moments (timed beats; every one is skippable with Esc, Android Back, a tap or click, or the on-screen Skip button; Compact layouts in LAYOUT.md §4.10)
 
 All set pieces **replay results the simulation has already computed**. They pause the clock and become a 1 s crossfade under reduce motion.
 
@@ -1038,7 +1040,7 @@ Rivals use fixed colours outside the axis hues (Kobbel `#E0603A`, Vantine `#D9C8
 | Figures | **JetBrains Mono** (tabular) | Money, specs, counters, so rolling numbers do not jitter |
 | Display | **Archivo** (Condensed and Expanded widths) | Headlines, venue titles, award names, era cards |
 
-An editor script builds the UI Toolkit FontAssets. Sizes are 13/15/18/24/32/56/96 pt at the reference resolution. **Decision:** Archivo is chosen over Space Grotesk for its width axis, which venue and award titles need.
+An editor script builds the UI Toolkit FontAssets. Sizes are 13/15/18/24/32/56/96 u on Wide (desktop); Compact and Regular use their own rows of the type table in docs/LAYOUT.md §2 (never below 12 u). **Decision:** Archivo is chosen over Space Grotesk for its width axis, which venue and award titles need.
 
 ### 14.4 How things are drawn (all from code)
 
@@ -1097,9 +1099,14 @@ Three mix buses (UI, set piece, music) have sliders. Music in the slice is a sho
 **Slice exit test** (all must pass):
 1. A new player goes from New Game to the 2002 Expo in about 2 h with no external help, no placeholder art and no console errors.
 2. Every set piece can be skipped.
-3. 60 fps at 1080p on this PC; a full Board edit updates every gauge in under 16 ms.
-4. The harness meets the M1 gate targets (below §16's table) on 2000–2002.
-5. The user plays 2 hours and signs off.
+3. Performance on devices:
+   - 60 fps on a mid-range Android phone (APK release build on the reference device in `docs/LAYOUT.md` §7) on every screen and set piece.
+   - 60 fps on Windows (1920 × 1080 on this PC).
+   - A full Board edit updates every gauge in under 16 ms **on that phone**.
+4. Works on the phone, tablet and desktop size classes (Compact, Regular, Wide):
+   - The layout checklist (`docs/LAYOUT.md` §6) passes with zero R1–R9 violations on every preset in its run matrix.
+5. The harness meets the M1 gate targets (below §16's table) on 2000–2002.
+6. The user plays 2 hours and signs off.
 
 ### 15.2 Build order (milestones)
 
@@ -1113,7 +1120,7 @@ Three mix buses (UI, set piece, music) have sliders. Music in the slice is a sho
 | **M5 Era 4 (Fold)** | Foldable, Console, regions, repair score, fab, Campus, line managers, Zhurav | Late-game sink target T16 |
 | **M6 Era 5 (Lens)** | AR Glasses, mass caps, AI must-have, moonshots, Skyline HQ, free play past 2032 | A full campaign of 15–20 h measured in playtest |
 | **M7 Replay** | Scenarios, New Game+ and Legacy, challenge modifiers, sandbox, full achievements, generative music, modding notes (and which features editing disables) | — |
-| **M8 Mobile** | Android and iOS: touch, safe areas, RenderTexture and thumbnail budgets, low-end profile | 30 fps on a low-end Android device on the Bench |
+| **M8 Mobile** | Android and iOS release work: RenderTexture and thumbnail budgets, low-end profile (touch, safe areas and size classes moved into M1, see docs/LAYOUT.md) | 30 fps on a low-end Android device on the Bench |
 
 **Decision:** M1 is the whole slice, with five internal sub-steps so overnight work can check in each one. No Era 2 work begins before slice sign-off.
 

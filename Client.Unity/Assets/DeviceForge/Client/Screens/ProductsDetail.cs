@@ -20,6 +20,11 @@ namespace DeviceForge.Client.Screens
 
         private static Game G { get { return Session.G; } }
 
+        /// <summary>Set at the floor size (list only): the detail was pushed over the list and shows a ‹ Products button.</summary>
+        public Action OnBackToList;
+
+        private static bool Cf { get { return ProductsScreen.CompactFrame; } }
+
         public ProductDetail(VisualElement host, Shell shell) { _host = host; _shell = shell; }
 
         public void Invalidate() { _key = ""; }
@@ -43,6 +48,13 @@ namespace DeviceForge.Client.Screens
             var scroll = Kit.Scroll();
             var c = scroll.contentContainer;
             _host.Add(scroll);
+            if (OnBackToList != null)
+            {
+                var back = Kit.LinkButton("‹ Products", () => OnBackToList?.Invoke(), Theme.Amber);
+                back.style.alignSelf = Align.FlexStart;
+                back.name = "detail-back";
+                c.Add(back);
+            }
             c.Add(Header(g, p));
             if (p.LaunchWeek >= 0)
             {
@@ -60,7 +72,7 @@ namespace DeviceForge.Client.Screens
         private VisualElement Header(Game g, Product p)
         {
             var row = Kit.Row(18, Align.FlexStart);
-            row.Add(ProductThumb.Make(p.Design, 112, 156));
+            row.Add(Cf ? ProductThumb.Make(p.Design, 56, 78) : ProductThumb.Make(p.Design, 112, 156));
             var c = Kit.Col(6);
             c.style.flexGrow = 1; c.style.flexShrink = 1;
             c.Add(Kit.Title(p.Name));
@@ -69,6 +81,7 @@ namespace DeviceForge.Client.Screens
             int band = p.LaunchWeek >= 0 ? p.Band : (int)Market.BandOf(p.Price, g.Year);
             chips.Add(Kit.Chip(Defs.BandNames[band], Theme.TextDim));
             chips.Add(Kit.Chip(Theme.ShellNames[Mathf.Clamp(p.Design.ShellColor, 0, Theme.ShellNames.Length - 1)], Theme.TextDim));
+            chips.style.flexWrap = Wrap.Wrap;
             c.Add(chips);
             string when;
             if (p.LaunchWeek >= 0) when = "On sale since " + Game.DateString(p.LaunchWeek) + " · " + (g.S.Week - p.LaunchWeek) + " weeks · " + Defs.Venues[Mathf.Clamp(p.Venue, 0, Defs.Venues.Length - 1)].Name;
@@ -125,7 +138,7 @@ namespace DeviceForge.Client.Screens
             h.Add(Kit.Dim("peak " + Game.Units(p.PeakUnits) + (p.PeakWeek >= 0 ? " · " + Game.DateString(p.PeakWeek) : ""), Theme.FsTiny));
             c.Add(h);
             var chart = new LineChart { Color = Theme.Company(g.S.CompanyColor), Min = 0, LineWidth = 2.5f };
-            chart.style.height = 130;
+            chart.style.height = Cf ? 120 : 130;
             var vals = new List<float>();
             foreach (var u in p.Weekly) vals.Add(u);
             if (vals.Count == 1) vals.Insert(0, 0);
@@ -143,9 +156,21 @@ namespace DeviceForge.Client.Screens
             var h = Kit.Row(8);
             h.Add(Kit.Caps("Where did my sales go?", Theme.Amber));
             h.Add(Kit.Spacer());
-            var info = new Icon(IconKind.Warn, 16, Theme.TextFaint);
-            h.Add(info);
-            Kit.Tip(h, () => "Last week against the peak week. Each term is swapped back to its peak value one at a time (demand, awareness, shelf appeal, price, freshness, loyalty), then each rival product launched since the peak is taken off the shelf. Computed on the client from the same share formula, in its own band only, so small amounts are approximate.");
+            Func<string> whyText = () => "Last week against the peak week. Each term is swapped back to its peak value one at a time (demand, awareness, shelf appeal, price, freshness, loyalty), then each rival product launched since the peak is taken off the shelf. Computed on the client from the same share formula, in its own band only, so small amounts are approximate.";
+            if (Layout.Wide && !Layout.Touch)
+            {
+                var info = new Icon(IconKind.Warn, 16, Theme.TextFaint);
+                h.Add(info);
+                Kit.Tip(h, whyText);
+            }
+            else
+            {
+                // touch: one explicit [Why?] at the section head (the rows below are read-only)
+                VisualElement why = null;
+                why = Kit.LinkButton("Why?", () => Kit.OpenTip(why), Theme.TextDim);
+                Kit.Tip(why, whyText);
+                h.Add(why);
+            }
             c.Add(h);
             var bd = SalesBreakdown.Compute(g, p);
             if (bd == null) { c.Add(Kit.Dim("No sales yet.")); return c; }
@@ -171,10 +196,10 @@ namespace DeviceForge.Client.Screens
         private static VisualElement TermRow(SalesTerm t, double max, int index)
         {
             var row = Kit.Row(10);
-            row.AddToClassList("df-row");
+            if (!Layout.Touch) row.AddToClassList("df-row");   // read-only: on touch a tap opens the tip
             row.style.paddingTop = row.style.paddingBottom = 5;
             var name = Kit.Row(6);
-            name.style.width = 230; name.style.flexShrink = 0;
+            name.style.width = Cf ? 140 : 230; name.style.flexShrink = 0;
             if (t.Rival >= 0) name.Add(Kit.Dot(Theme.OwnerColor(t.Rival, 0), 8));
             name.Add(Kit.Text(t.Name, Theme.FsSmall, t.Estimated ? Theme.TextDim : Theme.Text));
             row.Add(name);
@@ -245,22 +270,23 @@ namespace DeviceForge.Client.Screens
             if (list.Count == 0) { c.Add(Kit.Dim("Nothing on sale in this band.")); return c; }
             var hdr = Kit.Row(8);
             hdr.style.paddingLeft = 12; hdr.style.paddingRight = 12;
-            Col(hdr, "", 18); Col(hdr, "Product", 190); Col(hdr, "Price", 70); Col(hdr, "Appeal", 64); Col(hdr, "Aware", 60); Col(hdr, "Share", 60);
+            float pw = Cf ? 140 : 190;
+            Col(hdr, "", 18); Col(hdr, "Product", pw); Col(hdr, "Price", 70); Col(hdr, "Appeal", 64); if (!Cf) Col(hdr, "Aware", 60); Col(hdr, "Share", 60);
             c.Add(hdr);
             int n = 0;
             foreach (var x in list)
             {
                 if (n++ >= 8) break;
                 var r = new VisualElement();
-                r.AddToClassList("df-row");
+                ReviewKit.ReadOnlyRow(r);
                 r.style.paddingTop = r.style.paddingBottom = 4;
                 var col = Theme.OwnerColor(x.Owner, g.S.CompanyColor);
                 var dot = Kit.Dot(col, 9); dot.style.width = 9; dot.style.marginRight = 9;
                 r.Add(dot);
-                Cell(r, (x.Owner < 0 ? "" : Defs.Rivals[x.Owner].Name + " ") + x.Name, 190, x.Id == p.Id ? Theme.Amber : Theme.Text, false);
+                Cell(r, (x.Owner < 0 ? "" : Defs.Rivals[x.Owner].Name + " ") + x.Name, pw, x.Id == p.Id ? Theme.Amber : Theme.Text, false);
                 Cell(r, Game.Money(x.Price), 70, Theme.Text, true);
                 Cell(r, x.Reff.ToString("0.0"), 64, Theme.RatingColor(x.Reff), true);
-                Cell(r, ProductsMath.Pct(x.A, "0"), 60, Theme.TextDim, true);
+                if (!Cf) Cell(r, ProductsMath.Pct(x.A, "0"), 60, Theme.TextDim, true);
                 Cell(r, ProductsMath.Pct(x.LastShare, "0"), 60, Theme.Text, true);
                 var px = x;
                 Kit.Tip(r, () => (px.Owner < 0 ? g.S.CompanyName : Defs.Rivals[px.Owner].Name) + " " + px.Name + ": launched " + Game.DateString(px.LaunchWeek) + ", review " + (px.Review != null ? px.Review.R.ToString("0.0") : "—") + ", " + Game.Units(px.Weekly.Count > 0 ? px.Weekly[px.Weekly.Count - 1] : 0) + " units last week" + (px.Bundle > 0 ? ", special edition on" : "") + ".");
@@ -282,6 +308,8 @@ namespace DeviceForge.Client.Screens
             l.style.width = w;
             l.style.overflow = Overflow.Hidden;
             l.style.whiteSpace = WhiteSpace.NoWrap;
+            l.style.textOverflow = TextOverflow.Ellipsis;
+            l.style.flexShrink = 0;
             row.Add(l);
         }
     }

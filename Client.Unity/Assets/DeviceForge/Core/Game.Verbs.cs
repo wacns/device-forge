@@ -50,7 +50,8 @@ namespace DeviceForge.Core
                 if (used[(int)t] > 1 && UnitsWithTier(t, used[(int)t]) == 0) novel++;
                 mastery += MasteryLevel(t);
             }
-            double rate = Defs.BaseDefectRate * Math.Pow(1.25, novel) * (1 - 0.15 * mastery / 4) * b.DefectMultiplier;
+            // Steady Hands (builder call): a never-shipped tier adds +12.5% defects instead of +25%
+            double rate = Defs.BaseDefectRate * Math.Pow(HasTrait("Steady Hands") ? 1.125 : 1.25, novel) * (1 - 0.15 * mastery / 4) * b.DefectMultiplier;
             if (LeadIn(1) != null) rate *= 0.9;
             if (HasTrait("Perfectionist")) rate *= 0.8;
             return rate;
@@ -73,6 +74,7 @@ namespace DeviceForge.Core
             d.RadioTier = Math.Min(d.RadioTier, S.Tiers[(int)TrackId.Radio]);
             d.DisplayTier = Math.Min(d.DisplayTier, S.Tiers[(int)TrackId.Display]);
             d.CellsTier = Math.Min(d.CellsTier, S.Tiers[(int)TrackId.Cells]);
+            foreach (var k in S.MiniPicks) Bench.Miniaturise(d, (PartKind)k);   // an old board takes the smaller parts it now can
             S.Designs.Add(d);
             return d;
         }
@@ -178,31 +180,76 @@ namespace DeviceForge.Core
             p.Venue = venue;
             p.Marketing = Math.Max(0, marketing);
             p.LaunchCommitted = true;
-            var est = FocusGroup(p.Design, price, 0);
+            var est = FocusGroup(p.Design, price, p.FocusLevel);
             p.EstMid = est.Key; p.EstWidth = est.Value;
             if (p.Stage == (int)ProductStage.Ready && p.Stock > 0) GoOnSale(p);
             return true;
         }
 
-        /// <summary>The focus group's estimate (§8.5): the true rating today plus seeded noise, with a width that narrows with spend.</summary>
+        /// <summary>Range half-widths of the focus group by spend level (§8.5): free, $20k, $60k, $150k.</summary>
+        public static readonly double[] FocusGroupWidth = { 1.5, 1.0, 0.6, 0.3 };
+
+        /// <summary>
+        /// The focus group's estimate (§8.5): the true rating today plus seeded noise N(0, w/3), with a
+        /// width that narrows with spend. The noise is one standard draw per design, scaled by the width:
+        /// it does not depend on the price (so the range slides smoothly with the price slider), the week
+        /// (waiting does not re-roll it) or the level (a paid group narrows around the same reading).
+        /// </summary>
         public KeyValuePair<double, double> FocusGroup(Design d, double price, int spendLevel)
         {
-            double[] widths = { 1.5, 1.0, 0.6, 0.3 };
-            double w = widths[Math.Max(0, Math.Min(3, spendLevel))];
+            double w = FocusGroupWidth[Math.Max(0, Math.Min(3, spendLevel))];
             var rv = RateNow(d, price);
-            // deterministic noise from the design and the week, so re-opening the screen shows the same estimate
-            var noise = new Rng((ulong)(d.Id * 7919 + S.Week * 104729 + (int)(price * 100)) ^ S.Seed);
-            double mid = rv.R + noise.Normal(0, w / 3);
+            double mid = rv.R + FocusNoise(d) * w / 3;
             return new KeyValuePair<double, double>(Rating.Clamp(mid, 1, 10), w);
+        }
+
+        /// <summary>The focus group for a product at a price, at the level bought for it.</summary>
+        public KeyValuePair<double, double> FocusGroupFor(int productId, double price)
+        {
+            var p = ProductById(productId);
+            if (p == null) return new KeyValuePair<double, double>(0, FocusGroupWidth[0]);
+            return FocusGroup(p.Design, price, p.FocusLevel);
+        }
+
+        /// <summary>The focus-group level bought for a product (0 = the free group).</summary>
+        public int FocusLevel(int productId)
+        {
+            var p = ProductById(productId);
+            return p != null ? p.FocusLevel : 0;
+        }
+
+        /// <summary>The focus group's standard error draw for a design (deterministic per game and design).</summary>
+        private double FocusNoise(Design d)
+        {
+            var noise = new Rng(((ulong)(uint)d.Id * 0x9E3779B97F4A7C15UL) ^ S.Seed ^ 0xF0C05UL);
+            return noise.Normal(0, 1);
         }
 
         public static readonly double[] FocusGroupCost = { 0, 20_000, 60_000, 150_000 };
 
+        /// <summary>Pays for a focus group without recording it on a product (kept for old callers).</summary>
         public bool BuyFocusGroup(int level)
         {
             double c = FocusGroupCost[Math.Max(0, Math.Min(3, level))];
             if (!CanSpend(c)) return false;
             S.Cash -= c; S.Week0.Marketing += c;
+            return true;
+        }
+
+        /// <summary>
+        /// Buys a focus group for a product and keeps the level on it (saved), so the narrower range
+        /// survives a reload and is the one frozen at commit. Buying a level at or below the current one does nothing.
+        /// </summary>
+        public bool BuyFocusGroup(int productId, int level, out string error)
+        {
+            error = null;
+            var p = ProductById(productId);
+            if (p == null || p.Owner >= 0) { error = "No such product"; return false; }
+            if (p.Review != null || p.LaunchCommitted) { error = "The launch is already committed"; return false; }
+            level = Math.Max(0, Math.Min(3, level));
+            if (level <= p.FocusLevel) return true;
+            if (!BuyFocusGroup(level)) { error = "Not enough cash (" + Money(FocusGroupCost[level]) + ")"; return false; }
+            p.FocusLevel = level;
             return true;
         }
 
@@ -288,17 +335,49 @@ namespace DeviceForge.Core
             S.Cash -= cash; S.Week0.Research += cash;
             S.ResearchLog.Add(new SpendEntry { Week = S.Week, Track = (int)t, Cash = cash });
             if (S.ResearchLog.Count > 200) S.ResearchLog.RemoveAt(0);
-            free.Track = (int)t; free.Tier = next; free.RpDone = 0; free.CashPaid = cash; free.Priority = 1;
+            free.Track = (int)t; free.Tier = next; free.RpDone = 0; free.CashPaid = cash; free.Priority = 1; free.WeekRp = 0;
+            // RP kept from a cancelled project on this tier carries over (§6.2)
+            for (int i = S.ShelvedRp.Count - 1; i >= 0; i--)
+            {
+                var sh = S.ShelvedRp[i];
+                if (sh.Track != (int)t) continue;
+                if (sh.Tier == next) free.RpDone = Math.Min(sh.Rp, Defs.Tier(t, next).Rp);
+                S.ShelvedRp.RemoveAt(i);
+            }
             return true;
         }
 
+        /// <summary>
+        /// Cancels a bay's project (§6.2): refunds 50% of its cash and keeps the RP earned, which a
+        /// later restart of the same tier resumes from (see <see cref="ShelvedRp"/>).
+        /// </summary>
         public void CancelResearch(int bayIndex)
         {
             if (bayIndex < 0 || bayIndex >= S.Bays.Count) return;
             var b = S.Bays[bayIndex];
             if (b.Track < 0) return;
-            S.Cash += b.CashPaid * 0.5;
-            b.Track = -1; b.RpDone = 0; b.CashPaid = 0;
+            double refund = b.CashPaid * 0.5;
+            S.Cash += refund; S.Week0.Research -= refund;
+            if (b.RpDone > 0)
+            {
+                S.ShelvedRp.RemoveAll(x => x.Track == b.Track);
+                S.ShelvedRp.Add(new ShelvedResearch { Track = b.Track, Tier = b.Tier, Rp = b.RpDone });
+                Ticker("Research paused: " + Defs.Track((TrackId)b.Track).Name + " " + Defs.Tier((TrackId)b.Track, b.Tier).Name + " (" + b.RpDone.ToString("0") + " RP kept, " + Money(refund) + " refunded)", 0);
+            }
+            b.Track = -1; b.RpDone = 0; b.CashPaid = 0; b.WeekRp = 0;
+        }
+
+        /// <summary>RP kept from a cancelled project on this tier (0 if none). A restart resumes from it.</summary>
+        public double ShelvedRp(TrackId t, int tier)
+        {
+            foreach (var sh in S.ShelvedRp) if (sh.Track == (int)t && sh.Tier == tier) return sh.Rp;
+            return 0;
+        }
+
+        /// <summary>What cancelling a bay's project refunds now (50% of the cash paid).</summary>
+        public double CancelRefund(int bayIndex)
+        {
+            return bayIndex >= 0 && bayIndex < S.Bays.Count && S.Bays[bayIndex].Track >= 0 ? S.Bays[bayIndex].CashPaid * 0.5 : 0;
         }
 
         public void SetBayPriority(int bayIndex, int priority)
@@ -311,7 +390,20 @@ namespace DeviceForge.Core
             if ((S.Flags & FlagMiniPickDue) == 0 || S.MiniPicks.Contains((int)k)) return;
             S.MiniPicks.Add((int)k);
             S.Flags &= ~FlagMiniPickDue;
-            Ticker("Miniaturised: the " + Defs.Part(k).Name + " now takes less board space", 2);
+            // every unlocked design on the bench takes the smaller part where it sits; shipped boards keep theirs
+            int resized = 0;
+            foreach (var d in S.Designs) if (d.Owner < 0 && !d.Locked && Bench.Miniaturise(d, k)) resized++;
+            Ticker("Miniaturised: the " + Defs.Part(k).Name + " now takes less board space" + (resized > 0 ? " (" + resized + (resized == 1 ? " design" : " designs") + " on the bench updated)" : ""), 2);
+        }
+
+        /// <summary>Whether a miniaturise pick is waiting (Assembly t2 and t4, §6.3), and which parts can still be picked.</summary>
+        public bool MiniPickDue { get { return (S.Flags & FlagMiniPickDue) != 0; } }
+
+        public List<PartKind> MiniPickOptions()
+        {
+            var l = new List<PartKind>();
+            foreach (var k in new[] { PartKind.Soc, PartKind.Radio, PartKind.Audio }) if (!S.MiniPicks.Contains((int)k)) l.Add(k);
+            return l;
         }
 
         // ---------------------------------------------------------------- company
@@ -319,6 +411,7 @@ namespace DeviceForge.Core
         public bool SetEngineers(int n)
         {
             n = Math.Max(0, Math.Min(Facility.StaffCap, n));
+            if (n > S.Engineers && BelowFloor) return false;   // no hiring below the overdraft floor (§11.3); letting people go is allowed
             if (n < S.Engineers)
             {
                 double sev = (S.Engineers - n) * 4 * Defs.EngineerSalary;
@@ -337,6 +430,7 @@ namespace DeviceForge.Core
         {
             error = null;
             if (candidateIndex < 0 || candidateIndex >= S.Candidates.Count) { error = "No such candidate"; return false; }
+            if (!CanHire(out error)) return false;
             var c = S.Candidates[candidateIndex];
             if (c.Seat >= Defs.LeadSeats.Length) { error = "That seat opens later"; return false; }
             var existing = LeadIn(c.Seat);
@@ -346,6 +440,21 @@ namespace DeviceForge.Core
             S.Candidates.RemoveAt(candidateIndex);
             Ticker(c.Name + " joins as " + Defs.LeadSeats[c.Seat] + " (" + c.Trait + ")", 2);
             return true;
+        }
+
+        /// <summary>Hiring (leads or more engineers) is voluntary spending: blocked below the overdraft floor (§11.3).</summary>
+        public bool CanHire(out string why)
+        {
+            why = null;
+            if (BelowFloor) { why = "Hiring is frozen while cash is below the overdraft floor (" + Money(OverdraftFloor) + ")"; return false; }
+            return true;
+        }
+
+        /// <summary>The part family a Frugal lead makes 4% cheaper (fixed per lead, from the lead's seed).</summary>
+        public static TrackId FrugalFamily(Lead l)
+        {
+            var fam = new[] { TrackId.Silicon, TrackId.Radio, TrackId.Display, TrackId.Cells };
+            return fam[(l != null ? l.Portrait & 0x7fffffff : 0) % 4];
         }
 
         public bool CanUpgradeFacility(out string why)

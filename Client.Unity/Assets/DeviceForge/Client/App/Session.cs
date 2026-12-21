@@ -53,7 +53,7 @@ namespace DeviceForge.Client.App
         public static void Update(float dt)
         {
             if (G == null || Speed == 0 || G.S.Bankrupt) return;
-            _acc += dt;
+            _acc += Mathf.Min(dt, 0.25f);   // a long frame (resume from background, a hitch) never fast-forwards weeks
             float spw = SecondsPerWeek[Mathf.Clamp(Speed, 0, 4)];
             int guard = 0;
             while (_acc >= spw && Speed > 0 && guard++ < 8)
@@ -108,6 +108,27 @@ namespace DeviceForge.Client.App
             }
             catch (Exception e) { Debug.LogWarning("Save failed: " + e.Message); return false; }
         }
+
+        private static float _suspendSavedAt = -999f;
+        private static int _suspendSavedWeek = -1;
+
+        /// <summary>
+        /// Save when the app is suspended (Android/iOS background, Windows focus loss). Android sends both focus-lost and
+        /// pause for one switch, so a second call within a few seconds for the same week is skipped.
+        /// </summary>
+        public static bool SaveOnSuspend(string slot)
+        {
+            if (G == null) return false;
+            float now = Time.realtimeSinceStartup;
+            if (G.S.Week == _suspendSavedWeek && now - _suspendSavedAt < 3f) return true;
+            _acc = 0;
+            bool ok = Save(slot);
+            if (ok) { _suspendSavedAt = now; _suspendSavedWeek = G.S.Week; }
+            return ok;
+        }
+
+        /// <summary>Back from the background: drop the time that piled up meanwhile so the clock does not race to catch up.</summary>
+        public static void Resumed() { _acc = 0; }
 
         private static void Autosave(string kind)
         {

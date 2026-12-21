@@ -32,16 +32,18 @@ namespace DeviceForge.Client.Screens
             _index = index;
             _shell = shell;
             AddToClassList("df-card");
-            Kit.Pad(this, 16);
+            Kit.Pad(this, Layout.Wide ? 16 : Theme.T.CardPad);
+            Kit.Radius(this, Theme.T.Radius);
             style.flexDirection = FlexDirection.Row;
             style.alignItems = Align.Center;
             style.flexGrow = 1;
             style.flexBasis = 0;
-            style.minWidth = 340;
-            style.marginRight = 12;
+            style.minWidth = Layout.Wide ? 340 : 0;
+            style.marginRight = Layout.Wide ? 12 : Theme.T.Gap;
 
+            float ringSize = Layout.Wide ? 100 : Layout.Regular ? 84 : 72;
             var ringHost = new VisualElement();
-            ringHost.style.width = 100; ringHost.style.height = 100;
+            ringHost.style.width = ringSize; ringHost.style.height = ringSize;
             ringHost.style.flexShrink = 0;
             _ring = new Ring { Width = 9 };
             _ring.style.position = Position.Absolute;
@@ -58,7 +60,8 @@ namespace DeviceForge.Client.Screens
             _info = new VisualElement();
             _info.style.flexGrow = 1;
             _info.style.flexShrink = 1;
-            _info.style.marginLeft = 16;
+            _info.style.marginLeft = Theme.T.Pad;
+            _info.style.minWidth = 0;
             _caps = Kit.Caps("Bay " + (index + 1));
             _info.Add(_caps);
             _title = Kit.Display("", 20, Theme.Text, true);
@@ -81,14 +84,16 @@ namespace DeviceForge.Client.Screens
             _controls = new VisualElement();
             _controls.style.flexDirection = FlexDirection.Row;
             _controls.style.alignItems = Align.Center;
-            _controls.style.marginTop = 10;
+            _controls.style.marginTop = Theme.Sp(10);
+            _controls.style.flexWrap = Wrap.Wrap;
             var seg = new VisualElement();
+            seg.AddToClassList("df-seg");
             seg.style.flexDirection = FlexDirection.Row;
             for (int i = 0; i < 3; i++)
             {
                 int p = i;
                 var b = Kit.Button(ResearchModel.PriorityNames[i], () => SetPriority(p), Kit.BtnKind.Normal, true);
-                b.style.marginRight = 4;
+                b.style.marginRight = Layout.Wide ? 4 : 0;
                 b.style.paddingLeft = b.style.paddingRight = 10;
                 Kit.Tip(b, () => PriorityTip(p));
                 _prio[i] = b;
@@ -128,7 +133,7 @@ namespace DeviceForge.Client.Screens
                 double rp = G.RpPerWeek();
                 _line1.text = rp.ToString("0.0") + " RP a week goes nowhere until this bay has a project.";
                 _line2.text = "";
-                _idleHint.text = "Click a bright tile below to start one.";
+                _idleHint.text = Layout.Touch ? "Tap a bright tile, then Start." : "Click a bright tile below to start one.";
                 _pct.text = "—";
                 _pct.style.color = Theme.Warn;
                 _ring.Color = Theme.Warn;
@@ -206,29 +211,19 @@ namespace DeviceForge.Client.Screens
             var t = (TrackId)bay.Track;
             var td = Defs.Tier(t, bay.Tier);
             int track = bay.Track, tier = bay.Tier;
-            var col = Kit.Col(12);
-            col.Add(Kit.Caps("Cancel research", Theme.Red));
-            col.Add(Kit.Display("Stop " + Defs.Track(t).Name + " " + td.Name + "?", Theme.FsBig, Theme.Text, true));
-            var refund = Kit.Text("You get " + Game.Money(bay.CashPaid * 0.5) + " back, half of the " + Game.Money(bay.CashPaid) + " paid at the start.", Theme.Fs);
-            col.Add(refund);
-            col.Add(Kit.Dim("The " + bay.RpDone.ToString("0") + " RP already put into it is lost, and the bay goes idle until you start something else."));
-            VisualElement card = null;
-            var row = Kit.Row(10);
-            row.Add(Kit.Button("Keep researching", () => _shell.CloseModal(card), Kit.BtnKind.Ghost));
-            row.Add(Kit.Spacer());
-            row.Add(Kit.Button("Cancel project", () =>
+            // a small confirm: an Alert on every class (LAYOUT §4.9), the commit (danger) on the right
+            _shell.Alert("Stop " + Defs.Track(t).Name + " " + td.Name + "?",
+                "You get " + Game.Money(G.CancelRefund(_index)) + " back, half of the " + Game.Money(bay.CashPaid) + " paid at the start. The " + bay.RpDone.ToString("0") + " RP already put into it is kept: starting this tier again resumes from there. The bay goes idle.",
+                "Cancel project", () =>
             {
-                _shell.CloseModal(card);
                 var b = Bay;
                 if (b == null || b.Track != track || b.Tier != tier) return;
-                double back = b.CashPaid * 0.5;
+                double back = G.CancelRefund(_index), kept = b.RpDone;
                 G.CancelResearch(_index);
                 Sfx.Thump();
-                _shell.Toast(Defs.Track(t).Name + " " + td.Name + " cancelled. " + Game.Money(back) + " refunded.", Theme.Warn, IconKind.Flask);
+                _shell.Toast(Defs.Track(t).Name + " " + td.Name + " paused. " + Game.Money(back) + " refunded" + (kept > 0 ? ", " + kept.ToString("0") + " RP kept." : "."), Theme.Warn, IconKind.Flask);
                 Session.Changed();
-            }, Kit.BtnKind.Danger));
-            col.Add(row);
-            card = _shell.OpenModal(col, 520);
+            }, "Keep researching", true);
         }
 
         // ---------------------------------------------------------------- tips
@@ -291,17 +286,20 @@ namespace DeviceForge.Client.Screens
         private ResearchModel.BaySim _sim;
         private static Game G { get { return Session.G; } }
 
-        public ResearchRpCard()
+        /// <param name="fill">In a sheet: take the width given instead of the strip's fixed width.</param>
+        public ResearchRpCard(bool fill = false)
         {
             AddToClassList("df-card");
-            Kit.Pad(this, 16);
-            style.width = 420;
+            Kit.Pad(this, Layout.Wide ? 16 : Theme.T.CardPad);
+            Kit.Radius(this, Theme.T.Radius);
+            if (fill) style.flexGrow = 1;
+            else style.width = Layout.Wide ? 420 : 340;
             style.flexShrink = 0;
-            style.marginRight = 12;
+            style.marginRight = fill ? 0 : Layout.Wide ? 12 : Theme.T.Gap;
             style.flexDirection = FlexDirection.Row;
 
             var left = new VisualElement();
-            left.style.width = 150;
+            left.style.width = Layout.Wide ? 150 : 120;
             left.style.flexShrink = 0;
             left.Add(Kit.Caps("RP a week"));
             var row = new VisualElement();
@@ -314,7 +312,7 @@ namespace DeviceForge.Client.Screens
             _total.style.marginLeft = 6;
             row.Add(_total);
             left.Add(row);
-            Kit.Tip(row, () => "RP a week = 4 × heads^0.55 × (0.5 + 0.1 × skill) × morale × (1 + 0.05 × lab level), ×1.10 with a Chief Engineer. Hover each line for its part.");
+            Kit.Tip(row, () => "RP a week = 4 × heads^0.55 × (0.5 + 0.1 × skill) × morale × (1 + 0.05 × lab level), ×1.10 with a Chief Engineer. " + (Layout.Touch ? "Tap each line for its part." : "Hover each line for its part."));
             _lost = Kit.Text("", Theme.FsTiny, Theme.Warn);
             _lost.style.marginTop = 6;
             _lost.style.flexShrink = 0;
@@ -329,10 +327,10 @@ namespace DeviceForge.Client.Screens
 
             var right = new VisualElement();
             right.style.flexGrow = 1;
-            right.style.marginLeft = 14;
+            right.style.marginLeft = Layout.Wide ? 14 : 10;
             right.style.borderLeftWidth = 1;
             right.style.borderLeftColor = Theme.Hairline;
-            right.style.paddingLeft = 14;
+            right.style.paddingLeft = Layout.Wide ? 14 : 10;
             string[] keys = { "Team", "Skill", "Morale", "Lab level", "Chief Engineer" };
             for (int i = 0; i < 5; i++)
             {
@@ -340,7 +338,7 @@ namespace DeviceForge.Client.Screens
                 var r = new VisualElement();
                 r.style.flexDirection = FlexDirection.Row;
                 r.style.alignItems = Align.Center;
-                r.style.height = 23;
+                r.style.height = Layout.Compact ? 26 : 23;
                 _keys[i] = Kit.Text(keys[i], Theme.FsTiny, Theme.TextDim);
                 r.Add(_keys[i]);
                 r.Add(Kit.Spacer());
@@ -417,10 +415,11 @@ namespace DeviceForge.Client.Screens
         public ResearchFocusCard()
         {
             AddToClassList("df-card");
-            Kit.Pad(this, 14);
+            Kit.Pad(this, Layout.Wide ? 14 : Theme.T.CardPad);
+            Kit.Radius(this, Theme.T.Radius);
             style.flexGrow = 1;
             style.flexBasis = 0;
-            style.minWidth = 380;
+            style.minWidth = Layout.Wide ? 380 : 260;
             var head = new VisualElement();
             head.style.flexDirection = FlexDirection.Row;
             head.style.alignItems = Align.Center;
@@ -436,10 +435,10 @@ namespace DeviceForge.Client.Screens
                 var row = new VisualElement();
                 row.style.flexDirection = FlexDirection.Row;
                 row.style.alignItems = Align.Center;
-                row.style.height = 18;
+                row.style.height = Layout.Compact ? 24 : Layout.Regular ? 20 : 18;
                 row.style.marginTop = i == 0 ? 6 : 0;
                 var name = Kit.Display(Defs.Track(t).Name, 13, Theme.TextDim);
-                name.style.width = 74;
+                name.style.width = Layout.Wide ? 74 : 80;
                 row.Add(name);
                 _bars[i] = new Kit.Bar(ResearchModel.TrackColor(t), 6);
                 _bars[i].style.flexGrow = 1;

@@ -8,10 +8,15 @@ namespace DeviceForge.Client.UI
     /// <summary>
     /// Bench widgets that other screens may reuse: a critically damped gauge spring (§14.5: stiffness
     /// 220, damping 22), a segmented picker with per-option enable, a tier stepper, colour swatches,
-    /// a "Why?" chip and a tooltip that measures itself so it never covers its target.
+    /// a "Why?" chip, a tab bar that can be driven from code (with a badge), drawn tool glyphs, and a
+    /// tooltip that measures itself so it never covers its target.
+    /// Every interactive widget here is a df-hit and is 44 u on Compact, Regular and any touch run (docs/LAYOUT.md §1.5).
     /// </summary>
     public static partial class Kit
     {
+        /// <summary>True when targets must be 44 u (Compact, Regular, or a touch run on Wide).</summary>
+        public static bool BenchBig { get { return Theme.T.MinTarget >= 44; } }
+
         // ---------------------------------------------------------------- spring
 
         /// <summary>A unit-mass spring toward Target. Step it once a frame; read Value.</summary>
@@ -66,25 +71,32 @@ namespace DeviceForge.Client.UI
             {
                 OnSelect = onSelect;
                 _enabled = new bool[names.Length];
+                bool big = BenchBig;
+                AddToClassList("df-seg");
                 style.flexDirection = FlexDirection.Row;
                 style.backgroundColor = Theme.Ink;
-                Radius(this, 9);
-                Pad(this, 3);
+                Radius(this, big ? Theme.T.RadiusCtl : 9);
+                Pad(this, big ? 0 : 3);
                 style.flexShrink = 0;
                 for (int i = 0; i < names.Length; i++)
                 {
                     int idx = i;
                     _enabled[i] = true;
-                    var l = Display(names[i], Theme.FsTiny, Theme.TextDim);
-                    l.style.paddingLeft = l.style.paddingRight = 10;
-                    l.style.height = 28;
+                    var l = Display(names[i], big ? Theme.FsSmall : Theme.FsTiny, Theme.TextDim);
+                    l.style.paddingLeft = l.style.paddingRight = big ? 6 : 10;
+                    l.style.height = big ? Theme.T.CtlH : 28;
+                    l.style.minWidth = big ? Theme.T.MinTarget : 0;
                     l.style.unityTextAlign = TextAnchor.MiddleCenter;
+                    l.style.whiteSpace = WhiteSpace.NoWrap;
                     l.style.flexGrow = 1;
-                    Radius(l, 7);
-                    l.RegisterCallback<PointerEnterEvent>(_ => { if (_enabled[idx] && idx != Selected) l.style.backgroundColor = Theme.Raised; });
+                    l.style.flexBasis = 0;
+                    Radius(l, big ? Theme.T.RadiusCtl : 7);
+                    Hit(l);
+                    l.RegisterCallback<PointerEnterEvent>(e => { if (e.pointerType == UnityEngine.UIElements.PointerType.mouse && _enabled[idx] && idx != Selected) l.style.backgroundColor = Theme.Raised; });
                     l.RegisterCallback<PointerLeaveEvent>(_ => Paint());
                     l.RegisterCallback<ClickEvent>(_ =>
                     {
+                        if (ConsumeSwallow(l)) return;
                         if (!_enabled[idx] || !enabledInHierarchy || idx == Selected) return;
                         Sfx.Click();
                         Set(idx);
@@ -114,9 +126,91 @@ namespace DeviceForge.Client.UI
             }
         }
 
+        // ---------------------------------------------------------------- tabs driven from code
+
+        /// <summary>
+        /// A tab bar (df-seg / df-tab / df-hit, 44 u on touch classes) that can be selected from code and carries a
+        /// count badge per tab. Kit.Tabs cannot do either; the Bench needs both (chip → Specs, red issue → Issues).
+        /// </summary>
+        public sealed class BenchTabs : VisualElement
+        {
+            private readonly List<Label> _items = new List<Label>();
+            private readonly string[] _names;
+            private readonly Action<int> _onSelect;
+            public int Selected { get; private set; }
+
+            public BenchTabs(string[] names, int selected, Action<int> onSelect, bool fill = true)
+            {
+                _names = names;
+                _onSelect = onSelect;
+                Selected = selected;
+                AddToClassList("df-seg");
+                AddToClassList("df-tabs");
+                style.flexDirection = FlexDirection.Row;
+                style.backgroundColor = Theme.Panel;
+                style.flexShrink = 0;
+                Radius(this, Theme.T.RadiusCtl);
+                Pad(this, Theme.T.Class == SizeClass.Wide ? 4 : 0);
+                if (!fill) style.alignSelf = Align.FlexStart;
+                for (int i = 0; i < names.Length; i++)
+                {
+                    int idx = i;
+                    var l = Display(names[i], Theme.FsSmall, Theme.TextDim);
+                    l.AddToClassList("df-tab");
+                    Hit(l);
+                    l.style.paddingTop = l.style.paddingBottom = StyleKeyword.Null;
+                    l.style.paddingLeft = l.style.paddingRight = BenchBig ? 8 : 14;
+                    l.style.marginRight = 0;
+                    l.style.color = StyleKeyword.Null;
+                    l.style.whiteSpace = WhiteSpace.NoWrap;
+                    l.style.minWidth = Theme.T.MinTarget;
+                    if (BenchBig) l.style.height = Theme.T.CtlH;
+                    l.style.unityTextAlign = TextAnchor.MiddleCenter;
+                    if (fill) { l.style.flexGrow = 1; l.style.flexShrink = 1; }
+                    l.RegisterCallback<ClickEvent>(_ =>
+                    {
+                        if (ConsumeSwallow(l)) return;
+                        if (idx == Selected) return;
+                        Sfx.Click();
+                        Select(idx, true);
+                    });
+                    _items.Add(l);
+                    Add(l);
+                }
+                Paint();
+            }
+
+            public Label Item(int i) { return _items[i]; }
+
+            public void Select(int i, bool notify)
+            {
+                Selected = Mathf.Clamp(i, 0, _items.Count - 1);
+                Paint();
+                if (notify) _onSelect?.Invoke(Selected);
+            }
+
+            /// <summary>Puts a count after the tab name ("Issues 2"); null or empty clears it.</summary>
+            public void SetBadge(int i, string badge, Color? color = null)
+            {
+                _items[i].text = string.IsNullOrEmpty(badge) ? _names[i] : _names[i] + " " + badge;
+                _items[i].userData = color;
+                Paint();
+            }
+
+            private void Paint()
+            {
+                for (int i = 0; i < _items.Count; i++)
+                {
+                    _items[i].EnableInClassList("df-tab--active", i == Selected);
+                    if (i != Selected && _items[i].userData is Color c) _items[i].style.color = c;
+                    else _items[i].style.color = StyleKeyword.Null;
+                }
+            }
+        }
+
         // ---------------------------------------------------------------- stepper
 
-        /// <summary>A compact ‹ value › stepper (tier pickers).</summary>
+        /// <summary>A compact ‹ value › stepper (tier pickers): arrows are 44 u targets on touch classes.</summary>
         public sealed class BenchStepper : VisualElement
         {
             public readonly Label Value;
@@ -126,22 +220,30 @@ namespace DeviceForge.Client.UI
 
             public BenchStepper(Action dec, Action inc)
             {
+                bool big = BenchBig;
+                AddToClassList("df-seg");
                 style.flexDirection = FlexDirection.Row;
                 style.alignItems = Align.Center;
                 style.backgroundColor = Theme.Ink;
                 Radius(this, 9);
-                style.height = 40;
+                style.height = big ? 48 : 40;
                 _dec = Arrow("‹", () => { if (_canDec) dec(); });
                 Add(_dec);
                 var mid = new VisualElement();
                 mid.style.flexGrow = 1;
+                mid.style.flexShrink = 1;
+                mid.style.minWidth = 0;
                 mid.style.alignItems = Align.Center;
                 mid.style.justifyContent = Justify.Center;
-                Value = Display("", Theme.FsTiny + 1, Theme.Text);
+                Value = Display("", 14, Theme.Text);
                 Value.style.unityTextAlign = TextAnchor.MiddleCenter;
                 Value.style.whiteSpace = WhiteSpace.NoWrap;
-                Sub = Display("", 11, Theme.TextFaint);
+                Value.style.overflow = Overflow.Hidden;
+                Value.style.textOverflow = TextOverflow.Ellipsis;
+                Value.AddToClassList("df-ellipsis");
+                Sub = Display("", Theme.FsTiny, Theme.TextDim);
                 Sub.style.unityTextAlign = TextAnchor.MiddleCenter;
+                Sub.style.whiteSpace = WhiteSpace.NoWrap;
                 mid.Add(Value);
                 mid.Add(Sub);
                 Add(mid);
@@ -151,14 +253,17 @@ namespace DeviceForge.Client.UI
 
             private Label Arrow(string glyph, Action a)
             {
+                bool big = BenchBig;
                 var l = Display(glyph, 22, Theme.TextDim, true);
-                l.style.width = 30;
-                l.style.height = 40;
+                l.style.width = big ? 44 : 30;
+                l.style.height = big ? 44 : 40;
+                l.style.flexShrink = 0;
                 l.style.unityTextAlign = TextAnchor.MiddleCenter;
                 Radius(l, 8);
-                l.RegisterCallback<PointerEnterEvent>(_ => { if (l.style.opacity.value > 0.5f) l.style.backgroundColor = Theme.Raised; });
+                Hit(l);
+                l.RegisterCallback<PointerEnterEvent>(e => { if (e.pointerType == UnityEngine.UIElements.PointerType.mouse && l.style.opacity.value > 0.5f) l.style.backgroundColor = Theme.Raised; });
                 l.RegisterCallback<PointerLeaveEvent>(_ => l.style.backgroundColor = new Color(0, 0, 0, 0));
-                l.RegisterCallback<ClickEvent>(_ => { if (!enabledInHierarchy) return; Sfx.Click(); a(); });
+                l.RegisterCallback<ClickEvent>(_ => { if (ConsumeSwallow(l)) return; if (!enabledInHierarchy) return; Sfx.Click(); a(); });
                 return l;
             }
 
@@ -176,61 +281,195 @@ namespace DeviceForge.Client.UI
 
         // ---------------------------------------------------------------- swatch
 
-        /// <summary>A round colour swatch with a selection ring.</summary>
+        /// <summary>A round colour swatch with a selection ring; its hit box is 44 u on touch classes.</summary>
         public sealed class BenchSwatch : VisualElement
         {
-            private readonly VisualElement _dot;
+            private readonly VisualElement _ring, _dot;
 
             public BenchSwatch(Color c, float size, Action onClick)
             {
-                style.width = style.height = size + 8;
+                float ring = size + 8;
+                float hit = BenchBig ? Mathf.Max(ring, Theme.T.MinTarget) : ring;
+                style.width = style.height = hit;
                 style.alignItems = Align.Center;
                 style.justifyContent = Justify.Center;
                 style.flexShrink = 0;
-                Radius(this, (size + 8) / 2);
-                Border(this, new Color(0, 0, 0, 0), 2);
+                _ring = new VisualElement();
+                _ring.pickingMode = PickingMode.Ignore;
+                _ring.style.width = _ring.style.height = ring;
+                _ring.style.alignItems = Align.Center;
+                _ring.style.justifyContent = Justify.Center;
+                Radius(_ring, ring / 2);
+                Border(_ring, new Color(0, 0, 0, 0), 2);
                 _dot = new VisualElement();
+                _dot.pickingMode = PickingMode.Ignore;
                 _dot.style.width = _dot.style.height = size;
                 Radius(_dot, size / 2);
                 _dot.style.backgroundColor = c;
                 Border(_dot, new Color(1, 1, 1, 0.14f), 1);
-                Add(_dot);
-                RegisterCallback<PointerEnterEvent>(_ => _dot.style.scale = new Scale(new Vector3(1.12f, 1.12f, 1)));
+                _ring.Add(_dot);
+                Add(_ring);
+                Hit(this);
+                RegisterCallback<PointerEnterEvent>(e => { if (e.pointerType == UnityEngine.UIElements.PointerType.mouse) _dot.style.scale = new Scale(new Vector3(1.12f, 1.12f, 1)); });
                 RegisterCallback<PointerLeaveEvent>(_ => _dot.style.scale = new Scale(Vector3.one));
-                RegisterCallback<ClickEvent>(_ => { if (!enabledInHierarchy) return; Sfx.Click(); onClick?.Invoke(); });
+                RegisterCallback<ClickEvent>(_ => { if (ConsumeSwallow(this)) return; if (!enabledInHierarchy) return; Sfx.Click(); onClick?.Invoke(); });
             }
 
-            public void SetSelected(bool on) { Border(this, on ? Theme.Amber : new Color(0, 0, 0, 0), 2); }
+            public void SetSelected(bool on) { Border(_ring, on ? Theme.Amber : new Color(0, 0, 0, 0), 2); }
+        }
+
+        // ---------------------------------------------------------------- tool glyphs and buttons
+
+        public enum BenchGlyph { Rotate, Remove, Info, Minus, Plus, Caret, More, Front, Done }
+
+        /// <summary>A small drawn glyph (rotate arrow, cross, info, minus, plus, caret, three dots, front, tick).</summary>
+        public sealed class BenchGlyphIcon : Drawn
+        {
+            public BenchGlyph Kind;
+            public Color Color;
+
+            public BenchGlyphIcon(BenchGlyph kind, float size, Color color)
+            {
+                Kind = kind; Color = color;
+                style.width = size; style.height = size; style.flexShrink = 0;
+                pickingMode = PickingMode.Ignore;
+            }
+
+            protected override void Draw(Painter2D p, Rect r)
+            {
+                float s = Mathf.Min(r.width, r.height) / 24f;
+                var o = new Vector2(r.center.x - 12 * s, r.center.y - 12 * s);
+                Vector2 P(float x, float y) { return o + new Vector2(x * s, y * s); }
+                p.lineCap = LineCap.Round; p.lineJoin = LineJoin.Round;
+                p.strokeColor = Color; p.lineWidth = 2 * s;
+                switch (Kind)
+                {
+                    case BenchGlyph.Rotate:
+                        p.BeginPath(); p.Arc(P(12, 12), 7 * s, -200, 60); p.Stroke();
+                        p.fillColor = Color;
+                        p.BeginPath(); p.MoveTo(P(15.5f, 18.1f)); p.LineTo(P(19.6f, 14.2f)); p.LineTo(P(20.4f, 20.2f)); p.ClosePath(); p.Fill();
+                        break;
+                    case BenchGlyph.Remove:
+                        Line(p, P(6, 6), P(18, 18), Color, 2 * s); Line(p, P(18, 6), P(6, 18), Color, 2 * s);
+                        break;
+                    case BenchGlyph.Info:
+                        p.BeginPath(); p.Arc(P(12, 12), 8.5f * s, 0, 360); p.Stroke();
+                        Line(p, P(12, 11), P(12, 16.5f), Color, 2 * s);
+                        Circle(p, P(12, 7.6f), 1.3f * s, Color);
+                        break;
+                    case BenchGlyph.Minus:
+                        Line(p, P(6, 12), P(18, 12), Color, 2.2f * s);
+                        break;
+                    case BenchGlyph.Plus:
+                        Line(p, P(6, 12), P(18, 12), Color, 2.2f * s); Line(p, P(12, 6), P(12, 18), Color, 2.2f * s);
+                        break;
+                    case BenchGlyph.Caret:
+                        p.BeginPath(); p.MoveTo(P(7, 10)); p.LineTo(P(12, 15)); p.LineTo(P(17, 10)); p.Stroke();
+                        break;
+                    case BenchGlyph.More:
+                        Circle(p, P(6, 12), 1.8f * s, Color); Circle(p, P(12, 12), 1.8f * s, Color); Circle(p, P(18, 12), 1.8f * s, Color);
+                        break;
+                    case BenchGlyph.Front:
+                        StrokeRoundRect(p, new Rect(P(8, 4), new Vector2(8 * s, 16 * s)), 2 * s, Color, 2 * s);
+                        Line(p, P(10, 7), P(14, 7), Color, 1.6f * s);
+                        break;
+                    case BenchGlyph.Done:
+                        p.BeginPath(); p.MoveTo(P(6, 12.5f)); p.LineTo(P(10.5f, 17)); p.LineTo(P(18, 7.5f)); p.Stroke();
+                        break;
+                }
+            }
+        }
+
+        /// <summary>A Kit button with a drawn glyph before its text (text may be empty: a square icon button).</summary>
+        public static Button BenchToolButton(BenchGlyph glyph, string text, Action onClick, BtnKind kind = BtnKind.Normal, bool small = true, Color? glyphColor = null)
+        {
+            // the button's own text would be drawn across its whole box, under the glyph: put the words in a child
+            // label (it inherits the button's font, size and colour) so glyph and words sit side by side
+            var b = Button("", onClick, kind, small);
+            b.style.flexDirection = FlexDirection.Row;
+            b.style.alignItems = Align.Center;
+            b.style.justifyContent = Justify.Center;
+            b.style.flexShrink = 0;
+            var g = new BenchGlyphIcon(glyph, BenchBig ? 18 : 16, glyphColor ?? (kind == BtnKind.Primary ? Theme.Ink : Theme.Text));
+            if (!string.IsNullOrEmpty(text)) g.style.marginRight = 6;
+            b.Add(g);
+            if (!string.IsNullOrEmpty(text))
+            {
+                var l = new Label(text);
+                l.name = "tool-text";
+                l.pickingMode = PickingMode.Ignore;
+                l.style.marginLeft = l.style.marginRight = l.style.marginTop = l.style.marginBottom = 0;
+                l.style.paddingLeft = l.style.paddingRight = l.style.paddingTop = l.style.paddingBottom = 0;
+                b.Add(l);
+            }
+            if (string.IsNullOrEmpty(text))
+            {
+                b.style.minWidth = BenchBig ? Theme.T.MinTarget : 32;
+                b.style.paddingLeft = b.style.paddingRight = 0;
+                b.style.justifyContent = Justify.Center;
+            }
+            return b;
         }
 
         // ---------------------------------------------------------------- explanations
 
-        /// <summary>A small "Why?" chip that explains the figure next to it on hover.</summary>
+        /// <summary>
+        /// A small "Why?" chip that explains the figure next to it. Mouse on Wide: hover. Touch classes: a 44 u hit box
+        /// around the chip; a tap (or long-press) opens the tip popover.
+        /// </summary>
         public static VisualElement BenchWhy(Func<string> text)
         {
             var e = new Label("Why?");
-            e.style.fontSize = 12;
+            e.style.fontSize = BenchBig ? Theme.T.FsTiny : 12;
             e.style.color = Theme.TextDim;
             e.style.paddingLeft = e.style.paddingRight = 8;
-            e.style.height = 20;
+            e.style.height = BenchBig ? 26 : 20;
             e.style.unityTextAlign = TextAnchor.MiddleCenter;
             e.style.marginLeft = e.style.marginRight = e.style.marginTop = e.style.marginBottom = 0;
-            Radius(e, 10);
+            Radius(e, BenchBig ? 13 : 10);
             Border(e, Theme.Hairline, 1);
             Fonts.ApplyDisplay(e);
             e.style.flexShrink = 0;
-            e.RegisterCallback<PointerEnterEvent>(_ => { e.style.color = Theme.Amber; Border(e, Theme.AmberDeep, 1); });
-            e.RegisterCallback<PointerLeaveEvent>(_ => { e.style.color = Theme.TextDim; Border(e, Theme.Hairline, 1); });
-            BenchTip(e, text);
-            return e;
+            if (!BenchBig)
+            {
+                e.RegisterCallback<PointerEnterEvent>(_ => { e.style.color = Theme.Amber; Border(e, Theme.AmberDeep, 1); });
+                e.RegisterCallback<PointerLeaveEvent>(_ => { e.style.color = Theme.TextDim; Border(e, Theme.Hairline, 1); });
+                BenchTip(e, text);
+                return e;
+            }
+            e.pickingMode = PickingMode.Ignore;
+            var hit = new VisualElement();
+            hit.style.minWidth = Theme.T.MinTarget; hit.style.minHeight = Theme.T.MinTarget;
+            hit.style.alignItems = Align.Center; hit.style.justifyContent = Justify.Center;
+            hit.style.flexShrink = 0;
+            hit.style.marginTop = hit.style.marginBottom = -9;   // the 44 u box overhangs the 26 u chip; the row keeps its height
+            hit.Add(e);
+            Tip(hit, text);
+            Click(hit, () => OpenTip(hit));
+            return hit;
         }
 
         /// <summary>
-        /// Like <see cref="Tip"/>, but measures the tip first and puts it below the target, or above it
-        /// when there is no room, so a long explanation near the bottom never covers what it explains.
+        /// A tip on something with no action of its own (a label, figure, card or row). Touch classes: the element
+        /// becomes a 44 u df-hit and a tap opens the popover (LAYOUT §5.2). Mouse on Wide: hover, as BenchTip.
+        /// </summary>
+        public static void BenchTapTip(VisualElement e, Func<string> text)
+        {
+            if (!BenchBig) { BenchTip(e, text); return; }
+            Tip(e, text);
+            Click(e, () => OpenTip(e));
+            e.style.minHeight = Theme.T.MinTarget;
+            e.style.minWidth = Theme.T.MinTarget;
+        }
+
+        /// <summary>
+        /// Explains a target. Touch runs and touch classes go through <see cref="Tip"/> (tap or long-press, popover).
+        /// Mouse on Wide: measures the tip first and puts it below the target, or above it when there is no room, so a
+        /// long explanation near the bottom never covers what it explains.
         /// </summary>
         public static void BenchTip(VisualElement target, Func<string> text, float maxWidth = 460)
         {
+            if (Layout.Touch || !Layout.Wide) { Tip(target, text); return; }
             Label tip = null;
             target.RegisterCallback<PointerEnterEvent>(e =>
             {

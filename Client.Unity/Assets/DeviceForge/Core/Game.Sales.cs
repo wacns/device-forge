@@ -109,6 +109,8 @@ namespace DeviceForge.Core
                 bandUnits[p.Band] += units;
             }
 
+            RecordShares(live, sold);
+
             // book the week
             foreach (var p in live)
             {
@@ -220,6 +222,110 @@ namespace DeviceForge.Core
             }
         }
 
+        // ---------------------------------------------------------------- share history (saved; for the Market and Products charts)
+
+        /// <summary>Weeks of share history kept in the save.</summary>
+        public const int ShareWeeksKept = 260;
+
+        private void RecordShares(List<Product> live, Dictionary<int, int> sold)
+        {
+            if (S.ShareWeeks == null) S.ShareWeeks = new List<ShareWeek>();
+            int owners = 1 + S.Rivals.Count;
+            var sw = new ShareWeek { Week = S.Week, Owners = owners, Units = new int[3 * owners] };
+            foreach (var p in live)
+            {
+                int o = p.Owner + 1;
+                if (o < 0 || o >= owners || p.Band < 0 || p.Band > 2) continue;
+                sw.Units[p.Band * owners + o] += sold[p.Id];
+            }
+            for (int b = 0; b < 3; b++) sw.Demand[b] = Market.Demand((Band)b, S.Week);
+            S.ShareWeeks.Add(sw);
+            while (S.ShareWeeks.Count > ShareWeeksKept) S.ShareWeeks.RemoveAt(0);
+        }
+
+        /// <summary>The share snapshot of a sales week (week -1: the latest recorded), or null if none was kept.</summary>
+        public ShareWeek ShareAt(int week = -1)
+        {
+            var l = S.ShareWeeks;
+            if (l == null || l.Count == 0) return null;
+            if (week < 0) return l[l.Count - 1];
+            int i = l.Count - 1 - (l[l.Count - 1].Week - week);   // weeks are consecutive, so try the direct index first
+            if (i >= 0 && i < l.Count && l[i].Week == week) return l[i];
+            foreach (var w in l) if (w.Week == week) return w;
+            return null;
+        }
+
+        /// <summary>
+        /// Retail units an owner sold in a band in a sales week (owner -1 = the player, 0.. = rival index;
+        /// band -1 = every band; week -1 = the latest recorded week). Bulk-order deliveries are not retail and are not counted.
+        /// </summary>
+        public int UnitsSold(int owner, int band = -1, int week = -1)
+        {
+            var w = ShareAt(week);
+            if (w == null) return 0;
+            int o = owner + 1;
+            if (o < 0 || o >= w.Owners) return 0;
+            int n = 0;
+            for (int b = 0; b < 3; b++) if (band < 0 || band == b) n += w.Units[b * w.Owners + o];
+            return n;
+        }
+
+        /// <summary>Retail units sold by everyone in a band (band -1 = every band) in a sales week.</summary>
+        public int BandUnitsSold(int band = -1, int week = -1)
+        {
+            var w = ShareAt(week);
+            if (w == null) return 0;
+            int n = 0;
+            for (int b = 0; b < 3; b++)
+                if (band < 0 || band == b)
+                    for (int o = 0; o < w.Owners; o++) n += w.Units[b * w.Owners + o];
+            return n;
+        }
+
+        /// <summary>
+        /// An owner's share (0..1) of the retail units sold in a band in a sales week (owner -1 = the player;
+        /// band -1 = the whole market; week -1 = the latest). In a band it equals the sum of LastShare over
+        /// that owner's products. 0 when nothing sold or the week was not kept.
+        /// </summary>
+        public double Share(int owner, int band = -1, int week = -1)
+        {
+            int all = BandUnitsSold(band, week);
+            return all > 0 ? UnitsSold(owner, band, week) / (double)all : 0;
+        }
+
+        /// <summary>
+        /// The owner's share over the last <paramref name="weeks"/> recorded sales weeks, oldest first
+        /// (fewer if the game is younger). Use <see cref="ShareSeriesWeeks"/> for the matching week numbers.
+        /// </summary>
+        public List<double> ShareSeries(int owner, int band = -1, int weeks = 52)
+        {
+            var res = new List<double>();
+            var l = S.ShareWeeks;
+            if (l == null) return res;
+            for (int i = Math.Max(0, l.Count - weeks); i < l.Count; i++) res.Add(Share(owner, band, l[i].Week));
+            return res;
+        }
+
+        /// <summary>The sales weeks <see cref="ShareSeries"/> covers, oldest first.</summary>
+        public List<int> ShareSeriesWeeks(int weeks = 52)
+        {
+            var res = new List<int>();
+            var l = S.ShareWeeks;
+            if (l == null) return res;
+            for (int i = Math.Max(0, l.Count - weeks); i < l.Count; i++) res.Add(l[i].Week);
+            return res;
+        }
+
+        /// <summary>Weekly buyers in a band (§7.1) as recorded for a sales week (band -1 = all bands), or 0 if not kept.</summary>
+        public double DemandAt(int band = -1, int week = -1)
+        {
+            var w = ShareAt(week);
+            if (w == null) return 0;
+            double d = 0;
+            for (int b = 0; b < 3; b++) if (band < 0 || band == b) d += w.Demand[b];
+            return d;
+        }
+
         /// <summary>Weeks of stock: stock ÷ trailing 4-week average units (§7.3 builder call).</summary>
         public double WeeksOfStock(Product p)
         {
@@ -271,7 +377,8 @@ namespace DeviceForge.Core
             return total;
         }
 
-        private bool HasTrait(string t)
+        /// <summary>Whether any hired lead has this trait (§11.1).</summary>
+        public bool HasTrait(string t)
         {
             foreach (var l in S.Leads) if (l.Trait == t) return true;
             return false;

@@ -8,6 +8,9 @@ namespace DeviceForge.Client.UI
     /// <summary>
     /// Element builders for every screen, so the whole UI shares one look. Everything is styled inline
     /// from <see cref="Theme"/>; interaction states come from Main.uss classes (df-btn, df-card, ...).
+    /// Sizes adapt to the size class (docs/LAYOUT.md §2): font sizes passed to the text builders and the gaps of
+    /// Row/Col/Card are written for Wide and mapped through Theme.Size / Theme.Sp. Interactive builders add the
+    /// class df-hit (the smoke runner measures it); touch helpers (Hit, Click, Stepper, Switch, tips) live in Kit.Adaptive.cs.
     /// </summary>
     public static partial class Kit
     {
@@ -20,7 +23,8 @@ namespace DeviceForge.Client.UI
             e.style.alignItems = align;
             if (gap > 0) e.AddToClassList("gap-" + gap);
             e.userData = gap;
-            e.RegisterCallback<GeometryChangedEvent>(_ => ApplyGap(e, gap, true));
+            float g = Theme.Sp(gap);
+            e.RegisterCallback<GeometryChangedEvent>(_ => ApplyGap(e, g, true));
             return e;
         }
 
@@ -28,7 +32,8 @@ namespace DeviceForge.Client.UI
         {
             var e = new VisualElement();
             e.style.flexDirection = FlexDirection.Column;
-            e.RegisterCallback<GeometryChangedEvent>(_ => ApplyGap(e, gap, false));
+            float g = Theme.Sp(gap);
+            e.RegisterCallback<GeometryChangedEvent>(_ => ApplyGap(e, g, false));
             return e;
         }
 
@@ -65,7 +70,9 @@ namespace DeviceForge.Client.UI
         {
             var e = new VisualElement();
             e.AddToClassList("df-card");
-            e.style.paddingLeft = e.style.paddingRight = e.style.paddingTop = e.style.paddingBottom = pad;
+            float p = Mathf.Approximately(pad, 18) ? Theme.T.CardPad : Theme.Sp(pad);
+            e.style.paddingLeft = e.style.paddingRight = e.style.paddingTop = e.style.paddingBottom = p;
+            Radius(e, Theme.T.Radius);
             return e;
         }
 
@@ -74,7 +81,7 @@ namespace DeviceForge.Client.UI
             var e = new VisualElement();
             e.style.backgroundColor = Theme.Hairline;
             if (vertical) { e.style.width = 1; e.style.alignSelf = Align.Stretch; }
-            else { e.style.height = 1; e.style.alignSelf = Align.Stretch; e.style.marginTop = 10; e.style.marginBottom = 10; }
+            else { e.style.height = 1; e.style.alignSelf = Align.Stretch; e.style.marginTop = Theme.Sp(10); e.style.marginBottom = Theme.Sp(10); }
             e.style.flexShrink = 0;
             return e;
         }
@@ -94,10 +101,11 @@ namespace DeviceForge.Client.UI
 
         // ---------------------------------------------------------------- text
 
+        /// <summary>Body text. size is a Wide size (Theme.Fs, Theme.FsSmall, ... or a number) and is mapped to the class.</summary>
         public static Label Text(string text, int size = Theme.Fs, Color? color = null)
         {
             var l = new Label(text);
-            l.style.fontSize = size;
+            l.style.fontSize = Theme.Size(size);
             l.style.color = color ?? Theme.Text;
             l.style.marginLeft = l.style.marginRight = l.style.marginTop = l.style.marginBottom = 0;
             l.style.paddingLeft = l.style.paddingRight = l.style.paddingTop = l.style.paddingBottom = 0;
@@ -128,7 +136,7 @@ namespace DeviceForge.Client.UI
         {
             var l = Text(text.ToUpperInvariant(), Theme.FsTiny, color ?? Theme.TextDim);
             Fonts.ApplyDisplay(l);
-            l.style.letterSpacing = 1.5f;
+            l.style.letterSpacing = Theme.T.Class == SizeClass.Wide ? 1.5f : 0.8f;
             return l;
         }
 
@@ -138,10 +146,13 @@ namespace DeviceForge.Client.UI
 
         public enum BtnKind { Normal, Primary, Ghost, Danger }
 
+        /// <summary>A button: 44 u tall on Compact and Regular (Main.uss sizes it per class), class df-hit.</summary>
         public static Button Button(string text, Action onClick, BtnKind kind = BtnKind.Normal, bool small = false)
         {
-            var b = new Button(() => { Sfx.Click(); onClick?.Invoke(); }) { text = text };
+            Button b = null;
+            b = new Button(() => { if (ConsumeSwallow(b)) return; Sfx.Click(); onClick?.Invoke(); }) { text = text };
             b.AddToClassList("df-btn");
+            b.AddToClassList("df-hit");
             if (kind == BtnKind.Primary) b.AddToClassList("df-btn--primary");
             if (kind == BtnKind.Ghost) b.AddToClassList("df-btn--ghost");
             if (kind == BtnKind.Danger) b.AddToClassList("df-btn--danger");
@@ -155,9 +166,9 @@ namespace DeviceForge.Client.UI
             var e = new VisualElement();
             e.style.flexDirection = FlexDirection.Row;
             e.style.alignItems = Align.Center;
-            e.style.paddingLeft = e.style.paddingRight = 10;
-            e.style.height = 26;
-            Radius(e, 13);
+            e.style.paddingLeft = e.style.paddingRight = Theme.T.Class == SizeClass.Compact ? 8 : 10;
+            e.style.height = Theme.T.Chip;
+            Radius(e, Theme.T.Chip / 2);
             if (filled) e.style.backgroundColor = color;
             else { e.style.backgroundColor = new Color(color.r, color.g, color.b, 0.14f); Border(e, new Color(color.r, color.g, color.b, 0.45f)); }
             var l = Display(text, Theme.FsTiny, filled ? Theme.Ink : color);
@@ -235,10 +246,12 @@ namespace DeviceForge.Client.UI
         public static VisualElement Tabs(string[] names, int selected, Action<int> onSelect)
         {
             var row = new VisualElement();
+            row.AddToClassList("df-seg");
+            row.AddToClassList("df-tabs");
             row.style.flexDirection = FlexDirection.Row;
             row.style.backgroundColor = Theme.Panel;
-            Radius(row, 10);
-            Pad(row, 4);
+            Radius(row, Theme.T.RadiusCtl);
+            Pad(row, Theme.T.Class == SizeClass.Wide ? 4 : 2);
             row.style.alignSelf = Align.FlexStart;
             var labels = new List<Label>();
             for (int i = 0; i < names.Length; i++)
@@ -246,6 +259,7 @@ namespace DeviceForge.Client.UI
                 int idx = i;
                 var l = Display(names[i], Theme.FsSmall, Theme.TextDim);
                 l.AddToClassList("df-tab");
+                l.AddToClassList("df-hit");
                 // let .df-tab / .df-tab--active (Main.uss) own padding, margin and colour: inline styles would win
                 l.style.paddingLeft = l.style.paddingRight = l.style.paddingTop = l.style.paddingBottom = StyleKeyword.Null;
                 l.style.marginRight = StyleKeyword.Null;
@@ -254,6 +268,7 @@ namespace DeviceForge.Client.UI
                 if (i == selected) l.AddToClassList("df-tab--active");
                 l.RegisterCallback<ClickEvent>(_ =>
                 {
+                    if (ConsumeSwallow(l)) return;
                     Sfx.Click();
                     foreach (var x in labels) x.RemoveFromClassList("df-tab--active");
                     l.AddToClassList("df-tab--active");
@@ -274,28 +289,6 @@ namespace DeviceForge.Client.UI
             v.name = "value";
             c.Add(v);
             return c;
-        }
-
-        /// <summary>Hover tooltip with a line of text (or a builder for rich content).</summary>
-        public static void Tip(VisualElement target, Func<string> text)
-        {
-            Label tip = null;
-            target.RegisterCallback<PointerEnterEvent>(e =>
-            {
-                var root = target.panel?.visualTree;
-                if (root == null) return;
-                string t = text();
-                if (string.IsNullOrEmpty(t)) return;
-                tip = Text(t, Theme.FsSmall);
-                tip.AddToClassList("df-tip");
-                tip.pickingMode = PickingMode.Ignore;
-                root.Add(tip);
-                var wb = target.worldBound;
-                tip.style.left = Mathf.Min(wb.xMin, root.worldBound.width - 440);
-                tip.style.top = wb.yMax + 6 > root.worldBound.height - 120 ? wb.yMin - 80 : wb.yMax + 6;
-            });
-            target.RegisterCallback<PointerLeaveEvent>(e => { tip?.RemoveFromHierarchy(); tip = null; });
-            target.RegisterCallback<DetachFromPanelEvent>(e => { tip?.RemoveFromHierarchy(); tip = null; });
         }
 
         public static string Signed(double v, string fmt = "0.00") { return (v >= 0 ? "+" : "−") + Math.Abs(v).ToString(fmt); }

@@ -164,6 +164,8 @@ namespace DeviceForge.Client.Lab
             RegisterCallback<GeometryChangedEvent>(_ => Relayout());
             RegisterCallback<PointerMoveEvent>(e =>
             {
+                // no parallax on phones or under a finger (LAYOUT §4.1: the 2 px parallax is cut on Compact)
+                if (Layout.Compact || Layout.Touch || e.pointerType != UnityEngine.UIElements.PointerType.mouse) { _parTarget = Vector2.zero; return; }
                 var lp = this.WorldToLocal(e.position);
                 var r = contentRect;
                 if (r.width < 1 || r.height < 1) return;
@@ -318,13 +320,22 @@ namespace DeviceForge.Client.Lab
                 var t = kv.Key; var l = kv.Value;
                 l.style.left = ox + t.X * s;
                 l.style.top = oy + t.Y * s;
-                l.style.fontSize = Mathf.Max(7, t.Size * s);
+                // No text under 12 u (LAYOUT §1.5). The prop labels are decoration (the date is in the top bar): small
+                // views hide them rather than blow them up over the art. The "+N more" count on the shelf always shows.
+                float fs = t.Size * s;
+                bool keep = fs >= 9.5f || t.Text.StartsWith("+");
+                l.style.display = keep ? DisplayStyle.Flex : DisplayStyle.None;
+                l.style.fontSize = Mathf.Max(12, fs);
             }
+            float min = Theme.T.MinTarget;
             foreach (var h in _hots)
             {
+                // the scaled prop rect, grown about its centre to at least a 44 u hit on touch classes
                 var a = h.Hot.Area;
-                h.Area.style.left = ox + a.x * s; h.Area.style.top = oy + a.y * s;
-                h.Area.style.width = a.width * s; h.Area.style.height = a.height * s;
+                float w = Mathf.Max(min, a.width * s), hh = Mathf.Max(min, a.height * s);
+                float cx = ox + (a.x + a.width / 2) * s, cy = oy + (a.y + a.height / 2) * s;
+                h.Area.style.left = cx - w / 2; h.Area.style.top = cy - hh / 2;
+                h.Area.style.width = w; h.Area.style.height = hh;
             }
         }
 
@@ -363,15 +374,17 @@ namespace DeviceForge.Client.Lab
                 area.Add(h.Glow);
 
                 // a small ring marks every prop you can click; it opens into a label on hover
+                // touch: a 20 u ring (LAYOUT §4.1), mouse: today's 14 px
+                float ring = Layout.Touch ? 20 : 14;
                 var marker = new VisualElement();
                 marker.pickingMode = PickingMode.Ignore;
                 marker.style.position = Position.Absolute;
-                marker.style.left = Length.Percent(50); marker.style.top = -7;
-                marker.style.width = 14; marker.style.height = 14; marker.style.marginLeft = -7;
-                Kit.Radius(marker, 7);
+                marker.style.left = Length.Percent(50); marker.style.top = Layout.Touch ? 4 : -ring / 2;
+                marker.style.width = ring; marker.style.height = ring; marker.style.marginLeft = -ring / 2;
+                Kit.Radius(marker, ring / 2);
                 Kit.Border(marker, Theme.Amber, 2);
-                var dot = Kit.Dot(Theme.Amber, 4);
-                dot.style.position = Position.Absolute; dot.style.left = 3; dot.style.top = 3;
+                var dot = Kit.Dot(Theme.Amber, Layout.Touch ? 6 : 4);
+                dot.style.position = Position.Absolute; dot.style.left = (ring - 4 - (Layout.Touch ? 6 : 4)) / 2; dot.style.top = (ring - 4 - (Layout.Touch ? 6 : 4)) / 2;
                 marker.Add(dot);
                 area.Add(marker);
                 h.Marker = marker;
@@ -404,9 +417,8 @@ namespace DeviceForge.Client.Lab
                 var hh = h;
                 area.RegisterCallback<PointerEnterEvent>(_ => Hover(hh, true));
                 area.RegisterCallback<PointerLeaveEvent>(_ => Hover(hh, false));
-                area.RegisterCallback<ClickEvent>(_ =>
+                Kit.Click(area, () =>
                 {
-                    Sfx.Click();
                     Tween.Pulse(hh.Tag, 0.05f, 0.25f);
                     _shell?.Show(SpotScreen(hh.Hot.Spot));
                 });
@@ -514,7 +526,7 @@ namespace DeviceForge.Client.Lab
                 {
                     int designs = 0;
                     foreach (var d in g.S.Designs) if (d.Owner < 0) designs++;
-                    return "Open the Bench (F3). " + Plural(designs, "design") + " on file. Prototypes cost tooling up front and take a few weeks to power on.";
+                    return "Open the Bench" + Key("F3") + ". " + Plural(designs, "design") + " on file. Prototypes cost tooling up front and take a few weeks to power on.";
                 }
                 case LabSpot.Research:
                 {
@@ -525,26 +537,29 @@ namespace DeviceForge.Client.Lab
                         var td = Defs.Tier((TrackId)b.Track, b.Tier);
                         if (td != null) parts.Add(td.Name + " " + b.RpDone.ToString("0") + "/" + td.Rp + " RP");
                     }
-                    return "Open Research (F4). " + string.Join(", ", parts.ToArray()) + ". You make " + g.RpPerWeek().ToString("0.0") + " RP a week; with no active bay it is lost.";
+                    return "Open Research" + Key("F4") + ". " + string.Join(", ", parts.ToArray()) + ". You make " + g.RpPerWeek().ToString("0.0") + " RP a week; with no active bay it is lost.";
                 }
                 case LabSpot.Offers:
                 {
                     int n = g.OpenOffers();
-                    if (n == 0) return "Open the deal desk (F7). Retailers, liquidators and investors write in when you have something they want.";
+                    if (n == 0) return "Open the deal desk" + Key("F7") + ". Retailers, liquidators and investors write in when you have something they want.";
                     int soonest = int.MaxValue; string who = "";
                     foreach (var o in g.S.Offers) if (!o.Accepted && o.Deadline - g.S.Week < soonest) { soonest = o.Deadline - g.S.Week; who = o.Counterparty; }
-                    return "Open the deal desk (F7). " + Plural(n, "offer") + " waiting; " + who + "'s expires in " + Plural(Math.Max(0, soonest), "week") + ".";
+                    return "Open the deal desk" + Key("F7") + ". " + Plural(n, "offer") + " waiting; " + who + "'s expires in " + Plural(Math.Max(0, soonest), "week") + ".";
                 }
                 default:
                 {
                     long units = 0; int shipped = 0;
                     foreach (var p in g.S.Products) if (p.Owner < 0 && p.LaunchWeek >= 0) { shipped++; units += p.Units; }
-                    string t = "Open Products (F6). " + Plural(shipped, "device") + " shipped, " + Game.Units(units) + " units sold in all.";
+                    string t = "Open Products" + Key("F6") + ". " + Plural(shipped, "device") + " shipped, " + Game.Units(units) + " units sold in all.";
                     if (g.S.Trophies.Count > 0) t += " Trophies: " + string.Join("; ", g.S.Trophies.ToArray()) + ".";
                     return t;
                 }
             }
         }
+
+        /// <summary>" (F3)" with a mouse and keyboard; nothing on touch (no keys there).</summary>
+        private static string Key(string k) { return Layout.Touch ? "" : " (" + k + ")"; }
 
         private static string Plural(int n, string one, string many = null) { return n + " " + (n == 1 ? one : (many ?? one + "s")); }
     }

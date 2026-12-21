@@ -1,5 +1,115 @@
 # SOLDERLINE balance tuning (M1 slice, 2000–2002)
 
+## Round 2 (after the M1 slice build): summary
+
+Before and after, both at **1,000 seeds per bot** (seeds 1000–1999, 100 opening seeds). "Before" is commit 4e015a8.
+
+| # | Target | Before | After | Status |
+|---|---|---|---|---|
+| T1 | Rival launch median 5.5 ± 0.3 per band | V 5.68, M 5.62, F 5.63 | V 5.68, M 5.62, F 5.64 | pass |
+| T2 | Junk < 3 | 2.27 | 2.27 | pass |
+| T3 | Greedy median 6.5–7.5; top 10% ≥ 8.5 | 6.98 / p90 7.46 (max 8.7) | 6.98 / p90 7.46 (max 8.7) | **median passes, p90 misses: out of reach under §8.1 at x ≈ 1.1 (evidence below)** |
+| T4 | Pip 1 R 5.5–6.5, $60–70 | 5.90, $65.36 | 5.90, $65.36 | pass (BenchTests unchanged) |
+| T5 | Bankrupt by end 2002: careless 15–35%, greedy/cautious < 3%, random < 30% | 29% / 0% / 0% / 29% (careless 28.9%, random 28.6%, 95% CI to 31.4%) | **23% / 0% / 0% / 25%** (careless 23.4%, random 24.7%, CI to 27.4%) | pass, now centred |
+| T6 | Rating inside the free focus-group range ≥ 90% | 99% | 99% | pass |
+| T7 | Guided opening | $474k @ wk 9 / wk 22 / $3.62M (54% all ok) | $474k @ wk 9 / wk 22 / $3.63M (56%) | pass |
+| §12.2c | Careless opening survivable inside the floor | −$436k, $64k inside the $500k floor | −$436k, **$214k** inside the $650k floor | pass |
+| T9 | Monotonicity | 0 / 0 / 0 | 0 / 0 / 0 | pass |
+| T10 | Peak week 12–30 | 17 | 17 | pass |
+| T12a | 1 offer per 6–10 weeks | 16.5 | 16.9 | **miss: out of reach with the slice's two offer types (evidence below)** |
+| T12b | Accept-all never beats judge-each | −$3.27M, t −18.2 | −$3.45M, t −19.6 | pass |
+| T13 | No bot above 1.5 × median | focused 1.29 × | focused 1.28 × | pass |
+
+A 200-seed run is too noisy to judge T5: its standard error is about 3 points. The brief's "careless 33% against 35%"
+was a 200-seed reading; at 1,000 seeds it was 28.9%. Random, at 28.6% with a 95% interval up to 31.4%, was the closer call.
+
+### Rule changes in round 2
+
+| Change | Where | Why |
+|---|---|---|
+| `OverdraftFloorMin` $500k → **$650k** (§11.3 says $750k) | Defs | Careless and random both sat near their caps. The careless bankruptcy rate is steep in the floor (1,000 seeds, careless / random): $500k 28.9% / 28.6%; $550k 27.2% / 27.4%; $600k 25.7% / 26.9%; **$650k 23.4% / 24.7%**; $750k 18.1% / 23.0%. $650k centres careless in its 15–35% band, gives random a margin, and keeps §12.2's careless opening $214k inside the floor. Greedy and cautious stay at 0%. $750k (the design value) also passes, but careless is then 3 points above the band floor |
+| Offer frequency scales by relationship: weight × (1 + 0.15 × mean relationship of the type's roster), floor ×0.1 | Game.Offers `RosterFactor` | §10.2 ("frequency by ±15% per point") was not implemented. It rewards delivering bulk orders. It does not move T12a, because relationships start at 0 |
+
+Everything else in round 2 is new rules from the brief. None of it changes the simulation for the bots, because bots
+never hire leads, cancel research or take a miniaturise pick. A 200-seed run before and after it matched line for line,
+except T6. The focus-group noise is now one draw per design, so the T6 sample changed: 100% → 99%.
+
+### T3: why the top decile cannot reach 8.5 in the slice
+
+**The bound.** R = 5.5 + Q + V + F + M + I + C.
+
+1. At x = 1.1, V = 2 tanh(0.15) = +0.30.
+2. In Mainstream, x = 1.1 at the band's top price ($249.99) caps qx at about 1.1 × 250 / 159 ≈ 1.73, so Q ≤ 1.5 log2(1.73) = +1.19. This uses the value median 1/ref; the live median, built from rival launches near qx 1.0–1.1 at about $150, gives the same.
+3. F ≤ +0.25.
+4. So R ≤ 7.24 + I + C, for any bot and any board.
+5. 8.5 therefore needs I + C ≥ 1.26. I is capped at +1.0, and the +0.5 newcomer bonus is on a company's first device only. C's only positive part is loyalty, which starts at 0.
+6. The other bands are lower:
+   - Value: the $99.99 cap gives qx ≤ about 1.59.
+   - Flagship: the medians are out of reach of slice parts (qx 0.97 at tier 2).
+
+A tenth of greedy launches cannot clear 8.5 at x ≈ 1.1 in 2000–2002. §8.2's "very strong 8.7" case is priced at ref (x ≈ 1.5).
+
+**Supporting evidence.**
+- `DiagnosticTests.DiagnosticRatingCeiling` (`HARNESS_DIAG=1`) runs a rating-maximising search (600 boards per band) in the greedy bot's game at weeks 30, 60, 90 and 120. It peaks at 8.2 at x = 1.1 and 8.4 at ref. These are not strict ceilings: the bot has just launched, so cooldown is in them.
+- Setting `PredecessorId` on the bots' successors, for the +0.25 new-tier term, moved p90 from 7.46 to 7.48. The no-upgrade penalty takes most of it back.
+
+**Recommendation (design owner):** measure T3's top decile at the greedy bot's best of x ≈ 1.1 and ref, or against the Expo hit line (8.0), or over the full Era 1 horizon (2006), when t4–t5 parts exist. Do not tune §8.1 for it: Pip 1, T1 and T2 pin the formula.
+
+### T12a: why the slice cannot reach one offer per 6–10 weeks
+
+`DiagnosticTests.DiagnosticOfferTriggers` (greedy, 60 seeds) counts, for every selling week, why the bulk-order trigger
+was false:
+
+- The trigger holds in only **30%** of selling weeks, and 25% of weeks fall inside the 5-week gap after an offer.
+- It fails because:
+  - the product is past 30 weeks old: 23%;
+  - R_eff is under 6: 22%;
+  - an accepted order is still awaiting delivery, which blocks a second order on that product: 17%;
+  - an offer is already open: 5%;
+  - sales are under 1,000 a week: 4%.
+
+With the 5-week gap and the 0.35 cap, the fastest possible rate is about one offer per 8 weeks, and only if a trigger
+held every week.
+
+Measured at 200 seeds on the final $650k floor, also letting a second bulk order spawn while an accepted one awaits
+delivery (the 17% guard; §10.1 only limits open offers):
+
+| `OfferWeightScale` | Guard as is | Guard lifted | T7 week-53 median (seeds all ok) | T5 random |
+|---|---|---|---|---|
+| 1.0 | 16.4 (round 1 floor) | 16.7 | $3.63M (56%) | 25% |
+| 2.0 | 13.0 (round 1 floor) | 13.2 | $3.53M (44%) | 27% |
+| 3.5 | 12.2 (round 1 floor) | 12.5 | $3.53M (44%) | 32% |
+
+Nothing reaches 10.
+
+- From scale 2, T7 thins: more accepted bulk orders blank the guided script's shelf (round 1 open item 6). At 3.5, random's bankruptcies pass 30%.
+- The scale stays 1.0 and the guard stays.
+- The gap closes only with more Era-1 offer types (corporate fleet from 2001, licensing, press early look: all M2), or by widening §10.1's trigger windows (age 2–30, R_eff ≥ 6).
+
+**Recommendation:** gate T12a at M2, or state a slice target of about 16 weeks.
+
+### Harness additions in round 2
+
+- `CoreFeatureTests.cs` covers:
+  - the miniaturise resize (bench designs, shipped boards, copies, and 1,200 random boards);
+  - the assembly limits;
+  - cancel-and-resume research;
+  - awards surviving a save;
+  - offer history and close weeks;
+  - the hire guard;
+  - the focus-group noise and saved level;
+  - the six new traits (Showman and Perfectionist were already in and are not covered);
+  - share history against `LastShare`;
+  - old saves (new fields missing or null) loading and playing 60 weeks.
+- `DiagnosticTests.cs` holds print-only diagnostics, skipped unless `HARNESS_DIAG=1`:
+  - offer triggers (T12a);
+  - rating ceiling (T3);
+  - bankruptcy with confidence intervals (T5; honours `HARNESS_SEEDS`).
+
+---
+
+# Round 1 (the M1 slice build)
+
 This file records the headless balance harness (GAME_DESIGN §16), the slice gate targets (§15.2 M0 + M1), what each one measured
 before and after tuning, every rule change and why, and what is still open.
 
@@ -131,7 +241,7 @@ focused $23.4M, random $1.1M, accept-all $16.8M, judge-each $20.1M. That is abov
 | Rival **value ceiling**: Kobbel 1.15, Vantine 0.90, Echoline 1.00 (new `RivalDef.ValueCeiling`), not applied in Flagship | Defs, RivalDesign | Rivals' cheap boards clamped up to the band floor got x of 1.3–1.6 and V of +1 to +1.4, so rival launches rated about 6.0. Now, if x at the markup price is above the personality's ceiling, the rival raises its price within the band until x reaches it. The floor rule (§7.5 step 4) is unchanged. In Flagship no slice board reaches the medians, so the band-floor price stays and V pays for the shortfall. T1 moved from about 5.8 to 5.6–5.7 |
 | Rival designer stops at its target | RivalDesign | §7.5 step 3: "buys points until qx reaches ambition". The sampled search took the cheapest board over the target, often 15–30% over. It now prefers a board within +10% of the target, then the least overshoot. Far over target, it takes points back (clock, screen, thickness, height, extras) while qx stays at or above the target |
 | Rival band feasibility, `RivalMinQx = 0.80` | RivalDesign | A band where the rival's best board is under 0.8 of the band's medians is skipped for its next-best band. This stops tier-1 Flagship boards rated about 3 |
-| `OverdraftFloorMin` $750k → **$500k** | Defs | §12.2 names the overdraft floor as a T5 knob. At $750k, careless went bankrupt in 2–10% of seeds and survived 9 weeks at −$2M. At $500k: careless 29%, greedy and cautious 0%, random 28% (1,000 seeds). At $600k (200 seeds): 30% and 32% |
+| `OverdraftFloorMin` $750k → **$500k** (round 2: $650k) | Defs | §12.2 names the overdraft floor as a T5 knob. At $750k, careless went bankrupt in 2–10% of seeds and survived 9 weeks at −$2M. At $500k: careless 29%, greedy and cautious 0%, random 28% (1,000 seeds). At $600k (200 seeds): 30% and 32% |
 | `OfferWeightScale = 1.0` (new constant, design weights kept) | Game.Offers | A scale of 3.5 brought T12a to 12.3 weeks. It also pushed the T7 median under $3.5M, because the guided script accepts every bulk order and each one empties the shelf. T7 is an M0 gate and T12a misses either way, so the design weights stay |
 
 Kept from the design: Pip 1, every rating formula, Bass awareness, the share model, e_s, U0, Fresh, holding 0.5%, the
@@ -183,12 +293,12 @@ insolvency clock, the rival table (band weights, ambition, markup, cadence, lag,
 9. **U0 for a new category.** §7.1 says a category uses U0 = ln 5 for its first two years, but `Game.U0()` always returns
    ln 2, Handset 2000–2001 included. Adding it would cut 2000–2001 sales by about a third and needs re-tuning T5 and T7.
    It is left as is.
-10. **T5 sits near its limits** (careless 29% against 35%, random 28% against 30%). Both bot definitions are loose. The
-    $500k floor leaves §12.2's careless opening only $64k inside it.
+10. ~~**T5 sits near its limits** (careless 29% against 35%, random 28% against 30%). Both bot definitions are loose. The
+    $500k floor leaves §12.2's careless opening only $64k inside it.~~ Round 2: the floor is $650k; careless 23%, random 25%.
 
 ## Changes needed in files this work does not own
 
-- `Client/Screens/FinanceScreen.cs:119` hard-codes "the larger of $750k". Use `Game.Money(Defs.OverdraftFloorMin)`.
+- `Client/Screens/FinanceScreen.cs:119` hard-codes "the larger of $750k". Use `Game.Money(Defs.OverdraftFloorMin)` (now $650k).
 - `Client/Screens/OffersScreen.cs` (trigger checklist, about lines 1019–1042) should read the same quantities as the rules:
   - `G.BulkRate(p)` for "a week";
   - `G.OverstockWeeks(p)` for the liquidator's weeks of stock;

@@ -100,7 +100,8 @@ namespace DeviceForge.Client.Screens
             c.Root = new VisualElement();
             c.Root.style.flexGrow = 1;
             c.Root.style.flexBasis = 0;
-            c.Root.AddToClassList("df-row");
+            // mouse: a hover row with a hover tip; touch: no row action, so a tap opens the cause lines (LAYOUT §5.2)
+            if (!Layout.Touch) c.Root.AddToClassList("df-row");
             Kit.Radius(c.Root, 8);
             c.Root.style.paddingLeft = c.Root.style.paddingRight = c.Root.style.paddingTop = c.Root.style.paddingBottom = 0;
             c.Root.style.flexDirection = FlexDirection.Column;
@@ -283,14 +284,14 @@ namespace DeviceForge.Client.Screens
             Value = Math.Max(1, Math.Min(10, Lines.Score));
             style.width = width;
             style.flexShrink = 0;
-            style.minHeight = 300;
+            style.minHeight = Layout.Wide ? 300 : 0;
 
             Face = new VisualElement();
             Face.style.flexGrow = 1;
             Face.style.backgroundColor = Theme.Paper;
             Kit.Radius(Face, 10);
             Kit.Border(Face, PaperLine);
-            Kit.Pad(Face, 20);
+            Kit.Pad(Face, Theme.Sp(20));
             Add(Face);
 
             var top = Kit.Row(10, Align.FlexStart);
@@ -484,9 +485,10 @@ namespace DeviceForge.Client.Screens
                 var hit = new VisualElement();
                 hit.style.position = Position.Absolute;
                 hit.style.left = Length.Percent(px); hit.style.top = Length.Percent(py);
-                hit.style.width = 26; hit.style.height = 26;
+                float hs = Layout.Touch ? 44 : 26;
+                hit.style.width = hs; hit.style.height = hs;
                 hit.style.translate = new Translate(Length.Percent(-50), Length.Percent(-50));
-                Kit.Radius(hit, 13);
+                Kit.Radius(hit, hs / 2);
                 plot.Add(hit);
                 string owner = f.G.OwnerName(q.Owner);
                 string full = q.Name.StartsWith(owner, StringComparison.OrdinalIgnoreCase) ? q.Name : owner + " " + q.Name;
@@ -513,7 +515,7 @@ namespace DeviceForge.Client.Screens
         public static VisualElement CounterfactualRow(ReviewFacts.Counterfactual c)
         {
             var row = new VisualElement();
-            row.AddToClassList("df-row");
+            ReadOnlyRow(row);
             row.style.paddingLeft = 12; row.style.paddingRight = 12;
             var ic = new Icon(IconKind.Arrow, 18, Theme.Teal);
             row.Add(ic);
@@ -533,10 +535,10 @@ namespace DeviceForge.Client.Screens
         {
             var rv = f.Rv;
             var row = new VisualElement();
-            row.AddToClassList("df-row");
+            ReadOnlyRow(row);
             row.style.paddingTop = 6; row.style.paddingBottom = 6;
             var name = Kit.Caps(Defs.AxisNames[k], Theme.Axis[k]);
-            name.style.width = 92;
+            name.style.width = 92; name.style.flexShrink = 0;
             row.Add(name);
             var bar = new Kit.Bar(Theme.Axis[k], 8);
             bar.style.flexGrow = 1;
@@ -552,6 +554,19 @@ namespace DeviceForge.Client.Screens
             Kit.Tip(row, () => Defs.AxisNames[k] + ": " + f.P.Axis[k].ToString("0") + " points against a " + f.BandName + " median of " + rv.Med[k].ToString("0") + " at launch (" + ReviewFacts.Pct(rv.R_k[k]) + ", capped at 200%).\n"
                 + f.BandName + " buyers weight it " + ReviewFacts.Pct(f.Omega[k]) + " of the Score index. The white tick is the median.");
             return row;
+        }
+
+        /// <summary>
+        /// A row that only explains (no action). Mouse: df-row (hover). Touch: a plain flex row, so a tap opens its tip
+        /// instead of needing a long-press (Kit.Tip treats df-row as having its own action).
+        /// </summary>
+        public static void ReadOnlyRow(VisualElement row)
+        {
+            if (!Layout.Touch) { row.AddToClassList("df-row"); return; }
+            row.style.flexDirection = FlexDirection.Row;
+            row.style.alignItems = Align.Center;
+            row.style.minHeight = 44;
+            row.style.paddingLeft = row.style.paddingRight = 8;
         }
 
         public static VisualElement Panel(string caps, float pad = 20)

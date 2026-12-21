@@ -45,9 +45,70 @@ namespace DeviceForge.Client.Screens
             };
         }
 
+        /// <summary>True while the screen uses its Compact frame (phones, and Regular below 1000 x 600): cards and detail read it.</summary>
+        internal static bool CompactFrame { get; private set; }
+
+        private VisualElement _root, _listPane;
+        private Vector2 _builtArea;
+        private bool _listOnly, _pushed;
+
+        /// <summary>
+        /// Wide: today's cards + 640 detail. Regular (LAYOUT §4.11): KPI row over cards 420 | detail. Compact (§4.5, Split):
+        /// a KPI chip strip over the card list 320 | detail; at the floor (instrument under 700 wide) the list alone, and a
+        /// tap pushes the detail full width with a ‹ Products button (Back pops it).
+        /// </summary>
         public override void Build(VisualElement root)
         {
             Current = this;
+            _root = root;
+            _cards.Clear(); _groups.Clear(); _layoutSig = null; _shownRev = -1; _game = null;
+            var area = Shell.ContentSize;
+            _builtArea = area;
+            CompactFrame = Layout.UseCompactFrame(area);
+            _listOnly = CompactFrame && area.x < 700;
+            _pushed = false;
+            if (Layout.Wide) BuildWide(root);
+            else if (CompactFrame) BuildCompact(root);
+            else BuildRegular(root);
+        }
+
+        private VisualElement Summary(float gap, bool chips)
+        {
+            _summary = Kit.Row(gap);
+            _sOnSale = ProductsUi.Num("", chips ? Theme.Fs : Theme.FsBig);
+            _summary.Add(Kpi("On sale", _sOnSale, () => "Products on the shelf now, clearance included.", chips));
+            _sUnits = ProductsUi.Num("", chips ? Theme.Fs : Theme.FsBig);
+            _summary.Add(Kpi("Units last week", _sUnits, () => UnitsTip(), chips));
+            _sRevenue = ProductsUi.Num("", chips ? Theme.Fs : Theme.FsBig);
+            _summary.Add(Kpi("Revenue to date", _sRevenue, () => "Lifetime sales revenue of every product, after the 25% retail cut.", chips));
+            _sStock = ProductsUi.Num("", chips ? Theme.Fs : Theme.FsBig);
+            _summary.Add(Kpi("Stock value", _sStock, () => StockTip(), chips));
+            _sMkt = ProductsUi.Num("", chips ? Theme.Fs : Theme.FsBig);
+            _summary.Add(Kpi("Marketing", _sMkt, () => "Weekly marketing across products on sale. Paid every week; set it per product.", chips));
+            return _summary;
+        }
+
+        /// <summary>A KPI: caps over a number (Wide / Regular) or a one-line chip "label value" (Compact strip).</summary>
+        private static VisualElement Kpi(string label, Label value, Func<string> tip, bool chip)
+        {
+            if (!chip) return ProductsUi.KV(label, value, tip);
+            var c = Kit.Row(6);
+            c.style.height = Theme.T.MinTarget;
+            c.style.paddingLeft = c.style.paddingRight = 10;
+            c.style.backgroundColor = Theme.Panel;
+            Kit.Radius(c, Theme.T.RadiusCtl);
+            c.style.flexShrink = 0;
+            var l = Kit.Caps(label);
+            l.style.whiteSpace = WhiteSpace.NoWrap;
+            c.Add(l);
+            value.style.whiteSpace = WhiteSpace.NoWrap;
+            c.Add(value);
+            if (tip != null) Kit.Tip(c, tip);
+            return c;
+        }
+
+        private void BuildWide(VisualElement root)
+        {
             root.style.flexDirection = FlexDirection.Row;
 
             var left = Kit.Col(14);
@@ -57,18 +118,7 @@ namespace DeviceForge.Client.Screens
             var head = Kit.Row(24);
             head.Add(Kit.Title("Products"));
             head.Add(Kit.Spacer());
-            _summary = Kit.Row(28);
-            _sOnSale = ProductsUi.Num("", Theme.FsBig);
-            _summary.Add(ProductsUi.KV("On sale", _sOnSale, () => "Products on the shelf now, clearance included."));
-            _sUnits = ProductsUi.Num("", Theme.FsBig);
-            _summary.Add(ProductsUi.KV("Units last week", _sUnits, () => UnitsTip()));
-            _sRevenue = ProductsUi.Num("", Theme.FsBig);
-            _summary.Add(ProductsUi.KV("Revenue to date", _sRevenue, () => "Lifetime sales revenue of every product, after the 25% retail cut."));
-            _sStock = ProductsUi.Num("", Theme.FsBig);
-            _summary.Add(ProductsUi.KV("Stock value", _sStock, () => StockTip()));
-            _sMkt = ProductsUi.Num("", Theme.FsBig);
-            _summary.Add(ProductsUi.KV("Marketing", _sMkt, () => "Weekly marketing across products on sale. Paid every week; set it per product."));
-            head.Add(_summary);
+            head.Add(Summary(28, false));
             left.Add(head);
 
             _scroll = Kit.Scroll();
@@ -82,6 +132,105 @@ namespace DeviceForge.Client.Screens
             _detailHost.style.backgroundColor = Theme.Panel;
             _detail = new ProductDetail(_detailHost, Shell);
             root.Add(_detailHost);
+        }
+
+        private void BuildRegular(VisualElement root)
+        {
+            var t = Theme.T;
+            root.style.flexDirection = FlexDirection.Column;
+            var head = Kit.Row(16);
+            head.style.flexShrink = 0;
+            head.style.marginBottom = t.Gap;
+            head.Add(Summary(32, false));
+            root.Add(head);
+
+            var body = Kit.Row(0, Align.Stretch);
+            body.style.flexGrow = 1; body.style.minHeight = 0;
+            root.Add(body);
+            _scroll = Kit.Scroll();
+            _scroll.style.width = 420; _scroll.style.flexGrow = 0; _scroll.style.flexShrink = 0;
+            _scroll.style.marginRight = t.Gap;
+            _list = _scroll.contentContainer;
+            body.Add(_scroll);
+            _detailHost = Kit.Card(18);   // 18 maps to T.CardPad
+            _detailHost.style.flexGrow = 1; _detailHost.style.flexShrink = 1; _detailHost.style.minWidth = 0;
+            _detailHost.style.backgroundColor = Theme.Panel;
+            _detail = new ProductDetail(_detailHost, Shell);
+            body.Add(_detailHost);
+        }
+
+        private void BuildCompact(VisualElement root)
+        {
+            var t = Theme.T;
+            root.style.flexDirection = FlexDirection.Column;
+            // KPI chips, one line, scroll sideways when they do not fit
+            var strip = new ScrollView(ScrollViewMode.Horizontal);
+            strip.AddToClassList("df-scroll");
+            strip.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            strip.style.flexShrink = 0;
+            strip.style.height = t.MinTarget;
+            strip.style.marginBottom = t.GapS + 2;
+            strip.Add(Summary(12, true));
+            root.Add(strip);
+
+            var body = Kit.Row(0, Align.Stretch);
+            body.style.flexGrow = 1; body.style.minHeight = 0;
+            root.Add(body);
+            _listPane = new VisualElement();
+            _listPane.style.flexDirection = FlexDirection.Column;
+            _listPane.style.minHeight = 0;
+            if (_listOnly) { _listPane.style.flexGrow = 1; }
+            else { _listPane.style.width = Mathf.Clamp(_builtArea.x * 0.4f, 280, 340); _listPane.style.flexShrink = 0; _listPane.style.marginRight = t.Gap; }
+            _scroll = Kit.Scroll();
+            _list = _scroll.contentContainer;
+            _listPane.Add(_scroll);
+            body.Add(_listPane);
+
+            _detailHost = Kit.Card(18);   // 18 maps to T.CardPad
+            _detailHost.style.flexGrow = 1; _detailHost.style.flexShrink = 1; _detailHost.style.minWidth = 0;
+            _detailHost.style.backgroundColor = Theme.Panel;
+            if (_listOnly) _detailHost.style.display = DisplayStyle.None;
+            _detail = new ProductDetail(_detailHost, Shell);
+            _detail.OnBackToList = _listOnly ? (Action)(() => PopDetail()) : null;
+            body.Add(_detailHost);
+        }
+
+        /// <summary>Floor size: shows the selected product's detail full width over the list.</summary>
+        private void PushDetail()
+        {
+            if (!_listOnly || _listPane == null) return;
+            _pushed = true;
+            _listPane.style.display = DisplayStyle.None;
+            _detailHost.style.display = DisplayStyle.Flex;
+            Tween.FadeIn(_detailHost, 0.16f);
+        }
+
+        private void PopDetail()
+        {
+            if (!_pushed || _listPane == null) return;
+            _pushed = false;
+            _detailHost.style.display = DisplayStyle.None;
+            _listPane.style.display = DisplayStyle.Flex;
+            Tween.FadeIn(_listPane, 0.16f);
+        }
+
+        public override bool OnBack()
+        {
+            if (_pushed) { PopDetail(); return true; }
+            return false;
+        }
+
+        public override void OnLayout()
+        {
+            // the Compact-frame rule (1000 x 600) and the floor list-only rule can flip without a size-class change
+            if (_root == null || Layout.Wide) return;
+            var area = Shell.ContentSize;
+            bool cf = Layout.UseCompactFrame(area);
+            bool lo = cf && area.x < 700;
+            if (cf == CompactFrame && lo == _listOnly) return;
+            _root.Clear();
+            Build(_root);
+            Refresh();
         }
 
         public override void OnShow()
@@ -108,9 +257,18 @@ namespace DeviceForge.Client.Screens
             {
                 bool first = _layoutSig == null;
                 _layoutSig = sig;
-                Layout(mine, first);
+                LayoutCards(mine, first);
             }
             foreach (var c in _cards.Values) { c.Sync(); c.SetSelected(c.Id == Session.SelectedProductId); }
+            if (CompactFrame && !_listOnly && _listPane != null)
+            {
+                // empty state: centred in the full area, no detail pane (LAYOUT §4.5)
+                bool empty = mine.Count == 0;
+                _detailHost.style.display = empty ? DisplayStyle.None : DisplayStyle.Flex;
+                _listPane.style.flexGrow = empty ? 1 : 0;
+                _listPane.style.width = empty ? (StyleLength)StyleKeyword.Auto : Mathf.Clamp(_builtArea.x * 0.4f, 280, 340);
+                _listPane.style.marginRight = empty ? 0 : Theme.T.Gap;
+            }
             RefreshSummary(g, mine);
             _detail.Show(g.ProductById(Session.SelectedProductId));
         }
@@ -124,6 +282,7 @@ namespace DeviceForge.Client.Screens
         {
             foreach (var c in _cards.Values) c.SetSelected(c.Id == Session.SelectedProductId);
             if (G != null) _detail.Show(G.ProductById(Session.SelectedProductId), true);
+            if (_listOnly) PushDetail();
         }
 
         /// <summary>Scrolls a card into view and pulses it.</summary>
@@ -131,6 +290,7 @@ namespace DeviceForge.Client.Screens
         {
             ProductCard c;
             if (!_cards.TryGetValue(id, out c) || _scroll == null) return;
+            if (_listOnly) { PushDetail(); return; }
             _scroll.schedule.Execute(() => { if (c.Root.panel != null) _scroll.ScrollTo(c.Root); }).StartingIn(60);
             // pulse once the entrance slide has finished (a tween on the same element would cancel it)
             _scroll.schedule.Execute(() =>
@@ -152,7 +312,7 @@ namespace DeviceForge.Client.Screens
             return mine.Count > 0 ? mine[mine.Count - 1].Id : -1;
         }
 
-        private void Layout(List<Product> mine, bool animate)
+        private void LayoutCards(List<Product> mine, bool animate)
         {
             _list.Clear();
             if (mine.Count == 0) { _list.Add(Empty()); return; }
@@ -169,7 +329,8 @@ namespace DeviceForge.Client.Screens
                 var gh = Kit.Row(10);
                 gh.Add(Kit.Dot(ProductsUi.StageColor((int)st), 8));
                 gh.Add(Kit.Caps(GroupTitle(st, inStage.Count), ProductsUi.StageColor((int)st)));
-                gh.Add(Kit.Dim(GroupNote(st), Theme.FsTiny));
+                if (!CompactFrame) gh.Add(Kit.Dim(GroupNote(st), Theme.FsTiny));
+                else { var note = GroupNote(st); if (note.Length > 0) Kit.Tip(gh, () => note); }
                 group.Add(gh);
                 var grid = new VisualElement();
                 grid.style.flexDirection = FlexDirection.Row;
@@ -179,12 +340,13 @@ namespace DeviceForge.Client.Screens
                 {
                     ProductCard card;
                     if (!_cards.TryGetValue(p.Id, out card)) { card = new ProductCard(p.Id, Shell); _cards[p.Id] = card; }
-                    card.Root.style.width = Length.Percent(st == ProductStage.Discontinued ? 100 : 49.3f);
+                    bool full = st == ProductStage.Discontinued || !Layout.Wide;
+                    card.Root.style.width = Length.Percent(full ? 100 : 49.3f);
                     card.Root.style.marginBottom = 12;
                     grid.Add(card.Root);
                     if (animate) Tween.SlideIn(card.Root, 30, 0.3f, Mathf.Min(0.4f, idx++ * 0.05f));
                 }
-                if (inStage.Count % 2 == 1 && st != ProductStage.Discontinued)
+                if (inStage.Count % 2 == 1 && st != ProductStage.Discontinued && Layout.Wide)
                 {
                     var filler = new VisualElement();
                     filler.style.width = Length.Percent(49.3f);
@@ -227,8 +389,8 @@ namespace DeviceForge.Client.Screens
         {
             var c = Kit.Card(32);
             c.style.alignItems = Align.Center;
-            c.style.marginTop = 40;
-            c.Add(new Icon(IconKind.Products, 56, Theme.TextFaint));
+            c.style.marginTop = Theme.Sp(40);
+            c.Add(new Icon(IconKind.Products, CompactFrame ? 40 : 56, Theme.TextFaint));
             var t = Kit.Display("Nothing on the line yet", Theme.FsBig, Theme.Text, true);
             t.style.marginTop = 16;
             c.Add(t);

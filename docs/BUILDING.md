@@ -34,13 +34,27 @@ Client.Unity/Assets/DeviceForge/
 - **All UI is built in C#** with UI Toolkit. No UXML, no hand-made scenes or prefabs.
 - **Use the kit**: Kit.Card/Text/Display/Caps/Button/Chip/Bar/Tabs/Slider/Stat/Tip, Theme colours, Tween motion. Add new reusable
   widgets in your own `UI/Kit.<Name>.cs` (Kit is `static partial`) or your own file; do not edit shared files you do not own.
-- **Layout**: 1920 x 1080 reference. The instrument area is about 1800 x 960 after the rail (72), top bar (60) and ticker (32).
+- **Layout** (docs/LAYOUT.md): mobile first, landscape only, one adaptive UI. Sizes are in units of about 1 pt
+  (scale = dpi / 160 on phones and tablets, dpi / 96 on desktops, times the player's UI size). Size classes from the
+  canvas: `Layout.Class` Compact (phone, under ~500 u tall), Regular (tablet, laptop), Wide (desktop, 1920 x 1080 is today's
+  layout); `Layout.Touch` is separate. Pick the frame inside `Instrument.Build` (it runs again on a class or input change);
+  `Layout.UseCompactFrame(Shell.ContentSize)` applies the 1000 x 600 rule; `OnLayout()` re-measures or rebuilds within a class.
+  Everything interactive sits inside `Shell.SafeRoot` (safe area); backgrounds may bleed. Touch targets are at least
+  `Layout.MinTarget` (44 u, 24 u with a mouse on Wide), text at least 12 u. Pass Wide font constants (`Theme.Fs`, `FsSmall`,
+  `FsTiny`, ...) to the Kit text builders, which map them per class; a raw `style.fontSize` uses `Theme.T.*`, spacing
+  `Theme.T.Pad/Gap` or `Theme.Sp(wide)`. Modals on Compact are sheets (`Shell.OpenSheet`, commit button in the header);
+  confirms are `Shell.Alert`. Precise values use `Kit.Stepper`, on/off uses `Kit.ToggleRow`.
   UI Toolkit has no flex gap: use Kit.Row(gap)/Kit.Col(gap) or margins.
 - **Fonts**: Kit.Display (Chakra Petch) for titles, numbers, buttons; Kit.Text/Strong (Noto Sans) for body.
 - **Look** (§14): "instrument panel on a warm night bench". Graphite surfaces, 1 px hairlines, 12 px radii, amber for the player's
   actions, the five axis colours for data only, rivals in their fixed colours, the player's company colour for their series.
   Dense but calm, every number readable. Never a placeholder rectangle where a real visual belongs.
-- **Explain every number** (pillar 2): a hover tip (Kit.Tip) on any figure that has a cause.
+- **Explain every number** (pillar 2): a tip (Kit.Tip) on any figure that has a cause. With a mouse it opens on hover; on
+  touch a tap opens it (a long-press when the element has its own action), so never put information only in a hover.
+  Elements with their own click use `Kit.Click(e, action)` or `Kit.Hit(e)` so a tap does not also open the tip; a tip on a
+  container that holds buttons opens when those buttons are tapped, so attach tips to whole rows or cards instead.
+  Bench widgets: `Kit.BenchTapTip`, `Kit.BenchTabs`. Every mouse or keyboard action (hover preview, right-click, Del,
+  hotkeys) needs an on-screen control; Android Back goes through `Shell.Back()` (LAYOUT §5.6).
 - **Original**: no names, text, layouts or art from other games. Fictional brands only.
 - **Local only**: no network calls, no accounts.
 - Unity's C# is version 9: no file-scoped namespaces, no records with `init`-only quirks, no raw string literals.
@@ -50,5 +64,9 @@ Client.Unity/Assets/DeviceForge/
 - Core: `dotnet test Tests/DeviceForge.Core.Tests`
 - Client compile check (fast, no Unity): `dotnet build Tests/ClientCheck --artifacts-path <your own scratch folder>`
   (use your own artifacts path when several people build at once). Errors in files you do not own may be someone else's work in progress.
-- Full build and screenshots (one at a time, it opens Unity): `pwsh tools/shot.ps1 -Width 1920 -Height 1080`
-  then look at `Logs/smoke/*.png`. `-Args '-only','Bench'` limits the shots to one screen.
+- Full build and screenshots (one at a time, it opens Unity): `pwsh tools/shot.ps1 -Profiles` builds once and runs the phone,
+  tablet and desktop presets into `Logs/smoke_phone|_tablet|_desktop` (`-Presets phone-min,tablet-small,regular-min,laptop`
+  for more, `-SkipBuild` to reuse the player). Look at every PNG and at `layout` / `layoutCounts` / `layoutViolations`
+  in each `smoke_result.json` (R5 = something off screen fails the run). `-Args '-only','Bench'` limits the shots to one screen.
+  The smoke also shoots the Compact tabs (Bench, Company, Finance, Market) and Bench states as `state_*`.
+- Android: `pwsh tools/android.ps1` builds the APK and, with a device on adb, installs it and runs the same smoke.

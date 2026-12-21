@@ -86,7 +86,11 @@ namespace DeviceForge.Client
 
         private void Build(int width, int height)
         {
-            Target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32) { antiAliasing = 8, name = "DevicePreviewRT" };
+            // Start small on phones (memory) and grow to the largest view actually on screen (see SizeToViews):
+            // the texture always matches the view's physical pixels, so it stays sharp without wasting memory.
+            int side = Mathf.Clamp(Mathf.Max(width, height), MinSide, MaxSide);
+            if (Application.isMobilePlatform) side = Mathf.Min(side, 512);
+            Target = new RenderTexture(side, side, 24, RenderTextureFormat.ARGB32) { antiAliasing = Msaa, name = "DevicePreviewRT" };
             Target.Create();
 
             _cam = MakeCamera("StageCamera", Target);
@@ -446,6 +450,7 @@ namespace DeviceForge.Client
         {
             if (_live == null) return;
             float now = Time.unscaledTime, dt = Time.unscaledDeltaTime;
+            SizeToViews(now);
 
             if (_faceStart >= 0)
             {
@@ -622,11 +627,99 @@ namespace DeviceForge.Client
             return tex;
         }
 
+        /// <summary>
+        /// An element showing the turntable (square, scaled to fit). Every view is tracked: the render texture follows
+        /// the largest one on screen (in physical pixels), and the stage camera idles while none is attached.
+        /// Show the turntable only through this (a raw Background.FromRenderTexture(Target) would go stale when idle).
+        /// </summary>
         public static VisualElement View(RenderTexture rt)
         {
             var e = new VisualElement();
             e.style.backgroundImage = Background.FromRenderTexture(rt);
+            e.style.backgroundSize = new StyleBackgroundSize(new BackgroundSize(BackgroundSizeType.Contain));
+            e.RegisterCallback<AttachToPanelEvent>(_ => { Views.Add(e); _everViewed = true; _viewsDirty = true; });
+            e.RegisterCallback<DetachFromPanelEvent>(_ => { Views.Remove(e); _viewsDirty = true; });
+            e.RegisterCallback<GeometryChangedEvent>(_ => _viewsDirty = true);
             return e;
+        }
+
+        // ------------------------------------------------------------------ render texture size (mobile memory, sharpness)
+
+        private const int MinSide = 128;
+        /// <summary>Largest texture side: 1024 on phones and tablets, 2048 on desktops (and never above the GPU's limit).</summary>
+        private static int MaxSide { get { return Mathf.Min(Application.isMobilePlatform ? 1024 : 2048, Mathf.Max(256, SystemInfo.maxTextureSize)); } }
+        /// <summary>MSAA: 4x on handhelds (cheap on tile GPUs, half the memory of 8x), 8x on desktops.</summary>
+        private static int Msaa { get { return Application.isMobilePlatform ? 4 : 8; } }
+
+        private static readonly HashSet<VisualElement> Views = new HashSet<VisualElement>();
+        private static bool _everViewed, _viewsDirty = true;
+        private float _nextSizeCheck, _shrinkSince = -1, _idleSince = -1;
+        private float _lastScale;
+
+        /// <summary>The side (px) the largest attached view needs right now, or 0 when no view is on screen.</summary>
+        public static int NeededSide()
+        {
+            float need = 0;
+            foreach (var v in Views)
+            {
+                if (v.panel == null) continue;
+                var wb = v.worldBound;
+                if (float.IsNaN(wb.width) || wb.width < 2 || wb.height < 2) continue;
+                need = Mathf.Max(need, Mathf.Min(wb.width, wb.height));   // contain: the image is the shorter side
+            }
+            if (need <= 0) return 0;
+            float px = need * Mathf.Max(0.1f, Layout.Scale);
+            return Mathf.Clamp(Mathf.CeilToInt(px / 64f) * 64, MinSide, MaxSide);
+        }
+
+        /// <summary>
+        /// Grows the texture at once (after a short settle) when a bigger view appears, shrinks it after 1.5 s when the
+        /// big view is gone, and idles the camera when no view has been on screen for a second.
+        /// </summary>
+        private void SizeToViews(float now)
+        {
+            if (Target == null || _cam == null) return;
+            if (!Mathf.Approximately(_lastScale, Layout.Scale)) { _lastScale = Layout.Scale; _viewsDirty = true; }
+            if (!_viewsDirty && now < _nextSizeCheck) return;
+            _viewsDirty = false;
+            _nextSizeCheck = now + 0.25f;
+
+            int need = NeededSide();
+            if (need == 0)
+            {
+                if (_everViewed)
+                {
+                    if (_idleSince < 0) _idleSince = now;
+                    if (now - _idleSince > 1f && _cam.enabled) _cam.enabled = false;
+                }
+                _shrinkSince = -1;
+                return;
+            }
+            _idleSince = -1;
+            if (!_cam.enabled) _cam.enabled = true;
+
+            int cur = Target.width;
+            if (need > cur) { Resize(need); _shrinkSince = -1; }
+            else if (need < cur * 0.7f)
+            {
+                if (_shrinkSince < 0) _shrinkSince = now;
+                if (now - _shrinkSince > 1.5f) { Resize(need); _shrinkSince = -1; }
+            }
+            else _shrinkSince = -1;
+        }
+
+        /// <summary>Resizes the same RenderTexture object in place, so every view's background keeps pointing at it.</summary>
+        private void Resize(int side)
+        {
+            if (Target == null || (Target.width == side && Target.height == side)) return;
+            var active = RenderTexture.active == Target;
+            if (active) RenderTexture.active = null;
+            Target.Release();
+            Target.width = side; Target.height = side;
+            Target.antiAliasing = Msaa;
+            Target.Create();
+            if (_cam != null) _cam.Render();   // no empty frame in between
+            foreach (var v in Views) v.MarkDirtyRepaint();
         }
     }
 }

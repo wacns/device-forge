@@ -91,6 +91,14 @@ namespace DeviceForge.Client.Screens
         public int HoverId = -1, HighlightId = -1;
         public Action<int, Vector2> HoverChanged;
         public Action<int> Clicked;
+        /// <summary>
+        /// Touch (LAYOUT §4.4): a tap reports every dot within 22 u of the finger (a 44 u hit; dots that close form one
+        /// cluster), nearest first, with the nearest dot's position; an empty list means the tap missed (close the callout).
+        /// Hover and Clicked are not used then.
+        /// </summary>
+        public Action<List<int>, Vector2> Tapped;
+        /// <summary>Fewer axis ticks on a narrow plot (phones): about one per 110 u across and one per 60 u up.</summary>
+        public bool Sparse;
 
         private float _move = 1, _pop = 99;
         private readonly VisualElement _overlay;
@@ -113,14 +121,21 @@ namespace DeviceForge.Client.Screens
             _xTitle.style.letterSpacing = 1.5f; _yTitle.style.letterSpacing = 1.5f;
             _overlay.Add(_xTitle); _overlay.Add(_yTitle); _overlay.Add(_lineTag); _overlay.Add(_refTag);
 
-            RegisterCallback<GeometryChangedEvent>(_ => LayoutLabels());
-            RegisterCallback<PointerMoveEvent>(e => PointerAt(e.localPosition));
+            RegisterCallback<GeometryChangedEvent>(_ => { if (Sparse) Ticks(); LayoutLabels(); Redraw(); });
+            RegisterCallback<PointerMoveEvent>(e => { if (Tapped == null || !Layout.Touch) PointerAt(e.localPosition); });
             RegisterCallback<PointerLeaveEvent>(_ =>
             {
+                if (Tapped != null && Layout.Touch) return;
                 if (HoverId != -1) { HoverId = -1; Redraw(); }
                 HoverChanged?.Invoke(-1, Vector2.zero);
             });
-            RegisterCallback<PointerDownEvent>(_ => { if (HoverId >= 0) Clicked?.Invoke(HoverId); });
+            RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (Tapped != null && Layout.Touch) return;
+                if (HoverId >= 0) Clicked?.Invoke(HoverId);
+            });
+            // touch: a tap (a click, so a scroll that starts on the chart does not open anything)
+            RegisterCallback<ClickEvent>(e => { if (Tapped != null && Layout.Touch) TapAt(e.localPosition); });
         }
 
         public Rect Plot()
@@ -156,12 +171,7 @@ namespace DeviceForge.Client.Screens
         /// <summary>Call after filling Dots and the ranges. Animate slides moved dots and pops new ones.</summary>
         public void Commit(bool animate)
         {
-            _xt = MarketDraw.NiceTicks(XMin, XMax, 6);
-            _yt = MarketDraw.NiceTicks(YMin, YMax, 5);
-            Sync(_xLabels, _xt.Count, Theme.TextFaint);
-            Sync(_yLabels, _yt.Count, Theme.TextFaint);
-            for (int i = 0; i < _xt.Count; i++) _xLabels[i].text = "$" + _xt[i].ToString("0");
-            for (int i = 0; i < _yt.Count; i++) _yLabels[i].text = _yt[i].ToString("0");
+            Ticks();
             _xTitle.text = XTitle; _yTitle.text = YTitle;
             _lineTag.text = Slope.HasValue ? "MEDIAN VALUE" : HLine.HasValue ? HLineLabel : "";
             _refTag.text = float.IsNaN(RefPrice) ? "" : "REF $" + RefPrice.ToString("0");
@@ -195,6 +205,20 @@ namespace DeviceForge.Client.Screens
                 Tween.To(total, k => { _move = Tween.OutCubic(Mathf.Clamp01(k * total / 0.55f)); _pop = k * total; LayoutLabels(); Redraw(); }, Tween.Linear, null, 0, this);
             }
             else { _move = 1; _pop = 99; LayoutLabels(); Redraw(); }
+        }
+
+        private void Ticks()
+        {
+            var pr0 = Plot();
+            bool known = contentRect.width > 10;
+            int nx = Sparse && known ? Mathf.Clamp(Mathf.FloorToInt(pr0.width / 110), 3, 6) : 6;
+            int ny = Sparse && known ? Mathf.Clamp(Mathf.FloorToInt(pr0.height / 60), 2, 5) : 5;
+            _xt = MarketDraw.NiceTicks(XMin, XMax, nx);
+            _yt = MarketDraw.NiceTicks(YMin, YMax, ny);
+            Sync(_xLabels, _xt.Count, Theme.TextFaint);
+            Sync(_yLabels, _yt.Count, Theme.TextFaint);
+            for (int i = 0; i < _xt.Count; i++) _xLabels[i].text = "$" + _xt[i].ToString("0");
+            for (int i = 0; i < _yt.Count; i++) _yLabels[i].text = _yt[i].ToString("0");
         }
 
         private void Sync(List<Label> list, int n, Color c)
@@ -260,6 +284,31 @@ namespace DeviceForge.Client.Screens
                 d.Tag.style.top = y;
                 d.Tag.style.opacity = PopScale(d) > 0.2f ? 1 : 0;
             }
+        }
+
+        private void TapAt(Vector2 lp)
+        {
+            var hits = new List<KeyValuePair<float, Dot>>();
+            foreach (var d in Dots)
+            {
+                float dd = (DotPx(d) - lp).sqrMagnitude;
+                if (dd <= 22 * 22) hits.Add(new KeyValuePair<float, Dot>(dd, d));
+            }
+            hits.Sort((a, b) => a.Key.CompareTo(b.Key));
+            var ids = new List<int>();
+            Vector2 at = lp;
+            if (hits.Count > 0)
+            {
+                // the cluster: the nearest dot and every dot within 44 u of it
+                var c = DotPx(hits[0].Value);
+                at = c;
+                foreach (var d in Dots) if ((DotPx(d) - c).sqrMagnitude <= 44 * 44) ids.Add(d.Id);
+                ids.Remove(hits[0].Value.Id);
+                ids.Insert(0, hits[0].Value.Id);
+            }
+            int best = ids.Count > 0 ? ids[0] : -1;
+            if (best != HoverId) { HoverId = best; Redraw(); }
+            Tapped?.Invoke(ids, at);
         }
 
         private void PointerAt(Vector2 lp)
@@ -378,17 +427,30 @@ namespace DeviceForge.Client.Screens
 
         public MarketDemandChart()
         {
-            _peakTag = MarketDraw.TinyLabel(Theme.Warn, 11);
+            _peakTag = MarketDraw.TinyLabel(Theme.Warn);
             Add(_peakTag);
+            // mouse: hover reads a week. Touch: a tap or a drag reads it and the readout stays until the next tap
+            // (a second tap on the same week clears it); LAYOUT §5.1 "chart point details: tap".
+            pickingMode = PickingMode.Position;
             RegisterCallback<PointerMoveEvent>(e =>
             {
-                var r = contentRect;
-                if (Values.Count < 2 || r.width < 2) return;
-                int i = Mathf.Clamp(Mathf.RoundToInt((e.localPosition.x - 3) / Mathf.Max(1, r.width - 6) * (Values.Count - 1)), 0, Values.Count - 1);
-                if (i != HoverIndex) { HoverIndex = i; Redraw(); HoverChanged?.Invoke(i); }
+                if (Layout.Touch && e.pressedButtons == 0) return;
+                At(e.localPosition.x, false);
             });
-            RegisterCallback<PointerLeaveEvent>(_ => { HoverIndex = -1; Redraw(); HoverChanged?.Invoke(-1); });
+            RegisterCallback<PointerDownEvent>(e => { if (!Layout.Touch) At(e.localPosition.x, false); });
+            // touch: a tap (not a scroll) reads a week; a second tap on it clears the readout
+            RegisterCallback<ClickEvent>(e => { if (Layout.Touch) At(e.localPosition.x, true); });
+            RegisterCallback<PointerLeaveEvent>(_ => { if (Layout.Touch) return; HoverIndex = -1; Redraw(); HoverChanged?.Invoke(-1); });
             RegisterCallback<GeometryChangedEvent>(_ => PlaceTags());
+        }
+
+        private void At(float x, bool toggle)
+        {
+            var r = contentRect;
+            if (Values.Count < 2 || r.width < 2) return;
+            int i = Mathf.Clamp(Mathf.RoundToInt((x - 3) / Mathf.Max(1, r.width - 6) * (Values.Count - 1)), 0, Values.Count - 1);
+            if (toggle && i == HoverIndex) i = -1;
+            if (i != HoverIndex) { HoverIndex = i; Redraw(); HoverChanged?.Invoke(i); }
         }
 
         public void Set(IList<float> v, int startWeek)
@@ -422,7 +484,7 @@ namespace DeviceForge.Client.Screens
             for (int i = 1; i < Values.Count; i++)
             {
                 if (Market.WeekOfYear(StartWeek + i) != 1) continue;
-                if (yi >= _years.Count) { var l = MarketDraw.TinyLabel(Theme.TextFaint, 11); Add(l); _years.Add(l); }
+                if (yi >= _years.Count) { var l = MarketDraw.TinyLabel(Theme.TextFaint); Add(l); _years.Add(l); }
                 var lab = _years[yi++];
                 lab.text = Market.YearOf(StartWeek + i).ToString();
                 lab.style.display = DisplayStyle.Flex;

@@ -14,13 +14,14 @@ namespace DeviceForge.Client.Screens
         public static VisualElement Header(string caps, string note = null, Color? capsColor = null)
         {
             var row = Kit.Row(10);
-            row.style.marginBottom = 12;
+            row.style.marginBottom = Theme.Sp(12);
             row.Add(Kit.Caps(caps, capsColor ?? Theme.TextDim));
             row.Add(Kit.Spacer());
             if (!string.IsNullOrEmpty(note))
             {
                 var n = Kit.Dim(note, Theme.FsTiny);
                 n.name = "note";
+                n.style.flexShrink = 1;
                 row.Add(n);
             }
             return row;
@@ -136,6 +137,14 @@ namespace DeviceForge.Client.Screens
         }
 
         /// <summary>Trait effect text, and whether the simulation applies it yet.</summary>
+        /// <summary>The trait line for a lead: Frugal names the part family it makes cheaper.</summary>
+        public static string TraitEffect(Lead l, out bool active)
+        {
+            string t = TraitEffect(l != null ? l.Trait : null, out active);
+            if (l != null && l.Trait == "Frugal") t = "Unit cost −4% on " + Defs.Track(Game.FrugalFamily(l)).Name.ToLowerInvariant() + " parts";
+            return t;
+        }
+
         public static string TraitEffect(string trait, out bool active)
         {
             active = false;
@@ -143,12 +152,12 @@ namespace DeviceForge.Client.Screens
             {
                 case "Showman": active = true; return "Launch hype +0.02 for the first 4 weeks of every launch";
                 case "Perfectionist": active = true; return "Defect rate −20% on new products";
-                case "Thermal Whisperer": return "Cooling parts work 8% better";
-                case "Packer": return "Auto-arrange frees 1-2 more board cells";
-                case "Frugal": return "Unit cost −4% on one part family";
-                case "Steady Hands": return "Fewer defects on a new tier's first batch";
-                case "Night Owl": return "Crunch costs less morale";
-                case "Ex-Kobbel": return "Kobbel's next move shows 4 weeks early";
+                case "Thermal Whisperer": active = true; return "Cooling parts work 8% better";
+                case "Packer": active = true; return "Auto-arrange tries more layouts (often 1-2 more battery cells)";
+                case "Frugal": active = true; return "Unit cost −4% on one part family";
+                case "Steady Hands": active = true; return "New-tier defect penalty halved (+12.5% instead of +25%)";
+                case "Night Owl": active = true; return "Crunch costs 0.05 morale instead of 0.1";
+                case "Ex-Kobbel": active = true; return "Kobbel's next release shows up to 4 weeks early";
                 default: return "";
             }
         }

@@ -26,7 +26,7 @@ namespace DeviceForge.Client.Screens
             var row = new VisualElement();
             row.style.flexDirection = FlexDirection.Row;
             row.style.alignItems = Align.Center;
-            row.style.marginBottom = 10;
+            row.style.marginBottom = Theme.Sp(10);
             row.style.minHeight = 22;
             var bar = new VisualElement();
             bar.style.width = 3; bar.style.height = 14; bar.style.backgroundColor = accent; bar.style.marginRight = 8;
@@ -42,11 +42,20 @@ namespace DeviceForge.Client.Screens
                 link.style.alignItems = Align.Center;
                 link.AddToClassList("df-row");
                 link.style.paddingTop = 2; link.style.paddingBottom = 2; link.style.paddingLeft = 8; link.style.paddingRight = 6;
+                // a 44 u hit on touch classes: the header row grows to it and gives up its bottom margin
+                if (!Layout.Wide || Layout.Touch)
+                {
+                    link.style.minHeight = Theme.T.MinTarget; link.style.minWidth = Theme.T.MinTarget;
+                    link.style.marginRight = -6;
+                    row.style.marginBottom = 0;
+                    row.style.marginTop = -6;
+                }
+                else link.style.minHeight = Layout.MinTarget;   // mouse on Wide: the 24 u floor
                 link.Add(Kit.Display(openText, Theme.FsTiny, Theme.TextDim));
                 var ic = new Icon(IconKind.Arrow, 14, Theme.TextDim);
                 ic.style.marginLeft = 4;
                 link.Add(ic);
-                link.RegisterCallback<ClickEvent>(_ => { Sfx.Click(); shell.Show(id); });
+                Kit.Click(link, () => shell.Show(id));
                 row.Add(link);
             }
             return row;
@@ -106,7 +115,7 @@ namespace DeviceForge.Client.Screens
         {
             foreach (var c in _cards)
             {
-                c.Root.style.marginBottom = 12;
+                c.Root.style.marginBottom = Theme.T.Gap;
                 host.Add(c.Root);
             }
             _first = true;
@@ -214,11 +223,11 @@ namespace DeviceForge.Client.Screens
                 var s = _steps[i];
                 var r = new VisualElement();
                 r.AddToClassList("df-row");
-                r.style.paddingLeft = 6; r.style.paddingRight = 6; r.style.paddingTop = 7; r.style.paddingBottom = 7;
+                r.style.paddingLeft = 6; r.style.paddingRight = 6; r.style.paddingTop = Layout.Compact ? 4 : 7; r.style.paddingBottom = Layout.Compact ? 4 : 7;
                 r.style.marginLeft = -6; r.style.marginRight = -6;
                 r.Add(HomeCards.Badge(s.Icon, s.Color, 28));
                 var l = Kit.Text(s.Text, Theme.FsSmall, i == 0 ? Theme.Text : Theme.Hex(0xC9D0D8));
-                l.style.marginLeft = 12; l.style.flexShrink = 1; l.style.flexGrow = 1;
+                l.style.marginLeft = Theme.Sp(12) + 2; l.style.flexShrink = 1; l.style.flexGrow = 1;
                 r.Add(l);
                 var go = new Icon(IconKind.Arrow, 16, Theme.TextFaint);
                 go.style.marginLeft = 8;
@@ -228,9 +237,8 @@ namespace DeviceForge.Client.Screens
                 var step = s;
                 r.RegisterCallback<PointerEnterEvent>(_ => go.SetColor(Theme.Amber));
                 r.RegisterCallback<PointerLeaveEvent>(_ => go.SetColor(Theme.TextFaint));
-                r.RegisterCallback<ClickEvent>(_ =>
+                Kit.Click(r, () =>
                 {
-                    Sfx.Click();
                     if (step.Action != null) step.Action(Shell); else Shell.Show(step.Screen);
                 });
                 Kit.Tip(r, () => idx < _steps.Count ? _steps[idx].Tip : null);
@@ -281,10 +289,14 @@ namespace DeviceForge.Client.Screens
                 top.Add(HomeCards.Badge(IconKind.Warn, Theme.Warn, 28));
                 var title = Kit.Strong(TypeName(d.Type), Theme.Fs);
                 title.style.marginLeft = 12;
+                title.style.flexShrink = 1; title.style.minWidth = 0;   // the fuse keeps its width; a long name ellipsizes
+                title.style.overflow = Overflow.Hidden; title.style.textOverflow = TextOverflow.Ellipsis; title.style.whiteSpace = WhiteSpace.NoWrap;
                 top.Add(title);
                 top.Add(Kit.Spacer());
                 var fuseCol = new VisualElement();
                 fuseCol.style.width = 92;
+                fuseCol.style.marginLeft = 8;
+                fuseCol.style.flexShrink = 0;
                 var fl = Kit.Display("", Theme.FsTiny, Theme.TextDim);
                 fl.style.unityTextAlign = TextAnchor.MiddleRight;
                 fuseCol.Add(fl);
@@ -303,11 +315,11 @@ namespace DeviceForge.Client.Screens
                 top.Add(fuseCol);
                 box.Add(top);
                 var text = Kit.Text(d.Text, Theme.FsSmall, Theme.Hex(0xC9D0D8));
-                text.style.marginTop = 8; text.style.marginLeft = 40;
+                text.style.marginTop = 8; text.style.marginLeft = Layout.Compact ? 0 : 40;
                 box.Add(text);
                 var opts = g.DilemmaOptions(d);
                 var bottom = Row();
-                bottom.style.marginTop = 10; bottom.style.marginLeft = 40;
+                bottom.style.marginTop = 10; bottom.style.marginLeft = Layout.Compact ? 0 : 40;
                 var names = new List<string>();
                 foreach (var o in opts) names.Add(o.Label);
                 var ol = Kit.Dim(string.Join("  ·  ", names.ToArray()), Theme.FsTiny);
@@ -352,8 +364,10 @@ namespace DeviceForge.Client.Screens
                 r.Add(Kit.Spacer());
                 if (o.Cost > 0) r.Add(Kit.Chip(Game.Money(o.Cost), Theme.Amber));
                 if (o.Odds < 1) r.Add(Ml(Kit.Chip((o.Odds * 100).ToString("0") + "%", Theme.Warn), 6));
+                Kit.Hit(r);
                 r.RegisterCallback<ClickEvent>(_ =>
                 {
+                    if (Kit.ConsumeSwallow(r)) return;
                     Sfx.Stamp();
                     g.ChooseDilemma(id, idx);
                     shell.CloseModal(modal);
@@ -394,7 +408,7 @@ namespace DeviceForge.Client.Screens
             tiles.style.marginTop = 12;
             tiles.style.alignItems = Align.Stretch;
             tiles.Add(Tile(g, 0, "Small stand", 3));
-            tiles.Add(Ml(Tile(g, 1, "Large stand", 8), 10));
+            tiles.Add(Ml(Tile(g, 1, "Large stand", 8), Theme.T.Gap));
             card.Add(tiles);
             var skip = Kit.Button("Skip this year", () =>
             {
@@ -415,7 +429,7 @@ namespace DeviceForge.Client.Screens
             t.AddToClassList("df-card");
             t.AddToClassList("df-card--hover");
             t.style.flexGrow = 1; t.style.flexBasis = 0;
-            Kit.Pad(t, 12);
+            Kit.Pad(t, Layout.Compact ? 10 : 12);
             t.style.backgroundColor = Theme.Raised;
             t.Add(Kit.Caps(name));
             var price = Kit.Display(Game.Money(cost), Theme.FsBig, can ? Theme.Text : Theme.TextFaint, true);
@@ -428,8 +442,10 @@ namespace DeviceForge.Client.Screens
             Kit.Tip(t, () => can
                 ? "Every product on sale gains " + awareness + " points of awareness in week 40, and your devices launched this year become eligible for the awards."
                 : "Not enough cash: this would take you past the overdraft floor (" + Game.Money(g.OverdraftFloor) + ").");
+            Kit.Hit(t);
             t.RegisterCallback<ClickEvent>(_ =>
             {
+                if (Kit.ConsumeSwallow(t)) return;
                 string err;
                 if (g.BuyExpoStand(size, out err))
                 {
@@ -493,12 +509,14 @@ namespace DeviceForge.Client.Screens
             box.style.alignItems = Align.Stretch;
             box.style.marginLeft = -8; box.style.marginRight = -8; box.style.paddingLeft = 8; box.style.paddingRight = 8;
             box.style.paddingTop = 6; box.style.paddingBottom = 8;
-            box.RegisterCallback<ClickEvent>(_ =>
+            Kit.Click(box, () =>
             {
-                Sfx.Click();
                 Session.SelectedProductId = pid;
                 if (Flows.OpenProduct != null) Flows.OpenProduct(Shell, pid); else Shell.Show(ScreenId.Products);
             });
+            // On touch a tap opens the product, so the per-figure tips fold into one row tip (long-press). LAYOUT §5.2
+            bool touch = Layout.Touch;
+            if (touch) Kit.Tip(box, () => RowTip(g, p));
 
             // line 1: shell colour, name, review, units a week
             var top = Row();
@@ -513,7 +531,7 @@ namespace DeviceForge.Client.Screens
             {
                 var rc = Kit.Chip(p.Review.R.ToString("0.0"), Theme.RatingColor(p.Review.R));
                 rc.style.marginLeft = 10;
-                Kit.Tip(rc, () => "Launch review " + p.Review.R.ToString("0.0") + ". Shelf appeal now " + p.Reff.ToString("0.0") + ": it slides as newer devices raise the bar in its band.");
+                if (!touch) Kit.Tip(rc, () => "Launch review " + p.Review.R.ToString("0.0") + ". Shelf appeal now " + p.Reff.ToString("0.0") + ": it slides as newer devices raise the bar in its band.");
                 top.Add(rc);
             }
             if (p.Stage == (int)ProductStage.Clearance) top.Add(Ml(Kit.Chip("Clearance", Theme.Warn), 6));
@@ -521,43 +539,29 @@ namespace DeviceForge.Client.Screens
             var units = Kit.Display("0", 22, Theme.Text, true);
             top.Add(units);
             top.Add(Ml(Kit.Dim("/wk", Theme.FsTiny), 4));
-            Kit.Tip(units, () =>
-            {
-                string t = "Units sold last week. Average over 4 weeks: " + Game.Units(g.AvgUnits(p, 4)) + ".";
-                if (p.PeakWeek >= 0) t += " Best week: " + Game.Units(p.PeakUnits) + " (" + Game.DateString(p.PeakWeek) + ").";
-                t += " " + Game.Units(p.Units) + " sold in all for " + Game.Money(p.Revenue) + ".";
-                return t;
-            });
+            if (!touch) Kit.Tip(units, () => UnitsTip(g, p));
             box.Add(top);
 
             // line 2: sparkline, stock gauge and price
             var mid = Row();
             mid.style.marginTop = 8;
             var spark = new LineChart { Color = Theme.Company(g.S.CompanyColor), Area = true, LineWidth = 2, Min = 0 };
-            spark.style.width = 150; spark.style.height = 34; spark.style.flexShrink = 0;
-            Kit.Tip(spark, () => "Weekly units for the last " + Math.Min(12, p.Weekly.Count) + " weeks.");
+            spark.style.width = Layout.Compact ? 84 : Layout.Regular ? 110 : 150; spark.style.height = 34; spark.style.flexShrink = 0;
+            if (!touch) Kit.Tip(spark, () => "Weekly units for the last " + Math.Min(12, p.Weekly.Count) + " weeks.");
             mid.Add(spark);
             var stockCol = new VisualElement();
-            stockCol.style.flexGrow = 1; stockCol.style.marginLeft = 16;
+            stockCol.style.flexGrow = 1; stockCol.style.flexShrink = 1; stockCol.style.marginLeft = Theme.Sp(16) + 2;
             var stockText = Kit.Text("", Theme.FsSmall, Theme.Text);
             stockCol.Add(stockText);
             var stockBar = new Kit.Bar(Theme.Lime, 5);
             stockBar.style.marginTop = 5;
             stockCol.Add(stockBar);
-            Kit.Tip(stockCol, () =>
-            {
-                double wos = g.WeeksOfStock(p);
-                string t = Game.Units(p.Stock) + " units on hand";
-                if (p.Weekly.Count > 0 && wos < 90) t += ", about " + wos.ToString("0.0") + " weeks at the current rate";
-                t += ". A restock of 10k takes " + HomeCards.Plural(g.LeadTime(10000, false), "week") + ".";
-                foreach (var b in p.Batches) t += " " + Game.Units(b.Units) + " arrive " + Game.DateString(b.ArrivalWeek) + ".";
-                if (p.BulkReserved > 0) t += " " + Game.Units(p.BulkReserved) + " are promised to a bulk order.";
-                return t;
-            });
+            if (!touch) Kit.Tip(stockCol, () => StockTip(g, p));
             mid.Add(stockCol);
             var price = Kit.Display(Game.Money(p.Price), Theme.Fs, Theme.TextDim);
-            price.style.marginLeft = 14;
-            Kit.Tip(price, () => "Shelf price. Unit cost " + Game.Money(p.UnitCost) + ", so about " + Game.Money(p.Price * (1 - Defs.ChannelCut) - p.UnitCost) + " margin a unit after the retailer's cut.");
+            price.style.marginLeft = Theme.Sp(14);
+            price.style.flexShrink = 0;
+            if (!touch) Kit.Tip(price, () => PriceTip(p));
             mid.Add(price);
             box.Add(mid);
 
@@ -603,6 +607,37 @@ namespace DeviceForge.Client.Screens
             });
             return box;
         }
+        private static string UnitsTip(Game g, Product p)
+        {
+            string t = "Units sold last week. Average over 4 weeks: " + Game.Units(g.AvgUnits(p, 4)) + ".";
+            if (p.PeakWeek >= 0) t += " Best week: " + Game.Units(p.PeakUnits) + " (" + Game.DateString(p.PeakWeek) + ").";
+            t += " " + Game.Units(p.Units) + " sold in all for " + Game.Money(p.Revenue) + ".";
+            return t;
+        }
+
+        private static string StockTip(Game g, Product p)
+        {
+            double wos = g.WeeksOfStock(p);
+            string t = Game.Units(p.Stock) + " units on hand";
+            if (p.Weekly.Count > 0 && wos < 90) t += ", about " + wos.ToString("0.0") + " weeks at the current rate";
+            t += ". A restock of 10k takes " + HomeCards.Plural(g.LeadTime(10000, false), "week") + ".";
+            foreach (var b in p.Batches) t += " " + Game.Units(b.Units) + " arrive " + Game.DateString(b.ArrivalWeek) + ".";
+            if (p.BulkReserved > 0) t += " " + Game.Units(p.BulkReserved) + " are promised to a bulk order.";
+            return t;
+        }
+
+        private static string PriceTip(Product p)
+        {
+            return "Shelf price " + Game.Money(p.Price) + ". Unit cost " + Game.Money(p.UnitCost) + ", so about " + Game.Money(p.Price * (1 - Defs.ChannelCut) - p.UnitCost) + " margin a unit after the retailer's cut.";
+        }
+
+        /// <summary>Touch: everything the per-figure hover tips say, in one long-press tip on the row.</summary>
+        private static string RowTip(Game g, Product p)
+        {
+            string t = p.Name + ". ";
+            if (p.Review != null) t += "Launch review " + p.Review.R.ToString("0.0") + "; shelf appeal now " + p.Reff.ToString("0.0") + ". ";
+            return t + UnitsTip(g, p) + " " + StockTip(g, p) + " " + PriceTip(p) + " Tap to open it.";
+        }
     }
 
     // ==================================================================== Research bays
@@ -645,17 +680,20 @@ namespace DeviceForge.Client.Screens
                 var row = new VisualElement();
                 row.AddToClassList("df-row");
                 row.style.marginLeft = -8; row.style.marginRight = -8; row.style.paddingLeft = 8; row.style.paddingRight = 8;
-                row.RegisterCallback<ClickEvent>(_ => { Sfx.Click(); Shell.Show(ScreenId.Research); });
+                Kit.Click(row, () => { if (Shell.Current != ScreenId.Research) Shell.Show(ScreenId.Research); });
                 if (i > 0) row.style.marginTop = 2;
                 if (bay.Track < 0)
                 {
                     row.Add(HomeCards.Badge(IconKind.Warn, Theme.Warn, 28));
                     var c = Kit.Col(2);
-                    c.style.marginLeft = 12; c.style.flexGrow = 1; c.style.flexShrink = 1;
+                    c.style.marginLeft = Theme.Sp(12) + 2; c.style.flexGrow = 1; c.style.flexShrink = 1;
                     c.Add(Kit.Strong("Bay " + (i + 1) + " is idle", Theme.FsSmall, Theme.Warn));
                     c.Add(Kit.Dim("Research points are lost until it has a project.", Theme.FsTiny));
                     row.Add(c);
-                    row.Add(Kit.Button("Choose", () => Shell.Show(ScreenId.Research), Kit.BtnKind.Normal, true));
+                    // the whole row opens Research; the button is the visible affordance (its click bubbles to the row)
+                    var choose = Kit.Button("Choose", () => { if (Shell.Current != ScreenId.Research) Shell.Show(ScreenId.Research); }, Kit.BtnKind.Normal, true);
+                    choose.style.flexShrink = 0;
+                    row.Add(choose);
                     card.Add(row);
                     continue;
                 }
@@ -663,10 +701,10 @@ namespace DeviceForge.Client.Screens
                 var track = Defs.Track((TrackId)bay.Track);
                 row.Add(HomeCards.Badge(IconKind.Flask, Theme.Teal, 28));
                 var col = new VisualElement();
-                col.style.marginLeft = 12; col.style.flexGrow = 1; col.style.flexShrink = 1;
+                col.style.marginLeft = Theme.Sp(12) + 2; col.style.flexGrow = 1; col.style.flexShrink = 1;
                 var line = Row();
                 line.Add(Kit.Strong(td != null ? td.Name : track.Name, Theme.FsSmall));
-                line.Add(Ml(Kit.Dim(track.Name + " · tier " + bay.Tier, Theme.FsTiny), 8));
+                line.Add(Ml(Kit.Dim(Layout.Compact ? "T" + bay.Tier : track.Name + " · tier " + bay.Tier, Theme.FsTiny), 8));
                 line.Add(Kit.Spacer());
                 var pct = Kit.Display("", Theme.FsSmall, Theme.Teal, true);
                 line.Add(pct);
@@ -742,10 +780,10 @@ namespace DeviceForge.Client.Screens
                 row.style.marginLeft = -8; row.style.marginRight = -8; row.style.paddingLeft = 8; row.style.paddingRight = 8;
                 if (!first) row.style.marginTop = 2;
                 first = false;
-                row.RegisterCallback<ClickEvent>(_ => { Sfx.Click(); Shell.Show(ScreenId.Offers); });
+                Kit.Click(row, () => Shell.Show(ScreenId.Offers));
                 row.Add(HomeCards.Badge(o.Type == (int)OfferType.BridgeInvestor ? IconKind.Cash : IconKind.Offers, o.Accepted ? Theme.Lime : Theme.Amber, 28));
                 var col = new VisualElement();
-                col.style.marginLeft = 12; col.style.flexGrow = 1; col.style.flexShrink = 1;
+                col.style.marginLeft = Theme.Sp(12) + 2; col.style.flexGrow = 1; col.style.flexShrink = 1;
                 var line = Row();
                 line.Add(Kit.Strong(o.Counterparty, Theme.FsSmall));
                 if (!o.Accepted) line.Add(Ml(Kit.Dim(Game.TemperamentNames[Mathf.Clamp(o.Temperament, 0, 2)], Theme.FsTiny), 8));
@@ -795,7 +833,7 @@ namespace DeviceForge.Client.Screens
         protected override string Sig(Game g)
         {
             string why;
-            return g.S.Facility + ":" + g.CanUpgradeFacility(out why) + ":" + Pip.Enabled;
+            return g.S.Facility + ":" + g.CanUpgradeFacility(out why) + ":" + Pip.Enabled + ":" + Layout.Class;
         }
 
         protected override void Fill(VisualElement card, Game g)
@@ -813,29 +851,36 @@ namespace DeviceForge.Client.Screens
             Kit.Tip(cashCol, () => "Cash " + Game.Money(Session.G.S.Cash) + ". Burn about " + Game.Money(Session.G.S.ExpenseAvg) + " a week. Overdraft floor " + Game.Money(Session.G.OverdraftFloor) + ".");
             top.Add(cashCol);
             var chart = new LineChart { Color = Theme.Lime, Area = true, LineWidth = 2, RefLine = 0, RefColor = Theme.Red };
-            chart.style.flexGrow = 1; chart.style.height = 46; chart.style.marginLeft = 18;
+            chart.style.flexGrow = 1; chart.style.height = 46; chart.style.marginLeft = Theme.Sp(18) + 4;
             Kit.Tip(chart, () => "Cash at the end of each of the last 26 weeks. The dashed line is zero.");
             top.Add(chart);
             card.Add(top);
 
-            // three small figures
-            var stats = Row();
-            stats.style.marginTop = 14;
-            stats.style.alignItems = Align.FlexStart;
-            var rev = Figure(stats, "Revenue, 52 wks", Theme.Text, () => "Revenue over the last 52 weeks. Lifetime: " + Game.Money(Session.G.S.Life.Revenue) + ".");
-            var rp = Figure(stats, "Research", Theme.Teal, () => "Research points a week from the founder and " + Session.G.S.Engineers + " engineers.");
-            var team = Figure(stats, "Engineers", Theme.Text, () => Session.G.S.Engineers + " engineers beside the founder, and " + HomeCards.Plural(Session.G.S.Leads.Count, "lead") + ". The " + Session.G.Facility.Name + " has room for " + Session.G.Facility.StaffCap + " engineers. Payroll " + Game.Money(Session.G.WeeklyPayroll()) + " a week.");
-            card.Add(stats);
+            // three small figures (cut on Compact: they live on Company and Finance, LAYOUT §4.1)
+            bool compact = Layout.Compact;
+            Label rev = null, rp = null, team = null;
+            if (!compact)
+            {
+                var stats = Row();
+                stats.style.marginTop = 14;
+                stats.style.alignItems = Align.FlexStart;
+                rev = Figure(stats, "Revenue, 52 wks", Theme.Text, () => "Revenue over the last 52 weeks. Lifetime: " + Game.Money(Session.G.S.Life.Revenue) + ".");
+                rp = Figure(stats, "Research", Theme.Teal, () => "Research points a week from the founder and " + Session.G.S.Engineers + " engineers.");
+                team = Figure(stats, "Engineers", Theme.Text, () => Session.G.S.Engineers + " engineers beside the founder, and " + HomeCards.Plural(Session.G.S.Leads.Count, "lead") + ". The " + Session.G.Facility.Name + " has room for " + Session.G.Facility.StaffCap + " engineers. Payroll " + Game.Money(Session.G.WeeklyPayroll()) + " a week.");
+                card.Add(stats);
+            }
 
             // the next facility
             var fac = g.Facility;
             var facRow = new VisualElement();
-            facRow.style.marginTop = 14; facRow.style.paddingTop = 12;
+            facRow.style.marginTop = Theme.Sp(14) + 2; facRow.style.paddingTop = Theme.Sp(12) + 2;
             facRow.style.borderTopWidth = 1; facRow.style.borderTopColor = Theme.Hairline;
             var fl = Row();
             fl.Add(new Icon(IconKind.Home, 18, Theme.TextDim));
             fl.Add(Ml(Kit.Strong(fac.Name, Theme.FsSmall), 8));
-            fl.Add(Ml(Kit.Dim(fac.Bays + (fac.Bays == 1 ? " bay" : " bays") + " · upkeep " + Game.Money(fac.WeeklyCost) + "/wk", Theme.FsTiny), 8));
+            var fd = Ml(Kit.Dim(fac.Bays + (fac.Bays == 1 ? " bay" : " bays") + " · upkeep " + Game.Money(fac.WeeklyCost) + "/wk", Theme.FsTiny), 8);
+            fd.style.flexShrink = 1;
+            fl.Add(fd);
             fl.Add(Kit.Spacer());
             facRow.Add(fl);
             string why;
@@ -846,39 +891,52 @@ namespace DeviceForge.Client.Screens
                 if (canMove)
                 {
                     var b = Kit.Button("Move to the " + next.Name, () => Shell.Show(ScreenId.Company), Kit.BtnKind.Primary, true);
-                    fl.Add(b);
+                    if (compact)
+                    {
+                        // the column is about 300 u wide: the button takes its own line
+                        b.style.marginTop = 8;
+                        b.style.alignSelf = Align.Stretch;
+                        facRow.Add(b);
+                    }
+                    else fl.Add(b);
                 }
                 var prog = Row();
                 prog.style.marginTop = 8;
                 var pl = Kit.Dim("", Theme.FsTiny);
-                pl.style.width = 210;
+                if (compact) { pl.style.flexShrink = 1; pl.style.flexGrow = 0; }
+                else pl.style.width = Layout.Regular ? 190 : 210;
                 prog.Add(pl);
                 var bar = new Kit.Bar(Theme.Lime, 5);
                 bar.style.flexGrow = 1; bar.style.marginLeft = 10;
+                if (compact) bar.style.minWidth = 60;
                 prog.Add(bar);
                 facRow.Add(prog);
                 Kit.Tip(prog, () => "The " + next.Name + " opens at " + Game.Money(1_000_000) + " lifetime revenue and costs " + Game.Money(next.Cost) + ": " + next.Bays + " research bays, Expo booth launches, room for " + next.StaffCap + ".");
                 Up.Add(gg =>
                 {
                     double life = gg.S.Life.Revenue;
-                    pl.text = next.Name + ": " + Game.Money(Math.Min(life, 1_000_000)) + " of " + Game.Money(1_000_000) + " revenue";
+                    pl.text = compact ? Game.Money(Math.Min(life, 1_000_000)) + " of " + Game.Money(1_000_000)
+                                      : next.Name + ": " + Game.Money(Math.Min(life, 1_000_000)) + " of " + Game.Money(1_000_000) + " revenue";
                     bar.SetValue((float)(life / 1_000_000));
                 });
             }
             card.Add(facRow);
 
-            // Pip, on or off
-            var pip = new VisualElement();
-            pip.AddToClassList("df-row");
-            pip.style.marginTop = 8; pip.style.marginLeft = -8; pip.style.marginRight = -8;
-            pip.Add(new PipFace(22));
-            pip.Add(Ml(Kit.Text("Pip's tips", Theme.FsSmall, Theme.TextDim), 10));
-            pip.Add(Kit.Spacer());
-            bool on = Pip.Enabled;
-            pip.Add(Kit.Chip(on ? "On" : "Off", on ? Theme.Lime : Theme.TextDim, on));
-            Kit.Tip(pip, () => "Pip, the founder's battered multimeter, points at the next thing to try. Click to turn it " + (Pip.Enabled ? "off" : "on") + ".");
-            pip.RegisterCallback<ClickEvent>(_ => { Sfx.Click(); Pip.Enabled = !Pip.Enabled; Session.Changed(); });
-            card.Add(pip);
+            // Pip, on or off (on Compact the switch lives in Settings only, LAYOUT §4.1)
+            if (!compact)
+            {
+                var pip = new VisualElement();
+                pip.AddToClassList("df-row");
+                pip.style.marginTop = 8; pip.style.marginLeft = -8; pip.style.marginRight = -8;
+                pip.Add(new PipFace(22));
+                pip.Add(Ml(Kit.Text("Pip's tips", Theme.FsSmall, Theme.TextDim), 10));
+                pip.Add(Kit.Spacer());
+                bool on = Pip.Enabled;
+                pip.Add(Kit.Chip(on ? "On" : "Off", on ? Theme.Lime : Theme.TextDim, on));
+                Kit.Tip(pip, () => "Pip, the founder's battered multimeter, points at the next thing to try. " + (Layout.Touch ? "Tap" : "Click") + " to turn it " + (Pip.Enabled ? "off" : "on") + ". Also in Settings.");
+                Kit.Click(pip, () => { Pip.Enabled = !Pip.Enabled; Session.Changed(); });
+                card.Add(pip);
+            }
 
             double shownCash = double.NaN;
             int histCount = -1;
@@ -906,9 +964,9 @@ namespace DeviceForge.Client.Screens
                     }
                     histCount = hist.Count;
                 }
-                rev.text = Game.Money(gg.TrailingRevenue());
-                rp.text = gg.RpPerWeek().ToString("0.0") + " RP/wk";
-                team.text = gg.S.Engineers + " / " + gg.Facility.StaffCap;
+                if (rev != null) rev.text = Game.Money(gg.TrailingRevenue());
+                if (rp != null) rp.text = gg.RpPerWeek().ToString("0.0") + " RP/wk";
+                if (team != null) team.text = gg.S.Engineers + " / " + gg.Facility.StaffCap;
             });
         }
 

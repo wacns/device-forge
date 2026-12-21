@@ -14,6 +14,10 @@ namespace DeviceForge.Core
         public List<int> MiniPicks;       // PartKind values miniaturised
         public double FactoryFactor;      // 1.12 contract maker
         public double AxisBonus;          // Chief Engineer: +1% per 2 skill
+        // lead traits (§11.1); the zero value means "no effect", so default(TechContext) and rivals are unchanged
+        public double CoolingBonus;       // Thermal Whisperer: cooling +8% (0.08)
+        public bool Packer;               // Packer: auto-arrange tries more layouts
+        public TrackId? FrugalTrack;      // Frugal: unit cost -4% on this part family
 
         public static TechContext Basic(int year)
         {
@@ -104,6 +108,18 @@ namespace DeviceForge.Core
             r.Grid = new int[cols * rows];
             for (int i = 0; i < r.Grid.Length; i++) r.Grid[i] = -1;
 
+            // ---- chassis limits of the assembly line (§5.2) and the keypad it can fit (§5.3)
+            int asm = Math.Max(1, tc.AssemblyTier);
+            if (d.W < Defs.WMin(asm) - 1e-9 || d.W > Defs.WMax + 1e-9)
+                r.Issues.Add(new Issue(Severity.Hard, "Width " + d.W.ToString("0") + " mm is outside what your assembly line builds (" + Defs.WMin(asm).ToString("0") + "-" + Defs.WMax.ToString("0") + " mm)"));
+            if (d.H < Defs.HMin - 1e-9 || d.H > Defs.HMaxCap(asm) + 1e-9)
+                r.Issues.Add(new Issue(Severity.Hard, "Height " + d.H.ToString("0") + " mm is outside what your assembly line builds (" + Defs.HMin.ToString("0") + "-" + Defs.HMaxCap(asm).ToString("0") + " mm)"));
+            if (d.T < Defs.TMin(asm) - 1e-9 || d.T > Defs.TMax + 1e-9)
+                r.Issues.Add(new Issue(Severity.Hard, "Thickness " + d.T.ToString("0.0") + " mm is outside what your assembly line builds (" + Defs.TMin(asm).ToString("0.0") + "-" + Defs.TMax.ToString("0") + " mm)"));
+            int input = Math.Max(0, Math.Min(2, d.Input));
+            if (Defs.InputAssemblyTier[input] > asm)
+                r.Issues.Add(new Issue(Severity.Hard, "The " + Defs.InputNames[input].ToLowerInvariant() + " needs Assembly t" + Defs.InputAssemblyTier[input] + " (" + Defs.Tier(TrackId.Assembly, Defs.InputAssemblyTier[input]).Name + ")"));
+
             // ---- placement: bounds, overlap, footprint and edge rules (rules 1-4)
             int socCount = 0, radioCount = 0;
             var seenKinds = new bool[Defs.Parts.Length];
@@ -114,7 +130,8 @@ namespace DeviceForge.Core
                 var def = Defs.Part(kind);
                 int fw, fh;
                 Footprint(kind, tc.MiniPicks, out fw, out fh);
-                bool footOk = (p.W == fw && p.H == fh) || (p.W == fh && p.H == fw);
+                // a part placed before a miniaturise pick keeps its catalogue size and stays legal
+                bool footOk = (p.W == fw && p.H == fh) || (p.W == fh && p.H == fw) || (p.W == def.FootW && p.H == def.FootH) || (p.W == def.FootH && p.H == def.FootW);
                 if (!footOk) { r.Issues.Add(new Issue(Severity.Hard, def.Name + " has the wrong size", pi)); continue; }
                 if (seenKinds[p.Kind] && kind != PartKind.Soc && kind != PartKind.Radio)
                     r.Issues.Add(new Issue(Severity.Hard, "Only one " + def.Name + " per device", pi));
@@ -201,7 +218,7 @@ namespace DeviceForge.Core
             // ---- surface, cooling, battery
             double Wc = d.W / 10.0, Hc = d.H / 10.0, Tc = d.T / 10.0;
             r.Surface = 2 * (Wc * Hc + Wc * Tc + Hc * Tc);
-            r.Cooling = Defs.CoolingPerCm2 * r.Surface * Defs.ShellDissipation;
+            r.Cooling = Defs.CoolingPerCm2 * r.Surface * Defs.ShellDissipation * (1 + tc.CoolingBonus);
             r.Wh = r.BatteryCells * 0.64 * Math.Max(0, (d.T - 5) / 10.0) * Defs.CellDensity(ct);
 
             // ---- power and heat
@@ -247,7 +264,8 @@ namespace DeviceForge.Core
                 int intro = t.HasValue ? Defs.Tier(t.Value, tier).Year : Defs.StartYear;
                 double defl = Defs.Deflation(year - intro);
                 double mast = t.HasValue && tc.Mastery != null ? 1 - 0.02 * tc.Mastery[(int)t.Value] : 1;
-                return defl * mast;
+                double frugal = t.HasValue && tc.FrugalTrack.HasValue && tc.FrugalTrack.Value == t.Value ? 0.96 : 1;
+                return defl * mast * frugal;
             }
             double parts = 0;
             void Line(string name, double cost) { parts += cost; r.CostLines.Add(new KeyValuePair<string, double>(name, cost)); }
@@ -350,18 +368,50 @@ namespace DeviceForge.Core
         /// <summary>
         /// Deterministic greedy packer (key A, §5.5): radio on the top edge, then SoC, audio and the
         /// extras along the top rows and edges, battery anchored at the bottom. Good, not optimal.
-        /// Returns false if some part could not be placed.
+        /// With a Packer lead (tc.Packer) it also tries mirrored, bottom-first and column-first layouts
+        /// and seeded random restarts, and keeps the one with the biggest battery (§11.1: 1-2 cells on
+        /// boards where the plain packer leaves room). Deterministic. Returns false if some part could not be placed.
         /// </summary>
         public static bool AutoArrange(Design d, TechContext tc)
         {
+            List<Placement> placed; int ax, ay, score;
+            bool ok = Arrange(d, tc, 0, null, out placed, out ax, out ay, out score);
+            if (tc.Packer)
+            {
+                ulong seed = (ulong)Cols(d) * 1000003UL + (ulong)Rows(d) * 7919UL;
+                foreach (var p in d.Parts) seed = seed * 31UL + (ulong)(p.Kind + 1);
+                var rng = new Rng(seed, 7);
+                for (int v = 1; v < PackerVariants + PackerRestarts; v++)
+                {
+                    List<Placement> p2; int ax2, ay2, s2;
+                    bool ok2 = Arrange(d, tc, v, v >= PackerVariants ? rng : null, out p2, out ax2, out ay2, out s2);
+                    if (ok2 && (!ok || s2 > score)) { ok = true; placed = p2; ax = ax2; ay = ay2; score = s2; }
+                }
+            }
+            d.Parts = placed;
+            d.BatteryX = ax; d.BatteryY = ay;
+            return ok;
+        }
+
+        private const int PackerVariants = 16, PackerRestarts = 200;
+
+        /// <summary>
+        /// One greedy packing. Variant 0 is the standard packer; 1-15 combine a mirrored column
+        /// preference (bit 0), bottom-first rows (bit 1), upright-first rotation (bit 2) and column-first
+        /// filling (bit 3). With an rng, each part instead takes a random legal spot (a random restart).
+        /// Score: battery cells, less 2 when the battery touches the SoC (a hot spot).
+        /// </summary>
+        private static bool Arrange(Design d, TechContext tc, int variant, Rng rng, out List<Placement> placed, out int bestAx, out int bestAy, out int bestA)
+        {
             int cols = Cols(d), rows = Rows(d);
+            bool mirror = (variant & 1) != 0, bottom = (variant & 2) != 0, upright = (variant & 4) != 0, columns = (variant & 8) != 0;
             var kinds = new List<PartKind>();
             foreach (var p in d.Parts) kinds.Add((PartKind)p.Kind);
             // order: big and constrained first
             kinds.Sort((a, b) => Order(a).CompareTo(Order(b)));
             var grid = new int[cols * rows];
             for (int i = 0; i < grid.Length; i++) grid[i] = -1;
-            var placed = new List<Placement>();
+            placed = new List<Placement>();
             bool ok = true;
             foreach (var k in kinds)
             {
@@ -378,11 +428,13 @@ namespace DeviceForge.Core
                         for (int x = 0; x + w <= cols; x++)
                         {
                             if (!Free(grid, cols, x, y, w, h)) continue;
-                            bool top = y == 0, bottom = y + h == rows, left = x == 0, right = x + w == cols;
-                            if (def.Edge == EdgeRule.TopOrBottom && !(top || bottom)) continue;
-                            if (def.Edge == EdgeRule.AnyEdge && !(top || bottom || left || right)) continue;
+                            bool top = y == 0, bot = y + h == rows, left = x == 0, right = x + w == cols;
+                            if (def.Edge == EdgeRule.TopOrBottom && !(top || bot)) continue;
+                            if (def.Edge == EdgeRule.AnyEdge && !(top || bot || left || right)) continue;
                             // prefer top rows (keep the bottom free for the battery), then left; SoC away from the radio
-                            double score = y * 100 + x + (h > w ? 0.5 : 0);
+                            int yy = bottom ? rows - y - h : y, xx = mirror ? cols - x - w : x;
+                            double score = (columns ? xx * 100 + yy : yy * 100 + xx) + (upright ? (w > h ? 0.5 : 0) : (h > w ? 0.5 : 0));
+                            if (rng != null) score = rng.Next();
                             if (k == PartKind.Soc && TouchesKind(grid, cols, rows, x, y, w, h, placed, PartKind.Radio)) score += 50;
                             if (score < bestScore) { bestScore = score; best = new Placement { Kind = (int)k, X = x, Y = y, W = w, H = h }; }
                         }
@@ -392,9 +444,8 @@ namespace DeviceForge.Core
                 for (int y = best.Y; y < best.Y + best.H; y++)
                     for (int x = best.X; x < best.X + best.W; x++) grid[y * cols + x] = placed.Count - 1;
             }
-            d.Parts = placed;
             // battery: try every free cell as the anchor, keep the biggest rectangle that does not touch the SoC
-            int bestA = -1, bestAx = -1, bestAy = -1;
+            bestA = -1; bestAx = -1; bestAy = -1;
             for (int y = rows - 1; y >= 0; y--)
                 for (int x = 0; x < cols; x++)
                 {
@@ -405,8 +456,49 @@ namespace DeviceForge.Core
                     if (RectTouchesKind(grid, cols, rows, bx, by, bw, bh, placed, PartKind.Soc)) a -= 2;   // hot spot penalty
                     if (a > bestA) { bestA = a; bestAx = x; bestAy = y; }
                 }
-            d.BatteryX = bestAx; d.BatteryY = bestAy;
             return ok;
+        }
+
+        /// <summary>
+        /// Shrinks every catalogue-size part of a kind on a design to its miniaturised footprint (§6.3),
+        /// inside the cells it already took, keeping its edge contact. Returns true if anything changed.
+        /// Other parts and the battery anchor stay put, so the battery can only grow.
+        /// </summary>
+        public static bool Miniaturise(Design d, PartKind k)
+        {
+            var def = Defs.Part(k);
+            int nw, nh;
+            Footprint(k, new List<int> { (int)k }, out nw, out nh);
+            if (nw == def.FootW && nh == def.FootH) return false;
+            int cols = Cols(d), rows = Rows(d);
+            bool any = false;
+            foreach (var p in d.Parts)
+            {
+                if (p.Kind != (int)k) continue;
+                bool catalogue = (p.W == def.FootW && p.H == def.FootH) || (p.W == def.FootH && p.H == def.FootW);
+                if (!catalogue) continue;
+                bool rotated = def.FootW != def.FootH && p.W == def.FootH && p.H == def.FootW;
+                var orients = rotated ? new[] { nh, nw, nw, nh } : new[] { nw, nh, nh, nw };
+                int bx = -1, by = -1, bw = 0, bh = 0, fx = -1, fy = -1, fw = 0, fh = 0;
+                for (int o = 0; o < 2 && bx < 0; o++)
+                {
+                    int w = orients[o * 2], h = orients[o * 2 + 1];
+                    if (w > p.W || h > p.H) continue;
+                    for (int oy = 0; oy + h <= p.H && bx < 0; oy++)
+                        for (int ox = 0; ox + w <= p.W && bx < 0; ox++)
+                        {
+                            int x = p.X + ox, y = p.Y + oy;
+                            bool top = y == 0, bot = y + h == rows, left = x == 0, right = x + w == cols;
+                            bool edge = def.Edge == EdgeRule.None || def.Edge == EdgeRule.TopOrBottom && (top || bot) || def.Edge == EdgeRule.AnyEdge && (top || bot || left || right);
+                            if (edge) { bx = x; by = y; bw = w; bh = h; }
+                            else if (fx < 0) { fx = x; fy = y; fw = w; fh = h; }
+                        }
+                }
+                if (bx < 0) { if (fx < 0) continue; bx = fx; by = fy; bw = fw; bh = fh; }
+                p.X = bx; p.Y = by; p.W = bw; p.H = bh;
+                any = true;
+            }
+            return any;
         }
 
         private static int Order(PartKind k)

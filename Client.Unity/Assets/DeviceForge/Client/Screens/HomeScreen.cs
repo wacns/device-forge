@@ -9,27 +9,61 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.Screens
 {
     /// <summary>
-    /// Home: the lab (GAME_DESIGN §13.2). Left: the lab illustration (Lab/LabView.cs) with the
-    /// facility plate and the timer chips over it. Right, 560 px: what needs you now, decisions,
-    /// the Expo, products on sale, research bays, the deal desk and a company snapshot.
+    /// Home: the lab (GAME_DESIGN §13.2, docs/LAYOUT.md §4.1). Left: the lab illustration (Lab/LabView.cs) with the
+    /// facility plate and the timer chips over it. Right: the card column (what needs you now, decisions, the Expo,
+    /// products on sale, research bays, the deal desk and a company snapshot).
+    /// Frames: Wide = today (column 560); Regular (area of 1000 x 600 or more) = column 380 with the timer chips in a
+    /// 44 u row under the lab; Compact (and small Regular areas) = Stage+Panel, column 42% of the width (276..333),
+    /// a one-line plate and at most 3 timer chips over the lab.
     /// </summary>
     public sealed class HomeScreen : Instrument
     {
         public override string Title { get { return "Lab"; } }
+        private enum Frame { Compact, Regular, Wide }
+
         private VisualElement _labHost, _lab;
         private HomeCardsView _cards;
         private Label _facName, _facSub;
         private VisualElement _plate;
         private TimerChips _chips;
+        private ScrollView _column;
+        private Frame _frame;
+
+        private Frame PickFrame()
+        {
+            if (Layout.Wide) return Frame.Wide;
+            return Layout.UseCompactFrame(Shell.ContentSize) ? Frame.Compact : Frame.Regular;
+        }
+
+        /// <summary>Width of the card column for the current frame (LAYOUT §4.1).</summary>
+        private float ColumnWidth()
+        {
+            switch (_frame)
+            {
+                case Frame.Wide: return 560;
+                case Frame.Regular: return 380;
+                default: return Mathf.Clamp(Shell.ContentSize.x * 0.42f, 276, 333);
+            }
+        }
 
         public override void Build(VisualElement root)
         {
+            _frame = PickFrame();
             root.style.flexDirection = FlexDirection.Row;
+
+            var left = new VisualElement();
+            left.name = "home-left";
+            left.style.flexGrow = 1;
+            left.style.flexShrink = 1;
+            left.style.minWidth = 0;
+            left.style.marginRight = Theme.T.Gap;
+            left.style.flexDirection = FlexDirection.Column;
+            root.Add(left);
 
             _labHost = new VisualElement();
             _labHost.name = "home-lab";
             _labHost.style.flexGrow = 1;
-            _labHost.style.marginRight = Theme.Gap;
+            _labHost.style.minHeight = 0;
             Kit.Radius(_labHost, Theme.Radius);
             Kit.Border(_labHost, Theme.Hairline);
             _labHost.style.overflow = Overflow.Hidden;
@@ -42,52 +76,107 @@ namespace DeviceForge.Client.Screens
                 _labHost.Add(_lab);
             }
             _labHost.Add(BuildPlate());
-            _chips = new TimerChips(Shell);
-            _chips.Root.style.position = Position.Absolute;
-            _chips.Root.style.left = 18; _chips.Root.style.right = 18; _chips.Root.style.bottom = 16;
-            _labHost.Add(_chips.Root);
-            root.Add(_labHost);
+            left.Add(_labHost);
 
-            var scroll = Kit.Scroll();
-            scroll.style.width = 560;
-            scroll.style.flexGrow = 0;
-            scroll.style.flexShrink = 0;
-            root.Add(scroll);
+            _chips = new TimerChips(Shell, _frame == Frame.Compact ? 3 : 12, _frame == Frame.Compact);
+            if (_frame != Frame.Wide)
+            {
+                // Regular and Compact: the chips sit in their own 44 u row under the lab, so they never cover the art
+                // or the lab's hotspots (touch targets must not overlap, LAYOUT R6)
+                _chips.Root.style.marginTop = Theme.T.GapS;
+                _chips.Root.style.flexShrink = 0;
+                _chips.Root.style.minHeight = Theme.T.MinTarget;
+                left.Add(_chips.Root);
+            }
+            else
+            {
+                _chips.Root.style.position = Position.Absolute;
+                _chips.Root.style.left = Theme.Sp(18); _chips.Root.style.right = Theme.Sp(18); _chips.Root.style.bottom = Theme.Sp(16);
+                _labHost.Add(_chips.Root);
+            }
+
+            _column = Kit.Scroll();
+            _column.name = "home-cards";
+            _column.style.width = ColumnWidth();
+            _column.style.flexGrow = 0;
+            _column.style.flexShrink = 0;
+            root.Add(_column);
             _cards = new HomeCardsView(Shell);
-            _cards.Mount(scroll.contentContainer);
+            _cards.Mount(_column.contentContainer);
+        }
+
+        public override void OnLayout()
+        {
+            if (Root == null) return;
+            if (PickFrame() != _frame)
+            {
+                // crossing the 1000 x 600 frame line inside Regular: build the other frame
+                Root.Clear();
+                Build(Root);
+                OnShow();
+                Refresh();
+                return;
+            }
+            if (_column != null) _column.style.width = ColumnWidth();
         }
 
         private VisualElement BuildPlate()
         {
+            bool compact = _frame == Frame.Compact;
             _plate = new VisualElement();
+            _plate.name = "home-plate";
             _plate.style.position = Position.Absolute;
-            _plate.style.left = 18; _plate.style.top = 16;
-            _plate.style.paddingLeft = 14; _plate.style.paddingRight = 16; _plate.style.paddingTop = 10; _plate.style.paddingBottom = 11;
+            _plate.style.left = Theme.Sp(18); _plate.style.top = Theme.Sp(16);
+            _plate.style.paddingLeft = Theme.Sp(14); _plate.style.paddingRight = Theme.Sp(16);
+            _plate.style.paddingTop = compact ? 6 : Theme.Sp(10); _plate.style.paddingBottom = compact ? 6 : Theme.Sp(11);
             _plate.style.backgroundColor = new Color(0.05f, 0.06f, 0.08f, 0.78f);
             Kit.Border(_plate, new Color(1, 1, 1, 0.07f));
-            Kit.Radius(_plate, 10);
-            var cap = Kit.Caps("The lab", Theme.Amber);
-            _plate.Add(cap);
-            _facName = Kit.Display("", 26, Theme.Text, true);
-            _facName.style.marginTop = 1;
-            _plate.Add(_facName);
-            _facSub = Kit.Text("", Theme.FsTiny, Theme.TextDim);
-            _plate.Add(_facSub);
+            Kit.Radius(_plate, compact ? 8 : 10);
+            if (compact)
+            {
+                // one line: THE LAB · Garage (the staff line is in the tip and on the Company screen)
+                _plate.style.flexDirection = FlexDirection.Row;
+                _plate.style.alignItems = Align.Center;
+                _plate.Add(Kit.Caps("The lab ·", Theme.Amber));
+                _facName = Kit.Display("", Theme.Fs, Theme.Text, true);
+                _facName.style.marginLeft = 6;
+                _facName.style.whiteSpace = WhiteSpace.NoWrap;
+                _plate.Add(_facName);
+                _facSub = null;
+            }
+            else
+            {
+                var cap = Kit.Caps("The lab", Theme.Amber);
+                _plate.Add(cap);
+                _facName = Kit.Display("", 26, Theme.Text, true);
+                _facName.style.marginTop = 1;
+                _plate.Add(_facName);
+                _facSub = Kit.Text("", Theme.FsTiny, Theme.TextDim);
+                _plate.Add(_facSub);
+            }
             Kit.Tip(_plate, () =>
             {
                 var g = G;
                 if (g == null) return "";
                 var f = g.Facility;
                 string t = "The " + f.Name + ": room for " + f.StaffCap + " engineers, " + HomeCards.Plural(f.Bays, "research bay") + ", upkeep " + Game.Money(f.WeeklyCost) + " a week.";
+                if (_facSub == null) t += " " + StaffLine(g) + ".";
                 if (g.S.Facility < Defs.Facilities.Length)
                 {
                     var n = Defs.Facilities[g.S.Facility];
                     string why;
                     t += g.CanUpgradeFacility(out why) ? " The " + n.Name + " is open to you (" + Game.Money(n.Cost) + ")." : " Next: the " + n.Name + ". " + why + ".";
                 }
-                return t + " Click a prop in the room to open its screen.";
+                return t + (Layout.Touch ? " Tap a prop in the room to open its screen." : " Click a prop in the room to open its screen.");
             });
             return _plate;
+        }
+
+        private static string StaffLine(Game g)
+        {
+            int busy = 0;
+            foreach (var b in g.S.Bays) if (b.Track >= 0) busy++;
+            return "Founder and " + HomeCards.Plural(g.S.Engineers, "engineer") + "  ·  " + busy + "/" + g.S.Bays.Count + (g.S.Bays.Count == 1 ? " bay busy" : " bays busy");
         }
 
         public override void OnShow()
@@ -98,12 +187,10 @@ namespace DeviceForge.Client.Screens
         public override void Refresh()
         {
             var g = G;
-            if (g == null) return;
+            if (g == null || _facName == null) return;
             var f = g.Facility;
             _facName.text = f.Name;
-            int busy = 0;
-            foreach (var b in g.S.Bays) if (b.Track >= 0) busy++;
-            _facSub.text = "Founder and " + HomeCards.Plural(g.S.Engineers, "engineer") + "  ·  " + busy + "/" + g.S.Bays.Count + (g.S.Bays.Count == 1 ? " bay busy" : " bays busy");
+            if (_facSub != null) _facSub.text = StaffLine(g);
             (_lab as Lab.LabView)?.Sync();
             _chips.Refresh(g);
             _cards.Refresh(g);
@@ -126,6 +213,8 @@ namespace DeviceForge.Client.Screens
         private readonly Shell _shell;
         private readonly Dictionary<string, Chip> _chips = new Dictionary<string, Chip>();
         private string _keys = "";
+        private readonly int _max;
+        private readonly bool _compact;
 
         private sealed class Chip
         {
@@ -144,14 +233,20 @@ namespace DeviceForge.Client.Screens
             public Action<Shell> Open;
         }
 
-        public TimerChips(Shell shell)
+        /// <param name="max">Most chips shown (3 on Compact: LAYOUT §4.1); the rest are in the Home cards.</param>
+        /// <param name="compact">One row that never wraps; chips shrink and ellipsize their text.</param>
+        public TimerChips(Shell shell, int max = 12, bool compact = false)
         {
             _shell = shell;
+            _max = Math.Max(1, max);
+            _compact = compact;
             Root = new VisualElement();
+            Root.name = "home-timers";
             Root.pickingMode = PickingMode.Ignore;
             Root.style.flexDirection = FlexDirection.Row;
-            Root.style.flexWrap = Wrap.Wrap;
+            Root.style.flexWrap = compact ? Wrap.NoWrap : Wrap.Wrap;
             Root.style.alignItems = Align.FlexEnd;
+            if (compact) Root.style.overflow = Overflow.Hidden;
         }
 
         private static List<Item> Items(Game g)
@@ -219,6 +314,7 @@ namespace DeviceForge.Client.Screens
         public void Refresh(Game g)
         {
             var items = Items(g);
+            if (items.Count > _max) items.RemoveRange(_max, items.Count - _max);
             var keys = new List<string>();
             foreach (var it in items) keys.Add(it.Key);
             string joined = string.Join("|", keys.ToArray());
@@ -254,30 +350,46 @@ namespace DeviceForge.Client.Screens
         private Chip Make(Item it)
         {
             var c = new Chip();
+            var t = Theme.T;
+            bool big = !Layout.Wide || Layout.Touch;   // touch-sized chips: a 44 u hit (LAYOUT §2.3 chip, tappable)
             var e = new VisualElement();
             e.pickingMode = PickingMode.Position;
             e.style.flexDirection = FlexDirection.Column;
-            e.style.marginRight = 8; e.style.marginTop = 8;
+            e.style.justifyContent = Justify.Center;
+            e.style.marginRight = Theme.Sp(8); e.style.marginTop = Theme.Sp(8);
+            if (big) e.style.minHeight = t.MinTarget;
+            if (_compact) { e.style.flexShrink = 1; e.style.minWidth = 88; }
+            else e.style.flexShrink = 0;
             e.style.backgroundColor = new Color(0.05f, 0.06f, 0.08f, 0.86f);
             Kit.Border(e, new Color(it.Color.r, it.Color.g, it.Color.b, 0.35f));
-            Kit.Radius(e, 9);
+            Kit.Radius(e, big ? t.RadiusCtl : 9);
             e.style.overflow = Overflow.Hidden;
             e.AddToClassList("df-card--hover");
             var row = new VisualElement();
             row.style.flexDirection = FlexDirection.Row;
             row.style.alignItems = Align.Center;
-            row.style.paddingLeft = 9; row.style.paddingRight = 11; row.style.paddingTop = 6; row.style.paddingBottom = 5;
-            row.Add(new Icon(it.Icon, 16, it.Color));
+            row.style.flexGrow = 1;
+            row.style.paddingLeft = 9; row.style.paddingRight = 11; row.style.paddingTop = big ? 4 : 6; row.style.paddingBottom = big ? 3 : 5;
+            var ic = new Icon(it.Icon, 16, it.Color);
+            ic.style.flexShrink = 0;
+            row.Add(ic);
             c.Text = Kit.Display(it.Text, Theme.FsTiny, Theme.Text);
             c.Text.style.marginLeft = 7;
             c.Text.style.whiteSpace = WhiteSpace.NoWrap;
+            if (_compact)
+            {
+                c.Text.style.flexShrink = 1;
+                c.Text.style.overflow = Overflow.Hidden;
+                c.Text.style.textOverflow = TextOverflow.Ellipsis;
+                c.Text.AddToClassList("df-ellipsis");
+            }
             row.Add(c.Text);
             e.Add(row);
             c.Bar = new Kit.Bar(it.Color, 2, new Color(1, 1, 1, 0.06f));
             Kit.Radius(c.Bar, 0);
             e.Add(c.Bar);
             var open = it.Open;
-            e.RegisterCallback<ClickEvent>(_ => { Sfx.Click(); open?.Invoke(_shell); });
+            Kit.Click(e, () => open?.Invoke(_shell));
             Kit.Tip(e, () => c.Tip != null ? c.Tip() : "");
             c.Root = e;
             return c;

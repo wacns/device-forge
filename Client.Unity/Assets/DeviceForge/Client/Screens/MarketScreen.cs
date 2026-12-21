@@ -60,16 +60,71 @@ namespace DeviceForge.Client.Screens
 
         // ================================================================ build
 
+        // frame (LAYOUT §4.4): Wide = today's three columns; Regular = left 320 | band + Shelf/Rivals/Coming tabs;
+        // Compact = band row + Shelf/On sale/Buyers/Rivals/Coming tabs
+        private enum Frame { Wide, Regular, Compact }
+        private Frame _frame;
+        private bool _floor;                 // Compact at the floor (under 620 u across): fewer table columns, V/M/F bands
+        private VisualElement _root;
+        private ProductsUi.Panes _panes;
+
+        /// <summary>Selects a pane of the current frame's tab bar (Compact: Shelf..Coming; Regular: Shelf, Rivals, Coming). For the smoke runner.</summary>
+        public void SelectTab(int i) { _panes?.SelectTab(i); }
+        private VisualElement _axisBtnHost;
+        private Label _axisBtnLabel;
+        private int _expanded = -1;          // touch: the table row opened in place
+        /// <summary>The pane shown on Compact (0 Shelf, 1 On sale, 2 Buyers, 3 Rivals, 4 Coming) and Regular (0 Shelf, 1 Rivals, 2 Coming).</summary>
+        public static int CompactTab, RegularTab;
+
         public override void Build(VisualElement root)
         {
+            _root = root;
+            // Build runs again on a class change: forget everything tied to the old elements
+            _rightTabShown = -1; _cols = null; _dots.Clear(); _rows.Clear(); _lastNorm.Clear(); _lastPrice.Clear();
+            _shownDemand = -1; _band = -1; _wireSeen = -1; _animate = true; _hoverRow = -1; _lastMode = -1; _expanded = -1;
+            _rightTabsHost = null; _wireCard = null; _panes = null; _axisBtnHost = null; _axisBtnLabel = null;
+            var area = Shell.ContentSize;
+            _frame = Layout.Wide ? Frame.Wide : Layout.UseCompactFrame(area) ? Frame.Compact : Frame.Regular;
+            _floor = _frame == Frame.Compact && area.x < 620;
             root.style.flexDirection = FlexDirection.Column;
+            _subtitle = Kit.Dim("", Theme.Fs);
+            if (_frame == Frame.Wide) BuildWide(root);
+            else if (_frame == Frame.Regular) BuildRegular(root, area);
+            else BuildCompact(root, area);
+        }
 
+        public override void OnLayout()
+        {
+            // the 1000 x 600 frame rule and the floor rule can flip inside one size class
+            if (_root == null || Layout.Wide) return;
+            var area = Shell.ContentSize;
+            var f = Layout.UseCompactFrame(area) ? Frame.Compact : Frame.Regular;
+            bool floor = f == Frame.Compact && area.x < 620;
+            if (f == _frame && floor == _floor) return;
+            _root.Clear();
+            Build(_root);
+            Refresh();
+        }
+
+        public override bool CancelGesture()
+        {
+            // Back step 2: close the shelf callout
+            if (_shelfTip != null && _shelfTip.style.display == DisplayStyle.Flex && Layout.Touch)
+            {
+                _shelfTip.style.display = DisplayStyle.None;
+                if (_shelf != null) { _shelf.HoverId = -1; _shelf.Redraw(); }
+                return true;
+            }
+            return false;
+        }
+
+        private void BuildWide(VisualElement root)
+        {
             var head = HRow();
             head.style.marginBottom = 14;
             head.style.flexShrink = 0;
             var title = Kit.Title("Market board");
             head.Add(title);
-            _subtitle = Kit.Dim("", Theme.Fs);
             _subtitle.style.marginLeft = 16; _subtitle.style.marginTop = 8;
             head.Add(_subtitle);
             head.Add(Kit.Spacer());
@@ -97,7 +152,192 @@ namespace DeviceForge.Client.Screens
             BuildRight(right.contentContainer);
         }
 
+        private void BuildRegular(VisualElement root, Vector2 area)
+        {
+            var t = Theme.T;
+            var body = HRow(Align.Stretch);
+            body.style.flexGrow = 1;
+            body.style.minHeight = 0;
+            root.Add(body);
+
+            var left = Kit.Scroll();
+            left.style.width = area.x < 1100 ? 300 : 320; left.style.flexGrow = 0; left.style.flexShrink = 0;
+            left.style.marginRight = t.Gap;
+            body.Add(left);
+            BuildLeft(left.contentContainer);
+
+            var right = new VisualElement();
+            right.style.flexGrow = 1; right.style.flexShrink = 1; right.style.minWidth = 0;
+            body.Add(right);
+            var head = HRow();
+            head.style.flexShrink = 0;
+            head.style.marginBottom = t.Gap;
+            _tabsHost = new VisualElement();
+            head.Add(_tabsHost);
+            head.Add(Kit.Spacer());
+            _panes = new ProductsUi.Panes(new[] { "Shelf", "Rivals", "Coming" }, Mathf.Clamp(RegularTab, 0, 2));
+            _panes.Bar.style.marginBottom = 0;
+            head.Add(_panes.Bar);
+            right.Add(head);
+            _panes.Host.style.minHeight = 0;
+            right.Add(_panes.Host);
+
+            var shelfPane = Kit.Scroll();
+            shelfPane.style.flexGrow = 1;
+            float chartH = area.y < 700 ? 300 : Mathf.Min(380, area.y - 300);
+            BuildShelf(shelfPane.contentContainer, chartH, false);
+            BuildTable(shelfPane.contentContainer);
+            _panes.Add(shelfPane);
+
+            var rivalsPane = Kit.Scroll();
+            rivalsPane.style.flexGrow = 1;
+            BuildRivalsWire(rivalsPane.contentContainer);
+            _rivalsHost.style.flexDirection = FlexDirection.Row;
+            _rivalsHost.style.flexWrap = Wrap.Wrap;
+            _rivalsHost.style.justifyContent = Justify.SpaceBetween;
+            _panes.Add(rivalsPane);
+
+            var comingPane = Kit.Scroll();
+            comingPane.style.flexGrow = 1;
+            BuildComing(comingPane.contentContainer);
+            _panes.Add(comingPane);
+            HookPanes(i => RegularTab = i);
+        }
+
+        private void BuildCompact(VisualElement root, Vector2 area)
+        {
+            var t = Theme.T;
+            // band segments and, on the Shelf tab, the axis picker
+            var head = HRow();
+            head.style.flexShrink = 0;
+            head.style.marginBottom = t.GapS + 2;
+            _tabsHost = new VisualElement();
+            head.Add(_tabsHost);
+            head.Add(Kit.Spacer());
+            _axisBtnHost = new VisualElement();
+            var axisBtn = Kit.Row(6);
+            axisBtn.AddToClassList("df-btn");
+            axisBtn.style.height = t.CtlH; axisBtn.style.paddingLeft = axisBtn.style.paddingRight = 12;
+            _axisBtnLabel = Kit.Display(YModes[_yMode] + " ▾", Theme.FsSmall, Theme.Text, true);
+            _axisBtnLabel.pickingMode = PickingMode.Ignore;
+            axisBtn.Add(_axisBtnLabel);
+            Kit.Click(axisBtn, PickAxis);
+            Kit.Tip(axisBtn, () => "What the shelf plots upward: the score index, or one axis in points.");
+            _axisBtnHost.Add(axisBtn);
+            head.Add(_axisBtnHost);
+            root.Add(head);
+
+            _panes = new ProductsUi.Panes(new[] { "Shelf", "On sale", "Buyers", "Rivals", "Coming" }, Mathf.Clamp(CompactTab, 0, 4));
+            _panes.Bar.style.marginBottom = t.GapS + 2;
+            root.Add(_panes.Bar);
+            _panes.Host.style.minHeight = 0;
+            root.Add(_panes.Host);
+
+            // SHELF: the scatter fills the pane
+            var shelfPane = new VisualElement();
+            shelfPane.style.flexGrow = 1; shelfPane.style.minHeight = 0;
+            BuildShelf(shelfPane, -1, true);
+            _panes.Add(shelfPane);
+
+            // ON SALE: the table, rows 44, tap a row to open it in place
+            var salePane = Kit.Scroll();
+            salePane.style.flexGrow = 1;
+            BuildTable(salePane.contentContainer);
+            _panes.Add(salePane);
+
+            // BUYERS: two columns
+            var buyersPane = Kit.Scroll();
+            buyersPane.style.flexGrow = 1;
+            var two = HRow(Align.FlexStart);
+            var c1 = new VisualElement(); c1.style.flexGrow = 1; c1.style.flexBasis = 0; c1.style.marginRight = t.Gap; c1.style.minWidth = 0;
+            var c2 = new VisualElement(); c2.style.flexGrow = 1; c2.style.flexBasis = 0; c2.style.minWidth = 0;
+            two.Add(c1); two.Add(c2);
+            if (_floor) { two.style.flexDirection = FlexDirection.Column; two.style.alignItems = Align.Stretch; c1.style.marginRight = 0; }
+            BuildDemand(c1); BuildPriceBand(c1); BuildOmega(c2); BuildMedians(c2);
+            buyersPane.Add(two);
+            _panes.Add(buyersPane);
+
+            // RIVALS: cards 300 wide in a horizontal scroll, a [Wire] button opens the Wire sheet
+            // vertical page scroll around a horizontal card strip (different axes, LAYOUT §5.4)
+            var rivalsPane = Kit.Scroll();
+            rivalsPane.style.flexGrow = 1;
+            var rh = HRow();
+            rh.style.flexShrink = 0; rh.style.marginBottom = t.GapS;
+            rh.Add(Kit.Dim("Swipe for more", Theme.FsSmall));
+            rh.Add(Kit.Spacer());
+            rh.Add(Kit.Button("Wire", () => Shell.OpenWire(), Kit.BtnKind.Normal, true));
+            rivalsPane.Add(rh);
+            var hs = new ScrollView(ScrollViewMode.Horizontal);
+            hs.AddToClassList("df-scroll");
+            hs.style.flexShrink = 0;
+            hs.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            _rivalsHost = new VisualElement();
+            _rivalsHost.style.flexDirection = FlexDirection.Row;
+            _rivalsHost.style.alignItems = Align.Stretch;
+            hs.Add(_rivalsHost);
+            rivalsPane.Add(hs);
+            // the Wire card exists (RefreshWire fills it) but lives in the shell's Wire sheet on Compact
+            _wireCard = new VisualElement();
+            _wireCountLabel = Kit.Dim("", Theme.FsTiny);
+            _wireBody = new VisualElement();
+            _panes.Add(rivalsPane);
+
+            // COMING
+            var comingPane = Kit.Scroll();
+            comingPane.style.flexGrow = 1;
+            BuildComing(comingPane.contentContainer);
+            _panes.Add(comingPane);
+            HookPanes(i => CompactTab = i);
+        }
+
+        /// <summary>Remembers the pane and shows the axis picker only with the shelf.</summary>
+        private void HookPanes(Action<int> remember)
+        {
+            var tabs = _panes.TabsRow;
+            if (tabs == null) return;
+            for (int i = 0; i < tabs.childCount; i++)
+            {
+                int idx = i;
+                tabs[i].RegisterCallback<ClickEvent>(_ => { remember(_panes.Current); SyncAxisBtn(); });
+            }
+            SyncAxisBtn();
+        }
+
+        private void SyncAxisBtn()
+        {
+            if (_axisBtnHost != null) _axisBtnHost.style.display = _panes != null && _panes.Current == 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            if (_axisBtnLabel != null) _axisBtnLabel.text = YModes[_yMode] + " ▾";
+        }
+
+        /// <summary>Compact: the shelf's y-axis as a short list sheet.</summary>
+        private void PickAxis()
+        {
+            var col = Kit.Col(8);
+            VisualElement card = null;
+            for (int i = 0; i < YModes.Length; i++)
+            {
+                int idx = i;
+                var b = Kit.Button(i == 0 ? "Score index" : Defs.AxisNames[i - 1] + " points", () =>
+                {
+                    Shell.CloseModal(card);
+                    _yMode = idx;
+                    SyncAxisBtn();
+                    if (G != null) RefreshShelf((Band)_band, false);
+                }, i == _yMode ? Kit.BtnKind.Primary : Kit.BtnKind.Normal);
+                col.Add(b);
+            }
+            card = Shell.OpenSheet("Shelf: plot upward", col, 400, true);
+        }
+
         private void BuildLeft(VisualElement col)
+        {
+            BuildDemand(col);
+            BuildPriceBand(col);
+            BuildOmega(col);
+            BuildMedians(col);
+        }
+
+        private void BuildDemand(VisualElement col)
         {
             // ---- potential buyers
             VisualElement h;
@@ -127,8 +367,12 @@ namespace DeviceForge.Client.Screens
             Kit.Tip(_demandYear, () => G == null ? "" : "Same week next year. Handset adoption keeps climbing until about " + (int)Defs.HandsetYMid + ", and the band's slice of buyers drifts slowly. Season and shocks are not part of this comparison.");
             demand.Add(_demandYear);
             col.Add(demand);
+        }
 
+        private void BuildPriceBand(VisualElement col)
+        {
             // ---- price band
+            VisualElement h;
             var price = Section("Price band", () => G == null ? "" : "Every product is listed in the band its price falls in, and also in the neighbouring band with a −1.2 appeal handicap. Band edges and the reference price inflate 2% a year.", out h);
             _priceRange = Kit.Display("", Theme.FsBig + 4, Theme.Text, true);
             _priceRange.style.marginTop = 8;
@@ -141,15 +385,23 @@ namespace DeviceForge.Client.Screens
             _priceBody.style.marginTop = 10;
             price.Add(_priceBody);
             col.Add(price);
+        }
 
+        private void BuildOmega(VisualElement col)
+        {
             // ---- what buyers weigh
+            VisualElement h;
             var omega = Section("What buyers weigh", () => "The segment's ideal weights: how much each axis counts toward a product's score index here. They sum to 100% and drift over the years. The thin mark on each bar is where the weight is heading.", out h);
             _omegaBody = new VisualElement();
             _omegaBody.style.marginTop = 10;
             omega.Add(_omegaBody);
             col.Add(omega);
+        }
 
+        private void BuildMedians(VisualElement col)
+        {
             // ---- medians
+            VisualElement h;
             var med = Section("Shelf medians", () => "Every product is scored against these medians: an axis at the median scores 1.0 on that axis, double the median caps at 2.0. They are the medians of launches in this band over the last 52 weeks. Until 3 launches count, a formula stands in (the fallback), which grows each axis a fixed % a year.", out h);
             _medChipHost = new VisualElement();
             h.Add(_medChipHost);
@@ -161,24 +413,40 @@ namespace DeviceForge.Client.Screens
 
         private void BuildCentre(VisualElement col)
         {
+            BuildShelf(col, 452, false);
+            BuildTable(col);
+        }
+
+        /// <summary>The shelf scatter. height &lt; 0: the card and the chart fill the parent (Compact pane).</summary>
+        private void BuildShelf(VisualElement col, float height, bool compact)
+        {
             // ---- the shelf
             VisualElement h;
             var shelf = Section("The shelf", () => "Every handset on sale in this band, by price and score. Up and to the left is better value. Products above the dashed median value line give more score per dollar than the band's median, which lifts their value term (V) in the rating.", out h);
             shelf.style.flexShrink = 0;
+            if (height < 0) { shelf.style.flexGrow = 1; shelf.style.flexShrink = 1; shelf.style.minHeight = 0; shelf.style.marginBottom = 0; }
+            if (_floor) { h.style.display = DisplayStyle.None; Kit.Pad(shelf, 6); }   // floor size: the chart takes the whole card
             _shelfSub = Kit.Dim("", Theme.FsSmall);
             _shelfSub.style.marginLeft = 12;
             h.Insert(1, _shelfSub);
             _yTabsHost = new VisualElement();
-            h.Add(_yTabsHost);
-            _yTabsHost.Add(Kit.Tabs(YModes, _yMode, i => { _yMode = i; if (G != null) RefreshShelf((Band)_band, false); }));
+            if (!compact)
+            {
+                h.Add(_yTabsHost);
+                _yTabsHost.Add(Kit.Tabs(YModes, _yMode, i => { _yMode = i; if (G != null) RefreshShelf((Band)_band, false); }));
+            }
+            if (!Layout.Wide) { h.style.flexWrap = Wrap.Wrap; }
 
             var host = new VisualElement();
-            host.style.height = 452; host.style.marginTop = 10;
+            if (height < 0) { host.style.flexGrow = 1; host.style.minHeight = _floor ? 100 : 140; host.style.marginTop = _floor ? 0 : 6; }
+            else { host.style.height = height; host.style.marginTop = 10; }
             _shelf = new MarketShelfChart();
+            _shelf.Sparse = !Layout.Wide;
             _shelf.style.position = Position.Absolute;
             _shelf.style.left = 0; _shelf.style.right = 0; _shelf.style.top = 0; _shelf.style.bottom = 0;
             _shelf.HoverChanged = ShelfHover;
             _shelf.Clicked = ShelfClick;
+            if (Layout.Touch) _shelf.Tapped = ShelfTap;
             host.Add(_shelf);
             _shelfEmpty = new VisualElement();
             _shelfEmpty.style.position = Position.Absolute;
@@ -188,25 +456,43 @@ namespace DeviceForge.Client.Screens
             host.Add(_shelfEmpty);
             _shelfTip = new VisualElement();
             _shelfTip.AddToClassList("df-tip");
-            _shelfTip.style.width = 286;
-            _shelfTip.pickingMode = PickingMode.Ignore;
+            _shelfTip.style.width = Layout.Touch ? 260 : 286;
+            _shelfTip.pickingMode = Layout.Touch ? PickingMode.Position : PickingMode.Ignore;
             _shelfTip.style.display = DisplayStyle.None;
             host.Add(_shelfTip);
             shelf.Add(host);
 
             _legend = HRow();
-            _legend.style.marginTop = 10;
-            _legend.style.flexWrap = Wrap.Wrap;
-            shelf.Add(_legend);
+            _legend.style.marginTop = compact ? 6 : 10;
+            if (_floor) { }   // the floor drops the legend (the dots carry their names; a tap names the maker)
+            else if (compact)
+            {
+                // one line that scrolls sideways
+                var ls = new ScrollView(ScrollViewMode.Horizontal);
+                ls.AddToClassList("df-scroll");
+                ls.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+                ls.style.flexShrink = 0;
+                ls.Add(_legend);
+                shelf.Add(ls);
+            }
+            else
+            {
+                _legend.style.flexWrap = Wrap.Wrap;
+                shelf.Add(_legend);
+            }
             col.Add(shelf);
+        }
 
+        private void BuildTable(VisualElement col)
+        {
             // ---- the table
-            var table = Section("On sale", () => "Click a column title to sort. Hover a row to find its dot on the shelf.", out h);
+            VisualElement h;
+            var table = Section("On sale", () => Layout.Touch ? "Tap a column title to sort. Tap a row to see its appeal, awareness and weeks on sale." : "Click a column title to sort. Hover a row to find its dot on the shelf.", out h);
             table.style.flexShrink = 0;
             _tableTitle = (Label)h[0];
             _tableHead = HRow();
             _tableHead.style.marginTop = 10;
-            _tableHead.style.paddingLeft = 12; _tableHead.style.paddingRight = 12; _tableHead.style.paddingBottom = 6;
+            _tableHead.style.paddingLeft = 12; _tableHead.style.paddingRight = 12; _tableHead.style.paddingBottom = Layout.Wide ? 6 : 0;
             _tableHead.style.borderBottomWidth = 1; _tableHead.style.borderBottomColor = Theme.Hairline;
             table.Add(_tableHead);
             _tableRows = new VisualElement();
@@ -241,7 +527,9 @@ namespace DeviceForge.Client.Screens
                 _band = Mathf.Clamp(Session.MarketBand, 0, 2);
                 _animate = true;
                 _tabsHost.Clear();
-                _tabsHost.Add(Kit.Tabs(Defs.BandNames, _band, i => { Session.MarketBand = i; Refresh(); }));
+                var bandTabs = Kit.Tabs(_floor ? new[] { "V", "M", "F" } : Defs.BandNames, _band, i => { Session.MarketBand = i; Refresh(); });
+                if (_floor) Kit.Tip(bandTabs, () => "V Value · M Mainstream · F Flagship");
+                _tabsHost.Add(bandTabs);
             }
             var band = (Band)_band;
             _subtitle.text = "Handsets · " + Defs.BandNames[_band] + " · " + G.DateLabel;
@@ -253,6 +541,7 @@ namespace DeviceForge.Client.Screens
             RefreshMedians(band);
             RefreshShelf(band, _animate);
             RefreshTable(band);
+            if (_frame == Frame.Compact && _panes != null) _panes.Rename(1, "On sale " + _onShelf.Count);
             RefreshComing(band);
             RefreshRivals(band);
             RefreshWire();
@@ -607,7 +896,7 @@ namespace DeviceForge.Client.Screens
             var dash = new VisualElement();
             dash.style.width = 22; dash.style.height = 0; dash.style.borderTopWidth = 2; dash.style.borderTopColor = new Color(1, 1, 1, 0.5f);
             line.Add(dash);
-            var lt = Kit.Dim(mode == 0 ? "median value: above it, more score per dollar" : "median " + Defs.AxisNames[mode - 1] + " in this band", Theme.FsTiny);
+            var lt = Kit.Dim(mode == 0 ? (Layout.Compact ? "median value" : "median value: above it, more score per dollar") : "median " + Defs.AxisNames[mode - 1] + " in this band", Theme.FsTiny);
             lt.style.marginLeft = 6;
             line.Add(lt);
             _legend.Add(line);
@@ -653,6 +942,81 @@ namespace DeviceForge.Client.Screens
             _shelfTip.style.left = left; _shelfTip.style.top = top;
         }
 
+        /// <summary>Touch: a tap on the shelf opens a callout for the dot (or the cluster of dots) under the finger.</summary>
+        private void ShelfTap(List<int> ids, Vector2 at)
+        {
+            if (G == null || ids == null || ids.Count == 0) { _shelfTip.style.display = DisplayStyle.None; SetHoverRow(-1); return; }
+            Sfx.Click();
+            var p = G.ProductById(ids[0]);
+            if (p == null) { _shelfTip.style.display = DisplayStyle.None; return; }
+            SetHoverRow(p.Id);
+            _shelfTip.Clear();
+            if (ids.Count == 1)
+            {
+                // the short form (LAYOUT §4.4): name and maker, one line of figures
+                var head = HRow();
+                head.Add(Kit.Dot(OwnerColor(p.Owner), 10));
+                var nm0 = Kit.Display(p.Name, Theme.Fs, OwnerColor(p.Owner), true);
+                nm0.style.marginLeft = 8;
+                head.Add(nm0);
+                head.Add(Kit.Spacer());
+                head.Add(Kit.Display(OwnerName(p.Owner), Theme.FsTiny, Theme.TextDim));
+                _shelfTip.Add(head);
+                var line = Kit.Text(Game.Money(p.Price) + " · review " + p.Review.R.ToString("0.0") + " · appeal " + p.Reff.ToString("0.0") + " · " + LastUnits(p).ToString("N0") + "/wk · " + (p.LastShare * 100).ToString("0.0") + "% share", Theme.FsSmall, Theme.Text);
+                line.style.marginTop = 4;
+                _shelfTip.Add(line);
+            }
+            else
+            {
+                _shelfTip.Add(Kit.Caps(ids.Count + " products here"));
+                foreach (var id in ids)
+                {
+                    var q = G.ProductById(id);
+                    if (q == null) continue;
+                    var r = HRow();
+                    r.style.marginTop = 6;
+                    r.Add(Kit.Dot(OwnerColor(q.Owner), 9));
+                    var nm = Kit.Display(q.Name, Theme.FsSmall, OwnerColor(q.Owner), true);
+                    nm.style.marginLeft = 6;
+                    r.Add(nm);
+                    r.Add(Kit.Spacer());
+                    r.Add(Kit.Display(Game.Money(q.Price) + " · " + q.Review.R.ToString("0.0") + " · " + LastUnits(q).ToString("N0") + "/wk", Theme.FsTiny, Theme.TextDim));
+                    _shelfTip.Add(r);
+                }
+            }
+            // the player's own products: an [Open] button (the callout itself is not a link on touch)
+            var mine = new List<int>();
+            foreach (var id in ids) { var q = G.ProductById(id); if (q != null && q.Owner < 0) mine.Add(id); }
+            if (mine.Count > 0 && Flows.OpenProduct != null)
+            {
+                var row = HRow();
+                row.style.marginTop = 8;
+                row.Add(Kit.Spacer());
+                int openId = mine[0];
+                row.Add(Kit.Button("Open " + G.ProductById(openId).Name, () => { _shelfTip.style.display = DisplayStyle.None; Flows.OpenProduct(Shell, openId); }, Kit.BtnKind.Normal, true));
+                _shelfTip.Add(row);
+            }
+            _shelfTip.userData = p;
+            _shelfTip.style.display = DisplayStyle.Flex;
+            PlaceCallout(at);
+            Tween.FadeIn(_shelfTip, 0.12f);
+            // re-place once its real height is known
+            _shelfTip.schedule.Execute(() => PlaceCallout(at)).StartingIn(0);
+        }
+
+        private void PlaceCallout(Vector2 at)
+        {
+            var host = _shelfTip.parent;
+            float w = host != null ? host.resolvedStyle.width : 600, h = host != null ? host.resolvedStyle.height : 300;
+            float tw = 260, th = _shelfTip.resolvedStyle.height;
+            if (float.IsNaN(th) || th < 1) th = 120;
+            float left = at.x + 22;
+            if (left + tw > w) left = at.x - 22 - tw;
+            left = Mathf.Clamp(left, 0, Mathf.Max(0, w - tw));
+            float top = Mathf.Clamp(at.y - th / 2, 0, Mathf.Max(0, h - th));
+            _shelfTip.style.left = left; _shelfTip.style.top = top;
+        }
+
         private void ShelfClick(int id)
         {
             var p = G != null ? G.ProductById(id) : null;
@@ -682,7 +1046,7 @@ namespace DeviceForge.Client.Screens
             TipLine(tip, "Share of the band", (p.LastShare * 100).ToString("0.0") + "%", Theme.Text);
             TipLine(tip, _yMode == 0 ? "Score index (launch)" : Defs.AxisNames[_yMode - 1], YOf(p, _yMode).ToString("0"), Theme.Text);
             if (p.Bundle > 0) TipLine(tip, "Special edition", "+" + p.Bundle.ToString("0.0") + " appeal, " + p.BundleWeeks + " wk left", Theme.Warn);
-            var foot = Kit.Dim(p.Owner < 0 && Flows.OpenProduct != null ? "Click to open the product." : "Shelf appeal re-judges quality, value and must-haves against today's shelf; the review stays as printed.", Theme.FsTiny);
+            var foot = Kit.Dim(p.Owner < 0 && Flows.OpenProduct != null ? (Layout.Touch ? "Yours: open it below." : "Click to open the product.") : "Shelf appeal re-judges quality, value and must-haves against today's shelf; the review stays as printed.", Theme.FsTiny);
             foot.style.marginTop = 8;
             tip.Add(foot);
         }
@@ -725,32 +1089,50 @@ namespace DeviceForge.Client.Screens
             return _cols;
         }
 
+        /// <summary>The columns this frame shows: Wide all nine; Regular drops Maker; Compact Product, Price, Review, Units, Share (no Share at the floor).</summary>
+        private int[] VisibleCols()
+        {
+            if (_frame == Frame.Wide) return new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
+            if (_frame == Frame.Regular) return new[] { 0, 2, 3, 4, 5, 6, 7, 8 };
+            return _floor ? new[] { 0, 2, 3, 6 } : new[] { 0, 2, 3, 6, 7 };
+        }
+
+        private float ColW(int i)
+        {
+            if (_frame != Frame.Compact) return Cols()[i].W;
+            switch (i) { case 0: return 150; case 2: return 72; case 3: return 64; case 6: return 88; case 7: return 72; default: return Cols()[i].W; }
+        }
+
         private void RefreshTable(Band band)
         {
             var cols = Cols();
+            var vis = VisibleCols();
+            bool touch = Layout.Touch;
             _tableTitle.text = ("On sale in " + Defs.BandNames[_band]).ToUpperInvariant();
 
             _tableHead.Clear();
-            for (int i = 0; i < cols.Length; i++)
+            foreach (int i in vis)
             {
                 int ci = i;
                 var c = cols[i];
                 var cell = HRow();
-                cell.style.width = c.W; cell.style.flexShrink = 0;
+                cell.style.width = ColW(i); cell.style.flexShrink = 0;
+                if (i == 0 && _frame == Frame.Compact) cell.style.flexGrow = 1;
+                cell.style.minHeight = Layout.Wide ? Layout.MinTarget : Theme.T.MinTarget;
                 cell.style.justifyContent = c.Right ? Justify.FlexEnd : Justify.FlexStart;
                 bool active = _sortCol == i;
                 if (active && c.Right) { var a = new MarketSortArrow { Down = _sortDesc }; a.style.marginRight = 5; cell.Add(a); }
                 cell.Add(Kit.Caps(c.Name, active ? Theme.Amber : Theme.TextDim));
                 if (active && !c.Right) { var a = new MarketSortArrow { Down = _sortDesc }; a.style.marginLeft = 5; cell.Add(a); }
-                cell.RegisterCallback<ClickEvent>(_ =>
+                Kit.Click(cell, () =>
                 {
-                    Sfx.Click();
                     if (_sortCol == ci) _sortDesc = !_sortDesc; else { _sortCol = ci; _sortDesc = cols[ci].Right; }
                     if (G != null) RefreshTable((Band)_band);
                 });
                 Kit.Tip(cell, () => c.Tip);
                 _tableHead.Add(cell);
             }
+            if (touch && _frame == Frame.Compact) _tableHead.Add(Fixed(20));   // over the rows' › column
 
             _tableRows.Clear();
             _rows.Clear();
@@ -771,70 +1153,136 @@ namespace DeviceForge.Client.Screens
             }
             double topUnits = 0.0001;
             foreach (var p in list) topUnits = Math.Max(topUnits, p.LastShare);
+            var visSet = new HashSet<int>(vis);
             for (int i = 0; i < list.Count; i++)
             {
                 var p = list[i];
+                var wrap = new VisualElement();
                 var row = new VisualElement();
                 row.AddToClassList("df-row");
                 row.style.paddingTop = 7; row.style.paddingBottom = 7;
+                if (!Layout.Wide) row.style.minHeight = Theme.T.MinTarget;
                 if (p.Owner < 0) { row.style.borderLeftWidth = 3; row.style.borderLeftColor = OwnerColor(-1); }
                 var oc = OwnerColor(p.Owner);
 
                 var nameCell = HRow();
-                nameCell.style.width = cols[0].W; nameCell.style.flexShrink = 0;
+                nameCell.style.width = ColW(0); nameCell.style.flexShrink = 0;
+                if (_frame == Frame.Compact) { nameCell.style.flexGrow = 1; nameCell.style.flexShrink = 1; nameCell.style.overflow = Overflow.Hidden; }
                 nameCell.Add(Kit.Dot(oc, 8));
                 var nm = Kit.Display(p.Name, Theme.FsSmall, p.Owner < 0 ? Theme.Text : oc, p.Owner < 0);
                 nm.style.marginLeft = 8;
                 nameCell.Add(nm);
-                if (p.Bundle > 0) { var se = Kit.Display("SE", 11, Theme.Warn, true); se.style.marginLeft = 6; nameCell.Add(se); Kit.Tip(se, () => "Special edition: +0.2 appeal while it runs."); }
-                if (p.Stage == (int)ProductStage.Clearance) { var cl = Kit.Display("CLR", 11, Theme.TextDim, true); cl.style.marginLeft = 6; nameCell.Add(cl); Kit.Tip(cl, () => "In clearance: selling off the last stock."); }
+                if (p.Bundle > 0) { var se = Kit.Display("SE", Theme.FsTiny, Theme.Warn, true); se.style.marginLeft = 6; nameCell.Add(se); if (!touch) Kit.Tip(se, () => "Special edition: +0.2 appeal while it runs."); }
+                if (p.Stage == (int)ProductStage.Clearance) { var cl = Kit.Display("CLR", Theme.FsTiny, Theme.TextDim, true); cl.style.marginLeft = 6; nameCell.Add(cl); if (!touch) Kit.Tip(cl, () => "In clearance: selling off the last stock."); }
                 row.Add(nameCell);
-                row.Add(Cell(OwnerName(p.Owner), cols[1], Theme.TextDim, false));
-                var price = Cell(Game.Money(p.Price), cols[2], Theme.Text, true);
+                if (visSet.Contains(1)) row.Add(Cell(OwnerName(p.Owner), cols[1], Theme.TextDim, false));
                 double rf = Market.Ref((Band)p.Band, G.Year);
-                Kit.Tip(price, () => Game.Money(p.Price) + " is " + Pct(p.Price / rf - 1, true) + " against the " + Game.Money(rf) + " reference.");
-                row.Add(price);
-                var rev = Cell(p.Review.R.ToString("0.0"), cols[3], Theme.RatingColor(p.Review.R), true);
-                Kit.Tip(rev, () => "Reviewed " + p.Review.R.ToString("0.0") + " at launch: quality " + Kit.Signed(p.Review.Q) + ", value " + Kit.Signed(p.Review.V) + ", dealbreakers " + Kit.Signed(p.Review.F) + ", must-haves " + Kit.Signed(p.Review.M) + ", innovation " + Kit.Signed(p.Review.I) + ", context " + Kit.Signed(p.Review.C) + ".");
-                row.Add(rev);
-                var app = Cell(p.Reff.ToString("0.0"), cols[4], Theme.RatingColor(p.Reff), true);
-                Kit.Tip(app, () => "Shelf appeal " + p.Reff.ToString("0.0") + " today against a review of " + p.Review.R.ToString("0.0") + " (" + Kit.Signed(p.Reff - p.Review.R, "0.0") + "). It moves as the medians rise, prices change and must-haves arrive.");
-                row.Add(app);
-                var aw = Cell((p.A * 100).ToString("0") + "%", cols[5], Theme.Text, true);
-                Kit.Tip(aw, () => (p.A * 100).ToString("0") + "% of buyers know the " + p.Name + ". Marketing, launch events and good reviews raise it; after 26 weeks it fades unless marketed.");
-                row.Add(aw);
+                if (visSet.Contains(2))
+                {
+                    var price = Cell(Game.Money(p.Price), cols[2], Theme.Text, true, ColW(2));
+                    if (!touch) Kit.Tip(price, () => Game.Money(p.Price) + " is " + Pct(p.Price / rf - 1, true) + " against the " + Game.Money(rf) + " reference.");
+                    row.Add(price);
+                }
+                if (visSet.Contains(3))
+                {
+                    var rev = Cell(p.Review.R.ToString("0.0"), cols[3], Theme.RatingColor(p.Review.R), true, ColW(3));
+                    if (!touch) Kit.Tip(rev, () => "Reviewed " + p.Review.R.ToString("0.0") + " at launch: quality " + Kit.Signed(p.Review.Q) + ", value " + Kit.Signed(p.Review.V) + ", dealbreakers " + Kit.Signed(p.Review.F) + ", must-haves " + Kit.Signed(p.Review.M) + ", innovation " + Kit.Signed(p.Review.I) + ", context " + Kit.Signed(p.Review.C) + ".");
+                    row.Add(rev);
+                }
+                if (visSet.Contains(4))
+                {
+                    var app = Cell(p.Reff.ToString("0.0"), cols[4], Theme.RatingColor(p.Reff), true);
+                    if (!touch) Kit.Tip(app, () => "Shelf appeal " + p.Reff.ToString("0.0") + " today against a review of " + p.Review.R.ToString("0.0") + " (" + Kit.Signed(p.Reff - p.Review.R, "0.0") + "). It moves as the medians rise, prices change and must-haves arrive.");
+                    row.Add(app);
+                }
+                if (visSet.Contains(5))
+                {
+                    var aw = Cell((p.A * 100).ToString("0") + "%", cols[5], Theme.Text, true);
+                    if (!touch) Kit.Tip(aw, () => (p.A * 100).ToString("0") + "% of buyers know the " + p.Name + ". Marketing, launch events and good reviews raise it; after 26 weeks it fades unless marketed.");
+                    row.Add(aw);
+                }
                 int units = LastUnits(p);
-                row.Add(Cell(units.ToString("N0"), cols[6], Theme.Text, true));
+                if (visSet.Contains(6)) row.Add(Cell(units.ToString("N0"), cols[6], Theme.Text, true, ColW(6)));
 
-                var shareCell = HRow();
-                shareCell.style.width = cols[7].W; shareCell.style.flexShrink = 0; shareCell.style.justifyContent = Justify.FlexEnd;
-                var sb = new Kit.Bar(oc, 4);
-                sb.style.width = 34; sb.style.marginRight = 8;
-                sb.SetValue((float)(p.LastShare / topUnits));
-                shareCell.Add(sb);
-                shareCell.Add(Kit.Display((p.LastShare * 100).ToString("0.0") + "%", Theme.FsSmall, Theme.Text));
-                Kit.Tip(shareCell, () => (p.LastShare * 100).ToString("0.0") + "% of the units sold in " + Defs.BandNames[p.Band] + " last week.");
-                row.Add(shareCell);
+                if (visSet.Contains(7))
+                {
+                    var shareCell = HRow();
+                    shareCell.style.width = ColW(7); shareCell.style.flexShrink = 0; shareCell.style.justifyContent = Justify.FlexEnd;
+                    if (_frame != Frame.Compact)
+                    {
+                        var sb = new Kit.Bar(oc, 4);
+                        sb.style.width = 34; sb.style.marginRight = 8;
+                        sb.SetValue((float)(p.LastShare / topUnits));
+                        shareCell.Add(sb);
+                    }
+                    shareCell.Add(Kit.Display((p.LastShare * 100).ToString("0.0") + "%", Theme.FsSmall, Theme.Text));
+                    if (!touch) Kit.Tip(shareCell, () => (p.LastShare * 100).ToString("0.0") + "% of the units sold in " + Defs.BandNames[p.Band] + " last week.");
+                    row.Add(shareCell);
+                }
                 int weeks = G.S.Week - p.LaunchWeek;
-                var wk = Cell(weeks.ToString(), cols[8], weeks > 13 ? Theme.TextDim : Theme.Text, true);
-                Kit.Tip(wk, () => weeks + " weeks on sale." + (weeks > 13 ? " Buyers already mark it down for age: " + Kit.Signed(-Math.Min(1, (weeks - 13) / 52.0)) + " appeal." : " Still fresh: buyers mark products down for age after 13 weeks."));
-                row.Add(wk);
+                if (visSet.Contains(8))
+                {
+                    var wk = Cell(weeks.ToString(), cols[8], weeks > 13 ? Theme.TextDim : Theme.Text, true);
+                    if (!touch) Kit.Tip(wk, () => weeks + " weeks on sale." + (weeks > 13 ? " Buyers already mark it down for age: " + Kit.Signed(-Math.Min(1, (weeks - 13) / 52.0)) + " appeal." : " Still fresh: buyers mark products down for age after 13 weeks."));
+                    row.Add(wk);
+                }
 
                 int id = p.Id;
-                row.RegisterCallback<PointerEnterEvent>(_ => { _shelf.HighlightId = id; _shelf.Redraw(); });
-                row.RegisterCallback<PointerLeaveEvent>(_ => { if (_shelf.HighlightId == id) { _shelf.HighlightId = -1; _shelf.Redraw(); } });
-                if (p.Owner < 0) row.RegisterCallback<ClickEvent>(_ => { if (Flows.OpenProduct != null) { Sfx.Click(); Flows.OpenProduct(Shell, id); } });
+                wrap.Add(row);
+                if (touch)
+                {
+                    // touch: a tap opens the row in place (appeal, awareness, weeks, share; Open for your own)
+                    if (_frame == Frame.Compact) { var chev = Kit.Display(_expanded == id ? "▾" : "›", Theme.Fs, Theme.TextDim); chev.style.width = 20; chev.style.unityTextAlign = TextAnchor.MiddleRight; row.Add(chev); }
+                    Kit.Click(row, () =>
+                    {
+                        _expanded = _expanded == id ? -1 : id;
+                        _shelf.HighlightId = _expanded; _shelf.Redraw();
+                        if (G != null) RefreshTable((Band)_band);
+                    });
+                    if (_expanded == id) wrap.Add(RowDetail(p, rf, weeks));
+                }
+                else
+                {
+                    row.RegisterCallback<PointerEnterEvent>(_ => { _shelf.HighlightId = id; _shelf.Redraw(); });
+                    row.RegisterCallback<PointerLeaveEvent>(_ => { if (_shelf.HighlightId == id) { _shelf.HighlightId = -1; _shelf.Redraw(); } });
+                    if (p.Owner < 0) Kit.Click(row, () => { if (Flows.OpenProduct != null) Flows.OpenProduct(Shell, id); });
+                }
                 _rows[id] = row;
-                _tableRows.Add(row);
-                if (_animate) Tween.FadeIn(row, 0.25f, 0.03f * i);
+                _tableRows.Add(wrap);
+                if (_animate) Tween.FadeIn(wrap, 0.25f, 0.03f * i);
             }
             SetHoverRow(_hoverRow);
         }
 
-        private static Label Cell(string text, Col c, Color color, bool num)
+        /// <summary>The in-place detail of a table row on touch: the numbers the narrow table leaves out, as full sentences.</summary>
+        private VisualElement RowDetail(Product p, double rf, int weeks)
+        {
+            var d = new VisualElement();
+            d.style.backgroundColor = Theme.Raised;
+            Kit.Radius(d, 8);
+            Kit.Pad(d, 10);
+            d.style.marginBottom = 6;
+            void Line(string text) { var l = Kit.Text(text, Theme.FsSmall, Theme.TextDim); l.style.marginTop = d.childCount == 0 ? 0 : 4; d.Add(l); }
+            Line(OwnerName(p.Owner) + " · " + Game.Money(p.Price) + " (" + Pct(p.Price / rf - 1, true) + " against the " + Game.Money(rf) + " reference)");
+            Line("Shelf appeal " + p.Reff.ToString("0.0") + " against a review of " + p.Review.R.ToString("0.0") + " (" + Kit.Signed(p.Reff - p.Review.R, "0.0") + ")");
+            Line((p.A * 100).ToString("0") + "% of buyers know it · " + (p.LastShare * 100).ToString("0.0") + "% of the band's units last week");
+            Line(weeks + " weeks on sale" + (weeks > 13 ? ": buyers mark it down for age (" + Kit.Signed(-Math.Min(1, (weeks - 13) / 52.0)) + " appeal)" : ": still fresh"));
+            if (p.Bundle > 0) Line("Special edition on: +" + p.Bundle.ToString("0.0") + " appeal, " + p.BundleWeeks + " weeks left");
+            if (p.Owner < 0 && Flows.OpenProduct != null)
+            {
+                int id = p.Id;
+                var b = Kit.Button("Open " + p.Name, () => Flows.OpenProduct(Shell, id), Kit.BtnKind.Normal, true);
+                b.style.alignSelf = Align.FlexStart; b.style.marginTop = 6;
+                d.Add(b);
+            }
+            Tween.FadeIn(d, 0.15f);
+            return d;
+        }
+
+        private static Label Cell(string text, Col c, Color color, bool num, float w = -1)
         {
             var l = num ? Kit.Display(text, Theme.FsSmall, color) : Kit.Text(text, Theme.FsSmall, color);
-            l.style.width = c.W; l.style.flexShrink = 0;
+            l.style.width = w > 0 ? w : c.W; l.style.flexShrink = 0;
             l.style.whiteSpace = WhiteSpace.NoWrap; l.style.overflow = Overflow.Hidden; l.style.textOverflow = TextOverflow.Ellipsis;
             l.style.unityTextAlign = c.Right ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
             return l;
@@ -888,7 +1336,7 @@ namespace DeviceForge.Client.Screens
         /// <summary>A card with a small-caps header (tip on the header) that stacks with a bottom margin.</summary>
         private static VisualElement Section(string caps, Func<string> tip, out VisualElement head)
         {
-            var card = Kit.Card(16);
+            var card = Kit.Card(Layout.Wide ? 16 : 18);
             card.style.marginBottom = Theme.Gap;
             card.style.flexShrink = 0;
             head = HRow();

@@ -71,7 +71,7 @@ namespace DeviceForge.Client.Tutorial
     /// Pip, the founder's battered multimeter (GAME_DESIGN §12.3): one-line captions placed next to the
     /// thing they mean, never a wall of text and never in the way. Pip watches the game and points at
     /// the next real action (the Bench, a batch, research, a restock, the first offer...). Each line
-    /// can be dismissed and stays dismissed for that company; "Pip: off" is remembered on this PC.
+    /// can be dismissed and stays dismissed for that company; "Pip: off" is remembered on this device.
     /// Other screens call <see cref="Say"/> for their own lines (the board's fit rules, the price dot).
     /// </summary>
     public static class Pip
@@ -122,6 +122,8 @@ namespace DeviceForge.Client.Tutorial
         private static Step _auto;
         private static ulong _seed;
 
+        private static int _builtGeneration = -1;
+
         [AppInit(90)]
         private static void Init(Shell shell)
         {
@@ -129,6 +131,18 @@ namespace DeviceForge.Client.Tutorial
             BuildLayer();
             DefineSteps();
             shell.Root.schedule.Execute(Frame).Every(40);
+            Layout.Changed += OnLayoutChanged;
+        }
+
+        /// <summary>A new size class or input profile: rebuild the bubble with that class's sizes (text, ✕ hit box).</summary>
+        private static void OnLayoutChanged()
+        {
+            if (_shell == null || _builtGeneration == Layout.Generation) return;
+            _layer?.RemoveFromHierarchy();
+            _shownKey = null;
+            _target = null;
+            _hiding = false;
+            BuildLayer();
         }
 
         // ---------------------------------------------------------------- public API
@@ -257,8 +271,11 @@ namespace DeviceForge.Client.Tutorial
 
         // ---------------------------------------------------------------- targets
 
+        /// <summary>The rail item for a screen, by name ("rail-Bench"): the Compact rail starts with ⌂ and may scroll.</summary>
         private static VisualElement Rail(ScreenId id)
         {
+            var e = _shell.Root.Q("rail-" + id);
+            if (e != null) return e;
             var list = _shell.Root.Query(className: "df-rail-btn").ToList();
             int i = (int)id;
             return i >= 0 && i < list.Count ? list[i] : null;
@@ -290,16 +307,25 @@ namespace DeviceForge.Client.Tutorial
         /// button: the bubble (and even Pip's face) would sit over the open screen's title and first column.
         /// The full line shows on Home.
         /// </summary>
-        private static void SetCompact(bool compact)
+        private static void SetRingOnly(bool ringOnly)
         {
             if (_body == null) return;
-            var d = compact ? DisplayStyle.None : DisplayStyle.Flex;
+            var d = ringOnly ? DisplayStyle.None : DisplayStyle.Flex;
             if (_body.style.display != d) _body.style.display = d;
             if (_face != null && _face.style.display != d) _face.style.display = d;
         }
 
+        /// <summary>
+        /// The bubble per size class (docs/LAYOUT.md §3.8). Compact: anchored to the bottom left of the instrument area,
+        /// at most 320 x 96 u, Fs 14, no tail, a 44 u ✕. Regular: beside its target, 44 u ✕. Wide: today's bubble.
+        /// </summary>
         private static void BuildLayer()
         {
+            _builtGeneration = Layout.Generation;
+            var t = Theme.T;
+            bool compact = Layout.Compact;
+            bool smallClose = Layout.Wide && !Layout.Touch;
+
             _layer = new VisualElement();
             _layer.name = "pip-layer";
             _layer.pickingMode = PickingMode.Ignore;
@@ -315,13 +341,16 @@ namespace DeviceForge.Client.Tutorial
             _layer.Add(_ring);
 
             _bubble = new VisualElement();
+            _bubble.name = "pip-bubble";
             _bubble.pickingMode = PickingMode.Ignore;
             _bubble.style.position = Position.Absolute;
             _bubble.style.flexDirection = FlexDirection.Row;
             _bubble.style.alignItems = Align.Center;
             _bubble.style.display = DisplayStyle.None;
+            if (compact) { _bubble.style.maxWidth = 320; _bubble.style.maxHeight = 96; }
 
-            _face = new PipFace(44);
+            float faceH = compact ? 36 : 44;
+            _face = new PipFace(faceH);
             _bubble.Add(_face);
 
             var body = new VisualElement();
@@ -329,12 +358,15 @@ namespace DeviceForge.Client.Tutorial
             body.pickingMode = PickingMode.Ignore;
             body.style.marginLeft = 8;
             body.style.flexDirection = FlexDirection.Row;
-            body.style.alignItems = Align.FlexStart;
+            body.style.alignItems = smallClose ? Align.FlexStart : Align.Center;
+            body.style.flexShrink = 1;
             body.style.backgroundColor = Theme.Raised2;
             Kit.Border(body, new Color(1f, 0.69f, 0.18f, 0.45f));
-            Kit.Radius(body, 10);
-            body.style.paddingLeft = 12; body.style.paddingRight = 6; body.style.paddingTop = 8; body.style.paddingBottom = 9;
-            body.style.maxWidth = 330;
+            Kit.Radius(body, t.Radius - 2);
+            body.style.paddingLeft = compact ? 10 : 12; body.style.paddingRight = smallClose ? 6 : 2;
+            body.style.paddingTop = smallClose ? 8 : 4; body.style.paddingBottom = smallClose ? 9 : 4;
+            body.style.maxWidth = compact ? 320 - faceH * 0.8f - 8 : 330 + (smallClose ? 0 : 24);
+            if (compact) { body.style.maxHeight = 96; body.style.overflow = Overflow.Hidden; }
 
             var col = new VisualElement();
             col.pickingMode = PickingMode.Ignore;
@@ -342,23 +374,26 @@ namespace DeviceForge.Client.Tutorial
             var cap = Kit.Caps("Pip", Theme.Amber);
             cap.pickingMode = PickingMode.Ignore;
             col.Add(cap);
-            _text = Kit.Text("", Theme.FsSmall, Theme.Text);
+            _text = Kit.Text("", Layout.Wide ? Theme.FsSmall : Theme.Fs, Theme.Text);   // 14 on Compact, 16 Regular, 15 Wide
             _text.pickingMode = PickingMode.Ignore;
             _text.style.marginTop = 2;
             col.Add(_text);
             body.Add(col);
 
+            // the ✕: 44 u on Compact / Regular / touch (a hit box around a small glyph), today's 24 with a mouse on Wide
+            float cs = smallClose ? 24 : t.MinTarget;
             _close = new VisualElement();
-            _close.pickingMode = PickingMode.Position;
-            _close.style.width = 22; _close.style.height = 22; _close.style.marginLeft = 6;
+            _close.name = "pip-close";
+            _close.style.width = cs; _close.style.height = cs; _close.style.marginLeft = smallClose ? 6 : 2;
+            _close.style.flexShrink = 0;
             _close.style.alignItems = Align.Center; _close.style.justifyContent = Justify.Center;
-            Kit.Radius(_close, 6);
-            var x = new Icon(IconKind.Close, 12, Theme.TextDim);
+            Kit.Radius(_close, smallClose ? 6 : t.RadiusCtl);
+            var x = new Icon(IconKind.Close, smallClose ? 12 : 16, Theme.TextDim);
             _close.Add(x);
             _close.RegisterCallback<PointerEnterEvent>(_ => { _close.style.backgroundColor = Theme.Raised; x.SetColor(Theme.Text); });
             _close.RegisterCallback<PointerLeaveEvent>(_ => { _close.style.backgroundColor = new Color(0, 0, 0, 0); x.SetColor(Theme.TextDim); });
-            _close.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); Sfx.Click(); Dismiss(); });
-            Kit.Tip(_close, () => "Got it. (Pip can be switched off in the Company card on Home.)");
+            Kit.Click(_close, Dismiss);
+            Kit.Tip(_close, () => "Got it. (Pip's tips can be switched off in Settings.)");
             body.Add(_close);
             _bubble.Add(body);
 
@@ -440,10 +475,10 @@ namespace DeviceForge.Client.Tutorial
             // a caption another screen asked for wins while its target is on screen; it retires
             // after it has been visible for a while
             if (_sayText != null && _sayVisible > SayLife) { MarkDone(SayKey(_sayText)); _sayText = null; _sayTarget = null; }
-            if (_sayText != null && Usable(_sayTarget))
+            if (_sayText != null && Usable(_sayTarget) && !UnderModal(_sayTarget))
             {
                 _sayVisible += dt;
-                SetCompact(false);
+                SetRingOnly(false);
                 Show(SayKey(_sayText), _sayText, _sayTarget);
                 Place();
                 return;
@@ -454,9 +489,18 @@ namespace DeviceForge.Client.Tutorial
             if (_auto == null || _shell.ModalOpen) { HideBubble(false); return; }
             var t = _auto.Target();
             if (!Usable(t)) { HideBubble(false); return; }
-            SetCompact(_shell.Current != ScreenId.Home && t.ClassListContains("df-rail-btn"));
+            SetRingOnly(_shell.Current != ScreenId.Home && t.ClassListContains("df-rail-btn"));
             Show(_auto.Id, _auto.Text, t);
             Place();
+        }
+
+        /// <summary>True when a modal or sheet is open and the target is not inside it (the bubble would float over the sheet).</summary>
+        private static bool UnderModal(VisualElement target)
+        {
+            var top = _shell.TopModal;
+            if (top == null) return false;
+            for (var e = target; e != null; e = e.parent) if (e == top) return false;
+            return true;
         }
 
         private static Step PickStep(Game g)
@@ -487,44 +531,88 @@ namespace DeviceForge.Client.Tutorial
             return null;
         }
 
-        /// <summary>Keeps the bubble beside its target: right of it when there is room, else below, above or left.</summary>
+        /// <summary>
+        /// Keeps the bubble placed and the ring on its target. Compact: the bubble sits at the bottom left of the instrument
+        /// area (above Home's timer chips) and the ring alone marks the target. Regular / Wide: beside the target, right of
+        /// it when there is room, else below, above or left. Always inside the safe area.
+        /// </summary>
         private static void Place()
         {
             if (_target == null) return;
-            var root = _layer.contentRect;
             var wb = _target.worldBound;
             var tl = _layer.WorldToLocal(new Vector2(wb.xMin, wb.yMin));
             var tr = new Rect(tl.x, tl.y, wb.width, wb.height);
             float bw = _bubble.resolvedStyle.width, bh = _bubble.resolvedStyle.height;
-            if (float.IsNaN(bw) || bw < 10) { bw = 380; bh = 60; }
+            if (float.IsNaN(bw) || bw < 10) { bw = Layout.Compact ? 320 : 380; bh = 60; }
+            var safe = Layout.Safe;
+            float m = Layout.Compact ? 4 : 8;
             const float gap = 14;
             float x, y; int side;
-            if (tr.xMax + gap + bw < root.width - 8) { x = tr.xMax + gap; y = tr.center.y - bh / 2; side = 0; }
-            else if (tr.yMax + gap + bh < root.height - 8) { x = tr.center.x - bw / 2; y = tr.yMax + gap; side = 1; }
-            else if (tr.yMin - gap - bh > 8) { x = tr.center.x - bw / 2; y = tr.yMin - gap - bh; side = 2; }
+            if (Layout.Compact)
+            {
+                var area = Area();
+                x = area.xMin + Theme.T.Pad;
+                y = area.yMax - Theme.T.Pad - bh;
+                side = -1;
+            }
+            else if (tr.xMax + gap + bw < safe.xMax - m) { x = tr.xMax + gap; y = tr.center.y - bh / 2; side = 0; }
+            else if (tr.yMax + gap + bh < safe.yMax - m) { x = tr.center.x - bw / 2; y = tr.yMax + gap; side = 1; }
+            else if (tr.yMin - gap - bh > safe.yMin + m) { x = tr.center.x - bw / 2; y = tr.yMin - gap - bh; side = 2; }
             else { x = tr.xMin - gap - bw; y = tr.center.y - bh / 2; side = 3; }
-            x = Mathf.Clamp(x, 8, Mathf.Max(8, root.width - bw - 8));
-            y = Mathf.Clamp(y, 8, Mathf.Max(8, root.height - bh - 8));
-            float bob = Tween.ReduceMotion ? 0 : Mathf.Sin((Time.unscaledTime - _shownAt) * 2.2f) * 1.5f;
+            x = Mathf.Clamp(x, safe.xMin + m, Mathf.Max(safe.xMin + m, safe.xMax - bw - m));
+            y = Mathf.Clamp(y, safe.yMin + m, Mathf.Max(safe.yMin + m, safe.yMax - bh - m));
+            float bob = Tween.ReduceMotion || Layout.Compact ? 0 : Mathf.Sin((Time.unscaledTime - _shownAt) * 2.2f) * 1.5f;
             _bubble.style.left = x;
             _bubble.style.top = y + bob;
 
-            // the tail points from the bubble's edge to the target
+            // the tail points from the bubble's edge to the target (not on Compact: the bubble is not beside it)
             float faceW = _face.resolvedStyle.width + 8;
             switch (side)
             {
                 case 0: _tail.style.left = faceW - 4; _tail.style.top = Mathf.Clamp(tr.center.y - y - 5, 8, bh - 18); break;
                 case 1: _tail.style.left = Mathf.Clamp(tr.center.x - x - 5, faceW + 8, bw - 18); _tail.style.top = -4; break;
                 case 2: _tail.style.left = Mathf.Clamp(tr.center.x - x - 5, faceW + 8, bw - 18); _tail.style.top = bh - 6; break;
-                default: _tail.style.left = bw - 6; _tail.style.top = Mathf.Clamp(tr.center.y - y - 5, 8, bh - 18); break;
+                case 3: _tail.style.left = bw - 6; _tail.style.top = Mathf.Clamp(tr.center.y - y - 5, 8, bh - 18); break;
             }
-            _tail.style.display = side == 0 ? DisplayStyle.None : DisplayStyle.Flex;
+            _tail.style.display = side == 1 || side == 2 || side == 3 ? DisplayStyle.Flex : DisplayStyle.None;
 
-            // a breathing ring around the thing Pip means
-            _ring.style.left = tr.x - 4; _ring.style.top = tr.y - 4;
-            _ring.style.width = tr.width + 8; _ring.style.height = tr.height + 8;
+            // a breathing ring around the thing Pip means; on a rail item it is drawn inside the item's hit box,
+            // so it never overlaps the neighbouring items (LAYOUT §3.2)
+            bool rail = _target.ClassListContains("df-rail-btn");
+            float grow = rail ? -1 : 4;
+            _ring.style.left = tr.x - grow; _ring.style.top = tr.y - grow;
+            _ring.style.width = tr.width + 2 * grow; _ring.style.height = tr.height + 2 * grow;
+            Kit.Radius(_ring, rail ? Theme.T.RadiusCtl : 12);
             float br = Tween.ReduceMotion ? 0.7f : 0.35f + 0.5f * (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3.2f));
             _ring.style.opacity = br;
+        }
+
+        /// <summary>
+        /// The instrument area in layer coordinates (Compact anchoring). On Home its bottom is raised above the timer
+        /// chips so the bubble never covers them.
+        /// </summary>
+        private static Rect Area()
+        {
+            var content = _shell.Content;
+            Rect r;
+            if (content != null && content.panel != null && content.worldBound.width > 1)
+            {
+                var wb = content.worldBound;
+                var p = _layer.WorldToLocal(wb.position);
+                r = new Rect(p.x, p.y, wb.width, wb.height);
+            }
+            else r = Layout.Safe;
+            if (_shell.Current == ScreenId.Home && !_shell.ModalOpen)
+            {
+                var timers = _shell.Root.Q("home-timers");
+                if (Usable(timers))
+                {
+                    var twb = timers.worldBound;
+                    float top = _layer.WorldToLocal(twb.position).y;
+                    if (top > r.yMin + 120 && top < r.yMax) r.yMax = top + Theme.T.Pad - 4;
+                }
+            }
+            return r;
         }
     }
 }

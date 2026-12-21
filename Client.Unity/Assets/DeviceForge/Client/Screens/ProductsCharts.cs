@@ -311,16 +311,19 @@ namespace DeviceForge.Client.Screens
             for (int i = 0; i <= 4; i++)
             {
                 double u = _yMax * i / 4;
-                var l = Kit.Display(Game.Units(u), 11, Theme.TextFaint);
+                var l = Kit.Display(Game.Units(u), Theme.FsTiny, Theme.TextFaint);
                 l.style.position = Position.Absolute;
                 l.style.left = 4; l.style.bottom = Length.Percent(100f * i / 4);
                 if (i == 0) continue;
                 _labels.Add(l);
             }
             double step = PMax - PMin > 400 ? 100 : 50;
+            // narrow plots (phones): at least ~64 u between price labels
+            float pw = contentRect.width > 10 ? contentRect.width : (Layout.Wide ? 900 : 520);
+            while ((PMax - PMin) / step > Math.Max(2, pw / 64)) step *= 2;
             for (double pr = Math.Ceiling(PMin / step) * step; pr <= PMax; pr += step)
             {
-                var l = Kit.Display("$" + pr.ToString("0"), 11, Theme.TextFaint);
+                var l = Kit.Display("$" + pr.ToString("0"), Theme.FsTiny, Theme.TextFaint);
                 l.style.position = Position.Absolute;
                 l.style.left = Length.Percent(FX(pr) * 100); l.style.bottom = -18;
                 l.style.translate = new Translate(Length.Percent(-50), 0);
@@ -340,13 +343,13 @@ namespace DeviceForge.Client.Screens
                 {
                     clash = false;
                     for (int i = 0; i < placedX.Count; i++)
-                        if (placedLevel[i] == level && Mathf.Abs(placedX[i] - fx) < 0.04f) { clash = true; level++; break; }
+                        if (placedLevel[i] == level && Mathf.Abs(placedX[i] - fx) < Mathf.Max(0.04f, 44f / pw)) { clash = true; level++; break; }
                 }
                 placedX.Add(fx); placedLevel.Add(level);
-                var l = Kit.Display(pin.Name, 10, pin.Color);
+                var l = Kit.Display(pin.Name, Theme.FsTiny, pin.Color);
                 l.style.position = Position.Absolute;
                 l.style.whiteSpace = WhiteSpace.NoWrap;
-                l.style.left = Length.Percent(fx * 100); l.style.bottom = 24 + 12 * level;
+                l.style.left = Length.Percent(fx * 100); l.style.bottom = 24 + (Theme.T.FsTiny + 3) * level;   // one text line per level
                 l.style.translate = new Translate(Length.Percent(-50), 0);
                 _labels.Add(l);
             }
@@ -482,14 +485,15 @@ namespace DeviceForge.Client.Screens
             _labels.Clear();
             for (int i = 1; i <= 4; i++)
             {
-                var l = Kit.Display(Game.Units(_yMax * i / 4), 11, Theme.TextFaint);
+                var l = Kit.Display(Game.Units(_yMax * i / 4), Theme.FsTiny, Theme.TextFaint);
                 l.style.position = Position.Absolute; l.style.left = 4; l.style.bottom = Length.Percent(100f * i / 4);
                 _labels.Add(l);
             }
             int n = Math.Max(1, p50.Length);
-            for (int w = 0; w <= n; w += 4)
+            int wstep = Layout.Wide || contentRect.width > 520 ? 4 : 8;   // fewer week labels on a phone
+            for (int w = 0; w <= n; w += wstep)
             {
-                var l = Kit.Display(w == 0 ? "now" : "+" + w + " wk", 11, Theme.TextFaint);
+                var l = Kit.Display(w == 0 ? "now" : "+" + w + " wk", Theme.FsTiny, Theme.TextFaint);
                 l.style.position = Position.Absolute; l.style.left = Length.Percent(100f * w / n); l.style.bottom = -18;
                 l.style.translate = new Translate(Length.Percent(w == 0 ? 0 : -50), 0);
                 _labels.Add(l);
@@ -648,6 +652,8 @@ namespace DeviceForge.Client.Screens
             row.AddToClassList("df-row");
             row.style.paddingLeft = row.style.paddingRight = 8;
             row.style.paddingTop = row.style.paddingBottom = 4;
+            Kit.Hit(row);
+            row.style.minHeight = Theme.T.MinTarget;
             bool v = value;
             var box = new VisualElement();
             box.style.width = 38; box.style.height = 22; Kit.Radius(box, 11);
@@ -665,26 +671,111 @@ namespace DeviceForge.Client.Screens
             Paint(false);
             row.Add(box);
             row.Add(Kit.Text(label, Theme.FsSmall));
-            row.RegisterCallback<ClickEvent>(_ => { v = !v; Sfx.Click(); Paint(true); set(v); });
+            row.RegisterCallback<ClickEvent>(_ => { if (Kit.ConsumeSwallow(row)) return; v = !v; Sfx.Click(); Kit.Haptic(); Paint(true); set(v); });
             if (tip != null) Kit.Tip(row, tip);
             return row;
         }
 
         public static void SetEnabled(Button b, bool on) { b.SetEnabled(on); }
 
+        /// <summary>
+        /// The action button Shell.OpenSheet made for `text` (in the Compact sheet header or the card's action row), so a
+        /// sheet can relabel or disable its commit button. Null if there is none.
+        /// </summary>
+        public static Button SheetButton(VisualElement card, string text)
+        {
+            if (card == null) return null;
+            Button found = null;
+            card.Query<Button>().ForEach(b => { if (found == null && b.text == text) found = b; });
+            return found;
+        }
+
+        /// <summary>True when a sheet opened now would be full screen and too short for its two-column layout (use tabs).</summary>
+        public static bool TabbedSheet(App.Shell shell, float width)
+        {
+            if (!shell.IsSheet(width)) return false;
+            if (Layout.Compact) return true;
+            return Layout.Safe.height - 48 - Theme.T.SheetHeader < 600;
+        }
+
+        /// <summary>A pane switcher for tabbed sheets: a Kit.Tabs bar whose labels can be renamed, and panes shown one at a time.</summary>
+        public sealed class Panes
+        {
+            public readonly VisualElement Bar;
+            public readonly VisualElement Host;
+            private readonly List<VisualElement> _panes = new List<VisualElement>();
+            private readonly string[] _names;
+            public int Current { get; private set; }
+
+            public Panes(string[] names, int selected = 0)
+            {
+                _names = names;
+                Current = selected;
+                Bar = new VisualElement();
+                Bar.style.flexShrink = 0;
+                Bar.style.marginBottom = Theme.T.Gap;
+                Host = new VisualElement();
+                Host.style.flexGrow = 1;
+                Rebuild();
+            }
+
+            private void Rebuild()
+            {
+                Bar.Clear();
+                var tabs = Kit.Tabs(_names, Current, Select);
+                tabs.name = "sheet-tabs";
+                // a bar wider than the space (floor phones, long tab labels) scrolls sideways
+                var sv = new ScrollView(ScrollViewMode.Horizontal);
+                sv.AddToClassList("df-scroll");
+                sv.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+                sv.style.flexShrink = 1;
+                sv.Add(tabs);
+                Bar.Add(sv);
+                _tabs = tabs;
+            }
+
+            private VisualElement _tabs;
+
+            /// <summary>Selects a pane from code and moves the tab highlight with it.</summary>
+            public void SelectTab(int i)
+            {
+                Select(i);
+                if (_tabs == null) return;
+                for (int k = 0; k < _tabs.childCount; k++) _tabs[k].EnableInClassList("df-tab--active", k == Current);
+            }
+
+            /// <summary>The Kit.Tabs row (its children are the tab labels).</summary>
+            public VisualElement TabsRow { get { return _tabs; } }
+
+            public VisualElement Add(VisualElement pane)
+            {
+                pane.style.display = _panes.Count == Current ? DisplayStyle.Flex : DisplayStyle.None;
+                _panes.Add(pane);
+                Host.Add(pane);
+                return pane;
+            }
+
+            public void Select(int i)
+            {
+                Current = Mathf.Clamp(i, 0, _panes.Count - 1);
+                for (int k = 0; k < _panes.Count; k++) _panes[k].style.display = k == Current ? DisplayStyle.Flex : DisplayStyle.None;
+                if (Current < _panes.Count) Tween.FadeIn(_panes[Current], 0.16f);
+            }
+
+            /// <summary>Renames a tab (e.g. "Event: Garage demo"), keeping the selection.</summary>
+            public void Rename(int i, string text)
+            {
+                if (i < 0 || i >= _names.Length || _names[i] == text) return;
+                _names[i] = text;
+                if (_tabs != null && i < _tabs.childCount && _tabs[i] is Label) ((Label)_tabs[i]).text = text;
+            }
+        }
+
         /// <summary>A small confirm dialog for irreversible product actions.</summary>
         public static void Confirm(App.Shell shell, string title, string body, string yes, Action onYes, bool danger = true)
         {
-            var col = Kit.Col(14);
-            col.Add(Kit.Display(title, Theme.FsBig, Theme.Text, true));
-            col.Add(Kit.Text(body, Theme.Fs, Theme.TextDim));
-            VisualElement card = null;
-            var row = Kit.Row(10);
-            row.Add(Kit.Spacer());
-            row.Add(Kit.Button("Cancel", () => shell.CloseModal(card), Kit.BtnKind.Ghost));
-            row.Add(Kit.Button(yes, () => { shell.CloseModal(card); onYes(); }, danger ? Kit.BtnKind.Danger : Kit.BtnKind.Primary));
-            col.Add(row);
-            card = shell.OpenModal(col, 560);
+            // a short confirm on every class (LAYOUT §4.9): centred card, danger only as the commit
+            shell.Alert(title, body, yes, onYes, "Cancel", danger);
         }
     }
 }

@@ -65,54 +65,95 @@ namespace DeviceForge.Client.Screens
             private bool Selling { get { return _g.OnSale(_p) && _p.LaunchWeek >= 0; } }
             private double UnitCost { get { return _bench.UnitCost; } }
 
+            private bool _sheet, _cf;
+            private Kit.Stepper _stepper;
+            private Slider _slider;
+            private const string GuideText = "Too many is worse than too few. Unsold units cost 0.5% of their value every week and lose appeal as rivals launch; a short batch only means reordering sooner. Order what the median case sells before a restock could land, and no more than the 90% case can clear.";
+
+            /// <summary>
+            /// Wide: today's 1240 card. Compact and Regular: a full-screen sheet with the commit in the header
+            /// ("Order 5.0k · $102k"); controls 300 (Compact) / 420 beside the fan chart (LAYOUT §4.5, §4.11).
+            /// </summary>
             public void Show()
             {
-                var root = Kit.Col(18);
+                _sheet = _shell.IsSheet(1240);
+                _cf = ProductsUi.TabbedSheet(_shell, 1240);
+                var root = Kit.Col(_sheet ? 16 : 18);
+                string title = Selling ? "Restock the " + _p.Name : "Order a batch of the " + _p.Name;
+                const string sub = "Contract maker: 4 weeks, plus 1 week for every 10k over its 15k-a-week capacity. You pay 30% now and 70% when the batch lands.";
 
-                var head = Kit.Row(14);
-                head.Add(ProductThumb.Make(_p.Design, 44, 60));
-                var ht = Kit.Col(2);
-                ht.Add(Kit.Title(Selling ? "Restock the " + _p.Name : "Order a batch of the " + _p.Name));
-                ht.Add(Kit.Dim("Contract maker: 4 weeks, plus 1 week for every 10k over its 15k-a-week capacity. You pay 30% now and 70% when the batch lands."));
-                ht.style.flexShrink = 1;
-                head.Add(ht);
-                root.Add(head);
+                if (!_sheet)
+                {
+                    var head = Kit.Row(14);
+                    head.Add(ProductThumb.Make(_p.Design, 44, 60));
+                    var ht = Kit.Col(2);
+                    ht.Add(Kit.Title(title));
+                    ht.Add(Kit.Dim(sub));
+                    ht.style.flexShrink = 1;
+                    head.Add(ht);
+                    root.Add(head);
+                }
+                else if (!_cf) root.Add(Kit.Dim(sub));
 
-                var body = Kit.Row(28, Align.FlexStart);
+                _blocked = Kit.Text("", Theme.FsSmall, Theme.Red);
+                if (_sheet) root.Add(_blocked);   // top of the sheet: visible without scrolling
+                var body = Kit.Row(_sheet ? 24 : 28, Align.FlexStart);
                 body.Add(Controls());
                 body.Add(Forecast());
                 root.Add(body);
 
-                var guide = Kit.Row(12);
-                guide.style.backgroundColor = Theme.Raised;
-                Kit.Radius(guide, 10); Kit.Pad(guide, 12);
-                guide.Add(new Icon(IconKind.Warn, 20, Theme.Amber));
-                var gt = Kit.Text("Too many is worse than too few. Unsold units cost 0.5% of their value every week and lose appeal as rivals launch; a short batch only means reordering sooner. Order what the median case sells before a restock could land, and no more than the 90% case can clear.", Theme.FsSmall, Theme.TextDim);
-                gt.style.flexShrink = 1;
-                guide.Add(gt);
-                root.Add(guide);
-
-                var foot = Kit.Row(12);
-                _blocked = Kit.Text("", Theme.FsSmall, Theme.Red);
-                foot.Add(_blocked);
-                foot.Add(Kit.Spacer());
-                foot.Add(Kit.Button("Cancel", () => _shell.CloseModal(_card), Kit.BtnKind.Ghost));
-                _order = Kit.Button("Order", Commit, Kit.BtnKind.Primary);
-                _order.style.minWidth = 260;
-                foot.Add(_order);
-                root.Add(foot);
+                if (!_cf)
+                {
+                    var guide = Kit.Row(12);
+                    guide.style.backgroundColor = Theme.Raised;
+                    Kit.Radius(guide, 10); Kit.Pad(guide, 12);
+                    guide.Add(new Icon(IconKind.Warn, 20, Theme.Amber));
+                    var gt = Kit.Text(GuideText, Theme.FsSmall, Theme.TextDim);
+                    gt.style.flexShrink = 1;
+                    guide.Add(gt);
+                    root.Add(guide);
+                }
 
                 _units = DefaultUnits();
-                _card = _shell.OpenModal(root, 1240);
+                if (!_sheet)
+                {
+                    var foot = Kit.Row(12);
+                    foot.Add(_blocked);
+                    foot.Add(Kit.Spacer());
+                    foot.Add(Kit.Button("Cancel", () => _shell.CloseModal(_card), Kit.BtnKind.Ghost));
+                    _order = Kit.Button("Order", Commit, Kit.BtnKind.Primary);
+                    _order.style.minWidth = 260;
+                    foot.Add(_order);
+                    root.Add(foot);
+                    _card = _shell.OpenModal(root, 1240);
+                }
+                else
+                {
+                    _card = _shell.OpenSheet(Selling ? "Restock · " + _p.Name : "Order a batch · " + _p.Name, root, 1240, true,
+                        new SheetAction("Cancel", () => _shell.CloseModal(_card), Kit.BtnKind.Ghost),
+                        new SheetAction("Order", Commit, Kit.BtnKind.Primary));
+                    _order = ProductsUi.SheetButton(_card, "Order");
+                }
                 Update(true);
+            }
+
+            private void SetUnits(int u, bool fromSlider)
+            {
+                u = Math.Max(MinUnits, Math.Min(MaxUnits, u));
+                if (u == _units) return;
+                _units = u;
+                Sfx.Tick(0.8f + 0.4f * (u - MinUnits) / (float)(MaxUnits - MinUnits));
+                if (fromSlider) _stepper?.SetValueWithoutNotify(u);
+                else _slider?.SetValueWithoutNotify(u);
+                Update(false);
             }
 
             // ---------------------------------------------------------------- left: size, rush, money
 
             private VisualElement Controls()
             {
-                var c = Kit.Col(14);
-                c.style.width = 420; c.style.flexShrink = 0;
+                var c = Kit.Col(_cf ? 16 : 14);
+                c.style.width = _cf ? 300 : 420; c.style.flexShrink = 0;
 
                 c.Add(Kit.Caps("Batch size"));
                 var big = Kit.Row(10, Align.FlexEnd);
@@ -120,26 +161,25 @@ namespace DeviceForge.Client.Screens
                 big.Add(_unitsLabel);
                 big.Add(Kit.Dim("units", Theme.Fs));
                 c.Add(big);
-                var slider = Kit.Slider(MinUnits, MaxUnits, DefaultUnits(), v =>
+                if (!Layout.Wide)
                 {
-                    int u = (int)(Math.Round(v / 1000.0) * 1000);
-                    u = Math.Max(MinUnits, Math.Min(MaxUnits, u));
-                    if (u == _units) return;
-                    _units = u;
-                    Sfx.Tick(0.8f + 0.4f * (u - MinUnits) / (float)(MaxUnits - MinUnits));
-                    Update(false);
-                });
-                c.Add(slider);
+                    // touch: a stepper (1k, big step 5k; tap the value to type it) above the coarse slider (LAYOUT §5.5)
+                    _stepper = new Kit.Stepper(DefaultUnits(), MinUnits, MaxUnits, 1000, v => Game.Units(v), v => SetUnits((int)v, false), 5000, _cf ? 56 : 72);
+                    _stepper.style.alignSelf = Align.FlexStart;
+                    c.Add(_stepper);
+                }
+                _slider = Kit.Slider(MinUnits, MaxUnits, DefaultUnits(), v => SetUnits((int)(Math.Round(v / 1000.0) * 1000), true));
+                c.Add(_slider);
                 var scale = Kit.Row(0);
                 scale.Add(Kit.Dim("2k", Theme.FsTiny)); scale.Add(Kit.Spacer()); scale.Add(Kit.Dim("15k a week capacity", Theme.FsTiny)); scale.Add(Kit.Spacer()); scale.Add(Kit.Dim("60k", Theme.FsTiny));
                 c.Add(scale);
 
-                c.Add(ProductsUi.Toggle("Rush: +15% cost, half the lead time", false, v => { _rush = v; Update(false); },
+                c.Add(ProductsUi.Toggle(_cf ? "Rush (+15%, half lead time)" : "Rush: +15% cost, half the lead time", false, v => { _rush = v; Update(false); },
                     () => "Rush production costs 15% more on the whole batch and halves the lead time (rounded up). Worth it when the shelf is about to go empty."));
 
                 var money = Kit.Col(8);
                 money.style.backgroundColor = Theme.Raised;
-                Kit.Radius(money, 10); Kit.Pad(money, 14);
+                Kit.Radius(money, 10); Kit.Pad(money, _cf ? 10 : 14);
                 _total = Line(money, "Batch cost", () => "Units × unit cost × volume factor max(0.80, (units ÷ 10k)^−0.06)" + (_rush ? " × 1.15 rush" : "") + ". Bigger batches are cheaper per unit, down to 80%.", true);
                 _perUnit = Line(money, "Per unit", () => "Unit cost today " + Game.Money(UnitCost) + " (parts, assembly and the contract maker's 12%), after the volume factor" + (_rush ? " and the rush premium" : "") + ".");
                 money.Add(Kit.Divider());
@@ -176,8 +216,9 @@ namespace DeviceForge.Client.Screens
             private VisualElement Forecast()
             {
                 var c = Kit.Col(10);
-                c.style.flexGrow = 1; c.style.flexShrink = 1;
+                c.style.flexGrow = 1; c.style.flexShrink = 1; c.style.minWidth = 0;
                 var h = Kit.Row(10);
+                h.style.flexWrap = Wrap.Wrap;
                 h.Add(Kit.Caps("Units sold over the next 26 weeks"));
                 h.Add(Kit.Spacer());
                 h.Add(Legend(Theme.Teal, "median and 10–90% range"));
@@ -186,6 +227,9 @@ namespace DeviceForge.Client.Screens
                 c.Add(h);
                 _fan = new ProductFanChart();
                 _fan.style.marginLeft = 0; _fan.style.marginBottom = 20;
+                _fan.style.marginTop = Theme.T.FsTiny + 4;   // the top unit label sits above the plot: keep it off the legend
+                if (_cf) _fan.style.height = Mathf.Clamp(Layout.Safe.height - 190, 150, 240);
+                else if (_sheet) _fan.style.height = 320;
                 Kit.Tip(_fan, FanTip);
                 c.Add(_fan);
                 var reads = Kit.Col(4);
@@ -194,6 +238,15 @@ namespace DeviceForge.Client.Screens
                 _lowCase = Kit.Text("", Theme.FsSmall, Theme.TextDim);
                 _verdict = Kit.Strong("", Theme.FsSmall, Theme.Warn);
                 reads.Add(_sellThrough); reads.Add(_breakEvenLine); reads.Add(_lowCase); reads.Add(_verdict);
+                if (_cf)
+                {
+                    // the "too many / too few" guidance moves into a tip
+                    VisualElement why = null;
+                    why = Kit.LinkButton("Why this size?", () => Kit.OpenTip(why), Theme.Amber);
+                    why.style.alignSelf = Align.FlexStart;
+                    Kit.Tip(why, () => GuideText);
+                    reads.Add(why);
+                }
                 c.Add(reads);
                 return c;
             }
@@ -354,8 +407,11 @@ namespace DeviceForge.Client.Screens
                 _verdict.style.display = verdict.Length > 0 ? DisplayStyle.Flex : DisplayStyle.None;
 
                 bool canSpend = _g.CanSpend(deposit);
-                _order.text = "Order " + Game.Units(_units) + " · " + Game.Money(deposit) + " now";
-                _order.SetEnabled(canSpend);
+                if (_order != null)
+                {
+                    _order.text = "Order " + Game.Units(_units) + " · " + Game.Money(deposit) + (_cf ? "" : " now");
+                    _order.SetEnabled(canSpend);
+                }
                 _blocked.text = canSpend ? "" : "Not enough cash for the deposit: it would take you past the overdraft floor.";
             }
 
@@ -372,7 +428,8 @@ namespace DeviceForge.Client.Screens
                 {
                     Sfx.Error();
                     _blocked.text = err;
-                    Tween.Shake(_order);
+                    if (_sheet) _shell.Toast(err, Theme.Red, IconKind.Warn);   // the line sits below the fold on a phone
+                    if (_order != null) Tween.Shake(_order);
                     return;
                 }
                 Sfx.Stamp();

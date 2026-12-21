@@ -34,51 +34,76 @@ namespace DeviceForge.Client.SetPieces
             return SetPiece.Run(shell, st => Build(st, g, p));
         }
 
-        private const float View = 640;
-
         private static void Build(SetPieceStage st, Game g, Product p)
         {
+            bool relay = st.Relaying;
             st.BeginPhase("poweron", 3);
+            st.Relayout = () => Build(st, g, p);
             var d = p.Design;
             var b = g.Evaluate(d);
             var company = Theme.Company(g.S.CompanyColor);
             var root = st.Root;
+            var back = st.Back;
+            var safe = st.Safe;
             var lab = Theme.Hex(0x1A1E24);
             var dimmed = Theme.Hex(0x0B0D10);
             root.style.backgroundColor = lab;
             var prev = SetPiece.Preview;
 
-            float vx = 300, vy = 1080 / 2f - View / 2 - 20;
+            // ---- geometry (LAYOUT §4.10): device stage on the left, the title and spec card on the right.
+            // Compact: stage 45%, column 420. Regular: column 520 + margin. Wide: today's 1920 x 1080 split, from the real size.
+            float W = st.W, H = st.H;
+            float colX, colW, stageW, view, vx, vy;
+            if (st.Wide)
+            {
+                colX = Mathf.Round(W * 0.54f);
+                colW = Mathf.Min(640, W - colX - Theme.Sp(80));
+                view = Mathf.Min(640, H * 0.6f, W * 0.34f);
+                vx = W * 0.323f - view / 2;
+                vy = H / 2 - view / 2 - 20;
+            }
+            else
+            {
+                float gap = st.Compact ? 16 : 32;
+                colW = st.Compact ? Mathf.Min(420, W * 0.55f) : Mathf.Min(560, W * 0.46f);
+                stageW = W - colW - gap;
+                colX = W - colW;
+                view = Mathf.Min(stageW, H) * (st.Compact ? 0.94f : 0.82f);
+                vx = stageW / 2 - view / 2;
+                vy = H / 2 - view / 2;
+            }
+            float k = view / 640f;
 
-            // a pool of light in the company colour behind the device
+            // a pool of light in the company colour behind the device (bleeds under the insets)
+            var vr = st.ToRoot(new Vector2(vx, vy));
             var glow = new SetPiece.Glow { Color = company, Strength = 0 };
-            var glowBox = SetPiece.Abs(vx - 260, vy - 260, View + 520, View + 520);
+            var glowBox = SetPiece.Abs(vr.x - 260 * k, vr.y - 260 * k, view + 520 * k, view + 520 * k);
             glowBox.Add(glow);
             glow.style.flexGrow = 1;
-            root.Add(glowBox);
+            back.Add(glowBox);
 
             // the board, traces lighting out from the battery
             var board = new PowerOnBoard { Result = b, Glow = company };
-            var boardBox = SetPiece.Abs(vx, vy, View, View);
+            var boardBox = SetPiece.Abs(vx, vy, view, view);
             boardBox.Add(board);
             board.style.flexGrow = 1;
-            root.Add(boardBox);
+            safe.Add(boardBox);
 
             // the device: the 3D turntable plays its own screen, mark, keypad and shake beats (DevicePreview.PowerOn);
             // without it, a drawn front view with the same beats as overlays
-            var devBox = SetPiece.Abs(vx, vy, View, View);
-            var device = SetPiece.DeviceView(d, View, -150, false);
+            var devBox = SetPiece.Abs(vx, vy, view, view);
+            var device = SetPiece.DeviceView(d, view, -150, false);
             devBox.Add(device);
             bool mono = d.DisplayTier <= 2;
             VisualElement cover = null;
             PowerOnScreen light = null;
             PowerOnKeys keys = null;
-            if (prev != null) prev.ScreenPower = 0;
+            if (prev != null) { if (!relay) prev.ScreenPower = 0; }
             else
             {
-                var face = SetPiece.Abs(0, 0, View, View);
-                var body = SetPiece.BodyRect(d, View);
-                var scr = SetPiece.ScreenRect(d, View);
+                var face = SetPiece.Abs(0, 0, view, view);
+                var body = SetPiece.BodyRect(d, view);
+                var scr = SetPiece.ScreenRect(d, view);
                 cover = SetPiece.Abs(scr.x - 1, scr.y - 1, scr.width + 2, scr.height + 2);
                 cover.style.backgroundColor = Theme.Hex(0x07080A);
                 Kit.Radius(cover, 3);
@@ -96,22 +121,26 @@ namespace DeviceForge.Client.SetPieces
                 face.Add(keysBox);
                 devBox.Add(face);
             }
-            root.Add(devBox);
+            safe.Add(devBox);
 
-            // the right column: title, spec card, actions
-            var right = SetPiece.Abs(1040, 170, 640, -1);
-            right.pickingMode = PickingMode.Position;
-            var kicker = Kit.Caps("Prototype · " + g.DateLabel, Theme.Amber);
+            // the right column: title, spec card, actions; centred in the safe height
+            var right = SetPiece.Abs(colX, 0, colW, -1);
+            right.style.bottom = 0;
+            right.style.justifyContent = Justify.Center;
+            right.pickingMode = PickingMode.Ignore;
+            bool tight = st.Compact && H < 380;   // the 640 x 360 floor: the name joins the caps line
+            var kicker = Kit.Caps("Prototype · " + g.DateLabel + (tight ? " · " + p.Name : ""), Theme.Amber);
             right.Add(kicker);
-            var title = Kit.Display("POWERED ON", 72, Theme.Text, true);
-            title.style.letterSpacing = 3;
+            var title = Kit.Display("POWERED ON", SetPiece.Fs(72, Theme.FsGiant), Theme.Text, true);
+            title.style.letterSpacing = st.Compact ? 1.5f : 3;
             right.Add(title);
             var sub = Kit.Display(p.Name, Theme.FsBig, company, true);
+            if (tight) sub.style.display = DisplayStyle.None;
             right.Add(sub);
-            right.Add(Kit.Fixed(-1, 20));
-            var spec = SpecCard(g, p, b);
+            right.Add(Kit.Fixed(-1, Theme.Sp(20)));
+            var spec = SpecCard(st, g, p, b);
             right.Add(spec);
-            right.Add(Kit.Fixed(-1, 20));
+            right.Add(Kit.Fixed(-1, Theme.Sp(20)));
             var actions = Kit.Row(12);
             Button plan = Kit.Button("Plan the launch", () =>
             {
@@ -122,13 +151,12 @@ namespace DeviceForge.Client.SetPieces
                 if (Flows.OpenLaunch != null) Flows.OpenLaunch(shell, id);
                 else shell.Show(ScreenId.Products);
             }, Kit.BtnKind.Primary);
-            plan.style.minWidth = 220;
+            if (st.Wide) plan.style.minWidth = 220;
             actions.Add(plan);
             actions.Add(Kit.Button("Back to the lab", () => { st.Done(); st.Close(); }, Kit.BtnKind.Ghost));
             right.Add(actions);
-            root.Add(right);
-            var hint = SetPiece.SkipHint();
-            root.Add(hint);
+            safe.Add(right);
+            var hint = st.SkipControl();
             kicker.style.opacity = title.style.opacity = sub.style.opacity = spec.style.opacity = actions.style.opacity = 0;
             actions.style.display = DisplayStyle.None;   // not clickable while invisible
 
@@ -137,33 +165,37 @@ namespace DeviceForge.Client.SetPieces
             {
                 if (revealed) return;
                 revealed = true;
+                hint.style.display = DisplayStyle.None;   // the title takes the top of the column (the Skip button sat there)
                 Tween.Shake(devBox, 2, 0.3f);
                 Tween.FadeIn(kicker, 0.25f);
                 Tween.PopIn(title, 0.35f);
                 Tween.FadeIn(sub, 0.3f, 0.1f);
-                Tween.SlideIn(spec, 80, 0.32f, 0.15f);
+                Tween.SlideIn(spec, 80 * (st.Compact ? 0.5f : 1f), 0.32f, 0.15f);
                 actions.style.display = DisplayStyle.Flex;
                 Tween.FadeIn(actions, 0.3f, 0.35f);
             };
             Action finish = () => { hint.style.display = DisplayStyle.None; st.Done(); };
 
-            // the turntable's own beats drive the sound and the reveal
-            Action<string> onBeat = null;
-            if (prev != null)
+            if (!relay)
             {
-                onBeat = beat =>
+                // the turntable's own beats drive the sound and the reveal
+                Action<string> onBeat = null;
+                if (prev != null)
                 {
-                    if (!st.Alive) return;
-                    if (beat == "chime") Sfx.Chime();
-                    else if (beat == "shake") reveal();
+                    onBeat = beat =>
+                    {
+                        if (!st.Alive) return;
+                        if (beat == "chime") Sfx.Chime();
+                        else if (beat == "shake") reveal();
+                    };
+                    prev.PowerBeat += onBeat;
+                }
+                st.OnClosed = () =>
+                {
+                    if (prev != null && onBeat != null) prev.PowerBeat -= onBeat;
+                    SetPiece.RestorePreview();
                 };
-                prev.PowerBeat += onBeat;
             }
-            st.OnClosed = () =>
-            {
-                if (prev != null && onBeat != null) prev.PowerBeat -= onBeat;
-                SetPiece.RestorePreview();
-            };
 
             Action endState = () =>
             {
@@ -185,6 +217,8 @@ namespace DeviceForge.Client.SetPieces
                 finish();
             };
             st.OnSkip = endState;
+
+            if (relay) { endState(); return; }
 
             if (st.Reduced)
             {
@@ -213,26 +247,26 @@ namespace DeviceForge.Client.SetPieces
 
             // full: 3 s
             devBox.style.opacity = 0;
-            Tween.To(0.6f, k => { board.Progress = k; board.Redraw(); }, Tween.Linear, null, 0, board);
+            Tween.To(0.6f, t => { board.Progress = t; board.Redraw(); }, Tween.Linear, null, 0, board);
             st.At(0.6f, () =>
             {
-                Tween.To(0.25f, k => boardBox.style.opacity = 1 - k, Tween.OutCubic, () => boardBox.style.display = DisplayStyle.None, 0, boardBox);
-                Tween.To(0.3f, k => devBox.style.opacity = k, Tween.OutCubic, null, 0, devBox);
-                Tween.To(0.5f, k => root.style.backgroundColor = Color.Lerp(lab, dimmed, k), Tween.OutCubic, null, 0, root);
-                Tween.To(0.9f, k => { glow.Strength = 0.35f * k; glow.Redraw(); }, Tween.OutCubic, null, 0, glow);
+                Tween.To(0.25f, t => boardBox.style.opacity = 1 - t, Tween.OutCubic, () => boardBox.style.display = DisplayStyle.None, 0, boardBox);
+                Tween.To(0.3f, t => devBox.style.opacity = t, Tween.OutCubic, null, 0, devBox);
+                Tween.To(0.5f, t => root.style.backgroundColor = Color.Lerp(lab, dimmed, t), Tween.OutCubic, null, 0, root);
+                Tween.To(0.9f, t => { glow.Strength = 0.35f * t; glow.Redraw(); }, Tween.OutCubic, null, 0, glow);
                 Sfx.Whoosh();
                 if (prev != null) prev.PowerOn(null, false);
             });
             if (prev == null)
             {
                 st.At(1.0f, () => ScreenOn(light, cover, glow, mono));
-                st.At(1.4f, () => Tween.To(0.5f, k => { light.Draw01 = k; light.Redraw(); }, Tween.InOutCubic, null, 0, "poweron-mark"));
+                st.At(1.4f, () => Tween.To(0.5f, t => { light.Draw01 = t; light.Redraw(); }, Tween.InOutCubic, null, 0, "poweron-mark"));
                 st.At(1.8f, () => { Sfx.Chime(); Ripple(keys); });
                 st.At(2.6f, reveal);
             }
             else
             {
-                st.At(1.0f, () => Tween.To(0.8f, k => { glow.Strength = 0.35f + 0.45f * k; glow.Redraw(); }, Tween.OutCubic, null, 0, glow));
+                st.At(1.0f, () => Tween.To(0.8f, t => { glow.Strength = 0.35f + 0.45f * t; glow.Redraw(); }, Tween.OutCubic, null, 0, glow));
                 st.At(2.9f, reveal);   // in case the turntable's shake beat never comes
             }
             st.At(3.1f, finish);
@@ -265,9 +299,10 @@ namespace DeviceForge.Client.SetPieces
 
         // ---------------------------------------------------------------- the spec card
 
-        private static VisualElement SpecCard(Game g, Product p, BenchResult b)
+        private static VisualElement SpecCard(SetPieceStage st, Game g, Product p, BenchResult b)
         {
             var d = p.Design;
+            bool compact = st.Compact;
             double price = p.Price > 0 ? p.Price : d.PlannedPrice;
             var band = Market.BandOf(price, g.Year);
             var med = g.Medians(band);
@@ -275,40 +310,45 @@ namespace DeviceForge.Client.SetPieces
             var r = new double[5];
             double qx = Rating.Qx(b.Axis, med, om, r);
 
+            // Compact: 4 stats in a row at FsBig 18, 5 axis bars on 20 u rows, the focus-group row (LAYOUT §4.10)
+            int statFs = st.Wide ? Theme.FsTitle : Theme.FsBig;
             var c = Kit.Card(22);
             c.style.backgroundColor = Theme.Panel;
             c.style.borderTopWidth = 3; c.style.borderTopColor = Theme.Lime;
             var stats = Kit.Row(28);
-            var si = Kit.Stat("Score index", (qx * 100).ToString("0"), qx >= 1 ? Theme.Lime : Theme.Warn, Theme.FsTitle);
-            Kit.Tip(si, () => "Against today's " + Defs.BandNames[(int)band] + " medians at " + Game.Money(price) + ": 100 × \u03a3 weight × (axis / median). 100 is the median device.");
-            stats.Add(si);
-            var hrs = Kit.Stat("Stamina", b.Hours.ToString("0") + " h", Theme.Blue, Theme.FsTitle);
-            Kit.Tip(hrs, () => b.Wh.ToString("0.0") + " Wh battery over a " + b.Draw.ToString("0.00") + " W draw.");
-            stats.Add(hrs);
-            var mass = Kit.Stat("Mass", b.Mass.ToString("0") + " g", Theme.Text, Theme.FsTitle);
-            Kit.Tip(mass, () => "Shell, parts and battery. Heavier than the band's comfort mass costs BUILD.");
-            stats.Add(mass);
-            var cost = Kit.Stat("Unit cost", ReviewMoney(b.UnitCost), Theme.Text, Theme.FsTitle);
-            Kit.Tip(cost, () => "Parts " + ReviewMoney(b.PartsCost) + " and assembly " + ReviewMoney(b.AssemblyCost) + ", at the contract maker.");
-            stats.Add(cost);
+            Func<string, string, Color, Func<string>, VisualElement> stat = (label, value, col, tip) =>
+            {
+                var s = Kit.Stat(label, value, col, statFs);
+                if (!st.Wide) { s.style.flexGrow = 1; s.style.flexBasis = 0; }
+                Kit.Tip(s, tip);
+                stats.Add(s);
+                return s;
+            };
+            stat(compact ? "Index" : "Score index", (qx * 100).ToString("0"), qx >= 1 ? Theme.Lime : Theme.Warn,
+                () => "Against today's " + Defs.BandNames[(int)band] + " medians at " + Game.Money(price) + ": 100 × \u03a3 weight × (axis / median). 100 is the median device.");
+            stat("Stamina", b.Hours.ToString("0") + " h", Theme.Blue, () => b.Wh.ToString("0.0") + " Wh battery over a " + b.Draw.ToString("0.00") + " W draw.");
+            stat("Mass", b.Mass.ToString("0") + " g", Theme.Text, () => "Shell, parts and battery. Heavier than the band's comfort mass costs BUILD.");
+            stat("Unit cost", ReviewMoney(b.UnitCost), Theme.Text, () => "Parts " + ReviewMoney(b.PartsCost) + " and assembly " + ReviewMoney(b.AssemblyCost) + ", at the contract maker.");
             c.Add(stats);
             c.Add(Kit.Divider());
             for (int k = 0; k < 5; k++)
             {
                 int kk = k;
                 var row = Kit.Row(10);
-                row.style.marginTop = 4;
+                row.style.marginTop = compact ? 0 : 4;
+                if (compact) row.style.height = 20;
                 var n = Kit.Caps(Defs.AxisNames[k], Theme.Axis[k]);
-                n.style.width = 90;
+                n.style.width = compact ? 66 : 90;
                 row.Add(n);
-                var bar = new Kit.Bar(Theme.Axis[k], 7);
+                var bar = new Kit.Bar(Theme.Axis[k], compact ? 6 : 7);
                 bar.style.flexGrow = 1;
                 bar.SetMarker(0.5f);
                 row.Add(bar);
                 float target = (float)(r[k] / 2.0);
-                Tween.To(0.6f, t => bar.SetValue(target * t), Tween.OutCubic, null, 0.25f + 0.06f * k, bar);
+                if (st.Relaying) bar.SetValue(target);
+                else Tween.To(0.6f, t => bar.SetValue(target * t), Tween.OutCubic, null, 0.25f + 0.06f * k, bar);
                 var v = Kit.Display(b.Axis[k].ToString("0"), Theme.FsSmall, Theme.Text, true);
-                v.style.width = 44; v.style.unityTextAlign = TextAnchor.MiddleRight;
+                v.style.width = compact ? 36 : 44; v.style.unityTextAlign = TextAnchor.MiddleRight;
                 row.Add(v);
                 Kit.Tip(row, () => Defs.AxisNames[kk] + " " + b.Axis[kk].ToString("0") + " points: " + Math.Round(r[kk] * 100) + "% of the " + Defs.BandNames[(int)band] + " median (" + med[kk].ToString("0") + "). The tick is the median.");
                 c.Add(row);

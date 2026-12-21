@@ -72,3 +72,43 @@
 
 /* ---- tooltip */
 .df-tip { position: absolute; background-color: rgb(43, 50, 62); border-color: rgb(70, 80, 95); border-width: 1px; border-radius: 8px; padding: 10px 12px; max-width: 420px; font-size: 15px; color: rgb(232, 236, 241); }
+
+/* ---- size classes (docs/LAYOUT.md §2). The root carries df-compact / df-regular / df-wide and df-touch / df-mouse.
+   Wide keeps the rules above; Compact and Regular make every control a 44 u target. */
+.df-compact .df-btn { height: 44px; min-width: 44px; padding-left: 14px; padding-right: 14px; font-size: 14px; border-radius: 8px; }
+.df-regular .df-btn { height: 44px; min-width: 44px; padding-left: 16px; padding-right: 16px; font-size: 16px; }
+.df-compact .df-btn--small { height: 44px; padding-left: 12px; padding-right: 12px; font-size: 13px; border-radius: 8px; }
+.df-regular .df-btn--small { height: 44px; padding-left: 12px; padding-right: 12px; font-size: 14px; }
+.df-touch .df-btn--small { height: 44px; }
+.df-touch .df-btn:hover { translate: 0 0; }
+
+.df-compact .df-tab { height: 44px; padding: 0 12px; font-size: 14px; -unity-text-align: middle-center; margin-right: 2px; }
+.df-regular .df-tab { height: 44px; padding: 0 14px; font-size: 15px; -unity-text-align: middle-center; }
+.df-touch .df-tab { min-height: 44px; -unity-text-align: middle-center; }
+
+.df-compact .df-row { padding: 6px 8px; min-height: 44px; }
+.df-regular .df-row { min-height: 44px; }
+
+.df-compact .df-card { border-radius: 10px; }
+
+.df-compact .df-slider, .df-regular .df-slider, .df-touch .df-slider { min-height: 44px; }
+.df-compact .df-slider #unity-dragger, .df-regular .df-slider #unity-dragger, .df-touch .df-slider #unity-dragger { width: 24px; height: 24px; margin-top: -12px; border-radius: 12px; }
+
+.df-compact .df-field #unity-text-input { font-size: 16px; min-height: 44px; padding: 10px; }
+.df-regular .df-field #unity-text-input { min-height: 48px; padding: 10px; }
+
+.df-compact .df-tip, .df-regular .df-tip { font-size: 14px; padding: 12px; }
+
+.df-compact .df-scroll .unity-scroller--vertical { width: 4px; }
+.df-compact .df-scroll .unity-scroller--vertical .unity-base-slider__dragger { width: 4px; }
+
+/* ---- shell bits */
+.df-iconbtn { background-color: rgba(0, 0, 0, 0); transition-property: background-color; transition-duration: 0.12s; }
+.df-iconbtn:hover { background-color: rgb(35, 41, 51); }
+.df-iconbtn:active { background-color: rgb(43, 50, 62); }
+.df-link:hover { background-color: rgb(35, 41, 51); border-radius: 8px; }
+.df-stepper-btn:hover { background-color: rgb(35, 41, 51); }
+.df-stepper-btn:active { background-color: rgb(52, 44, 30); }
+.df-touch .df-rail-btn:hover, .df-touch .df-iconbtn:hover, .df-touch .df-row:hover { background-color: rgba(0, 0, 0, 0); }
+.df-touch .df-rail-btn--active:hover { background-color: rgb(43, 50, 62); }
+.df-rail-btn:active, .df-row:active { background-color: rgb(43, 50, 62); }

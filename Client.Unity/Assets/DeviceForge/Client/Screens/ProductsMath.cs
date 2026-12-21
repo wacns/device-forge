@@ -195,24 +195,11 @@ namespace DeviceForge.Client.Screens
 
         // ---------------------------------------------------------------- focus-group purchases
 
-        /// <summary>The focus-group level bought for each product (0 free .. 3). Kept for the session.</summary>
-        private static readonly Dictionary<int, int> FocusLevel = new Dictionary<int, int>();
-        private static Game _focusGame;
-
-        public static int Focus(Game g, int productId)
-        {
-            if (_focusGame != g) { FocusLevel.Clear(); _focusGame = g; }
-            int l; return FocusLevel.TryGetValue(productId, out l) ? l : 0;
-        }
+        /// <summary>The focus-group level bought for a product (0 free .. 3), saved on the product by Core.</summary>
+        public static int Focus(Game g, int productId) { return g.FocusLevel(productId); }
 
         /// <summary>The price the focus group's error is measured at: the design's planned price.</summary>
         public static double Anchor(Product p) { return Math.Max(1, Math.Round(p.Design.PlannedPrice > 0 ? p.Design.PlannedPrice : p.Price)); }
-
-        public static void SetFocus(Game g, int productId, int level)
-        {
-            if (_focusGame != g) { FocusLevel.Clear(); _focusGame = g; }
-            FocusLevel[productId] = level;
-        }
 
         /// <summary>The rating estimate for a product at a price: the stored commit estimate, or the focus group now.</summary>
         public static KeyValuePair<double, double> Estimate(Game g, Product p, double price)

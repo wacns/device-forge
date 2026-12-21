@@ -53,11 +53,15 @@ namespace DeviceForge.EditorTools
             }
             panel.themeStyleSheet = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(Root + "/UI/Theme.tss");
             if (panel.themeStyleSheet == null) throw new Exception("Theme.tss did not import as a theme.");
-            panel.scaleMode = PanelScaleMode.ScaleWithScreenSize;
+            // docs/LAYOUT.md §1.1: a constant pixel size whose scale is set at runtime by Client/UI/Layout.cs
+            // (1 u is about 1 pt on phones and tablets, one logical pixel on desktops), not a 1920 x 1080 reference.
+            panel.scaleMode = PanelScaleMode.ConstantPixelSize;
             panel.referenceResolution = new Vector2Int(1920, 1080);
             panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
             panel.match = 0.5f;
             panel.scale = 1f;
+            panel.referenceDpi = 96;
+            panel.fallbackDpi = 96;
             panel.forceGammaRendering = false;
             EditorUtility.SetDirty(panel);
 
@@ -157,7 +161,13 @@ namespace DeviceForge.EditorTools
             // UI Toolkit blends in the project colour space. In Linear, a 4% glow over near-black UI
             // reads as ~20% (measured): the whole UI is authored for gamma blending, like CSS.
             PlayerSettings.colorSpace = ColorSpace.Gamma;
-            PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+            // Landscape only, both ways round (phones and tablets turn over); never portrait.
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
+            PlayerSettings.allowedAutorotateToPortrait = false;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+            PlayerSettings.useAnimatedAutorotation = true;
 
             AssetDatabase.SaveAssets();
             Debug.Log("[DeviceForge] Setup complete: " + ScenePath);
@@ -199,6 +209,83 @@ namespace DeviceForge.EditorTools
         {
             Setup();
             BuildWindows();
+        }
+
+        // ---------------------------------------------------------------- Android
+
+        /// <summary>
+        /// Android player settings: IL2CPP, ARM64, API 26+, landscape only. (Unity 6.7 removed x86_64 for Android:
+        /// emulators need an arm64 image, or an x86_64 image of API 30+ with ARM translation.)
+        /// Stripping is Low; Assets/link.xml keeps the client and core assemblies whole, because screens
+        /// are found by name and [AppInit] methods by reflection, and saves go through JsonUtility fields.
+        /// </summary>
+        public static void ConfigureAndroid()
+        {
+            var android = UnityEditor.Build.NamedBuildTarget.Android;
+            PlayerSettings.SetApplicationIdentifier(android, "com.wacns.deviceforge");
+            PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.SetManagedStrippingLevel(android, ManagedStrippingLevel.Low);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
+            PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
+            PlayerSettings.Android.renderOutsideSafeArea = true;   // the UI reads Screen.safeArea itself
+            PlayerSettings.Android.startInFullscreen = true;
+            EditorUserBuildSettings.buildAppBundle = false;         // an APK for adb install; an .aab is a store step
+        }
+
+        [MenuItem("DeviceForge/Build Android (APK)")]
+        public static void BuildAndroid()
+        {
+            ApplyVersion();
+            ConfigureAndroid();
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Build/Android/DeviceForge.apk"));
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+
+            // Sign with the local Android debug keystore. The path and passwords are set for this build only and
+            // cleared afterwards, so ProjectSettings.asset never records a user path (the passwords are never saved).
+            string keystore = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".android", "debug.keystore");
+            bool custom = File.Exists(keystore);
+            if (custom)
+            {
+                PlayerSettings.Android.useCustomKeystore = true;
+                PlayerSettings.Android.keystoreName = keystore;
+                PlayerSettings.Android.keystorePass = "android";
+                PlayerSettings.Android.keyaliasName = "androiddebugkey";
+                PlayerSettings.Android.keyaliasPass = "android";
+            }
+            else Debug.LogWarning("[DeviceForge] No debug keystore at ~/.android; Unity signs with its own debug key.");
+            try
+            {
+                var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+                {
+                    scenes = new[] { ScenePath },
+                    locationPathName = output,
+                    target = BuildTarget.Android,
+                    targetGroup = BuildTargetGroup.Android,
+                    options = BuildOptions.None,
+                });
+                if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                    throw new Exception("Android build failed: " + report.summary.result + ", errors: " + report.summary.totalErrors);
+                long bytes = File.Exists(output) ? new FileInfo(output).Length : 0;
+                Debug.Log("[DeviceForge] Android build succeeded: " + output + " (" + (bytes / (1024.0 * 1024.0)).ToString("0.0") + " MB, signed with "
+                    + (custom ? "~/.android/debug.keystore" : "Unity's debug key") + ")");
+            }
+            finally
+            {
+                PlayerSettings.Android.useCustomKeystore = false;
+                PlayerSettings.Android.keystoreName = "";
+                PlayerSettings.Android.keystorePass = "";
+                PlayerSettings.Android.keyaliasName = "";
+                PlayerSettings.Android.keyaliasPass = "";
+                AssetDatabase.SaveAssets();
+            }
+        }
+
+        /// <summary>Unity -batchmode -quit -buildTarget Android -executeMethod DeviceForge.EditorTools.ProjectBuild.SetupAndBuildAndroid</summary>
+        public static void SetupAndBuildAndroid()
+        {
+            Setup();
+            BuildAndroid();
         }
     }
 }

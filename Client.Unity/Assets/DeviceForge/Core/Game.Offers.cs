@@ -36,6 +36,7 @@ namespace DeviceForge.Core
                 var o = S.Offers[i];
                 if (!o.Accepted && S.Week > o.Deadline)
                 {
+                    LogDeal(o, DealOutcome.Expired, 0);
                     S.Offers.RemoveAt(i);
                     Emit(EventKind.OfferClosed, o.Counterparty + "'s offer expired", o.ProductId, o.Id);
                 }
@@ -54,7 +55,7 @@ namespace DeviceForge.Core
                 if (age >= 2 && age <= 30 && p.Reff >= 6 && weekly >= 1000 && !HasOffer(OfferType.BulkOrder, p.Id))
                 {
                     double strength = Rating.Clamp(weekly / 1000.0, 1, 2);
-                    double w = 0.10 * strength * OfferWeightScale;
+                    double w = 0.10 * strength * OfferWeightScale * RosterFactor(Retailers);
                     var prod = p;
                     cands.Add(new KeyValuePair<double, Action>(w, () => SpawnBulk(prod, weekly)));
                     total += w;
@@ -64,7 +65,7 @@ namespace DeviceForge.Core
                 if ((age >= LiquidatorMinAge && wos >= LiquidatorWeeks && p.Stock > 500 || discontinuedWithStock) && !HasOffer(OfferType.Liquidator, p.Id))
                 {
                     double strength = Rating.Clamp(wos / 12.0, 1, 2);
-                    double w = 0.08 * strength * OfferWeightScale;
+                    double w = 0.08 * strength * OfferWeightScale * RosterFactor(Liquidators);
                     var prod = p;
                     cands.Add(new KeyValuePair<double, Action>(w, () => SpawnLiquidator(prod)));
                     total += w;
@@ -85,6 +86,17 @@ namespace DeviceForge.Core
         /// offer type; the slice has only the bulk order and the liquidator, so their weights carry it.
         /// </summary>
         public const double OfferWeightScale = 1.0;
+
+        /// <summary>
+        /// §10.2: relationship shifts an offer type's frequency by ±15% per point. The type's weight is
+        /// scaled by 1 + 0.15 × the mean relationship of the counterparties on its roster who still deal with you.
+        /// </summary>
+        private double RosterFactor(string[] roster)
+        {
+            double sum = 0; int n = 0;
+            foreach (var name in roster) { var c = CounterpartyNamed(name); if (c.BlockedUntil < S.Week) { sum += c.Relationship; n++; } }
+            return n == 0 ? 0 : Math.Max(0.1, 1 + 0.15 * sum / n);
+        }
 
         /// <summary>
         /// Weekly units the bulk-order trigger reads (§10.1 "≥ 1,000 units a week"): the better of last
@@ -224,13 +236,22 @@ namespace DeviceForge.Core
             var o = OfferById(offerId);
             if (o == null || o.Accepted) return AskResult.Invalid;
             ask = Math.Min(ask, 1.5 * o.Opening);
-            if (ask <= o.Reservation + 1e-9) { Close(o, ask); return AskResult.Accepted; }
-            o.Patience -= PatienceCost(o, ask);
+            if (o.History == null) o.History = new List<OfferRound>();
+            if (ask <= o.Reservation + 1e-9)
+            {
+                o.History.Add(new OfferRound { Week = S.Week, Ask = ask, Cost = 0, PatienceAfter = o.Patience, Result = (int)AskResult.Accepted });
+                Close(o, ask);
+                return AskResult.Accepted;
+            }
+            double cost = PatienceCost(o, ask);
+            o.Patience -= cost;
             if (o.Patience <= 0)
             {
+                o.History.Add(new OfferRound { Week = S.Week, Ask = ask, Cost = cost, PatienceAfter = 0, Result = (int)AskResult.Walked });
                 var cp = CounterpartyNamed(o.Counterparty);
                 cp.Relationship = Math.Max(-3, cp.Relationship - 1);
                 if (++cp.Walks >= 3) { cp.BlockedUntil = S.Week + 52; cp.Walks = 0; }
+                LogDeal(o, DealOutcome.Walked, 0);
                 S.Offers.Remove(o);
                 Ticker(o.Counterparty + " walked away from the table", 3);
                 Emit(EventKind.OfferClosed, o.Counterparty + " walked away", o.ProductId, o.Id);
@@ -240,6 +261,7 @@ namespace DeviceForge.Core
             o.LastCounter = Math.Round(o.Reservation - (o.Reservation - o.Opening) * Math.Pow(0.5, o.Round), 2);
             double ratio = ask / o.Reservation;
             o.Tone = ratio > 1.15 ? "Well above what we can do." : ratio < 1.05 ? "We're close." : "That's more than we planned.";
+            o.History.Add(new OfferRound { Week = S.Week, Ask = ask, Counter = o.LastCounter, Cost = cost, PatienceAfter = o.Patience, Tone = o.Tone, Result = (int)AskResult.Countered });
             return AskResult.Countered;
         }
 
@@ -248,6 +270,8 @@ namespace DeviceForge.Core
         {
             var o = OfferById(offerId);
             if (o == null || o.Accepted) return;
+            if (o.History == null) o.History = new List<OfferRound>();
+            o.History.Add(new OfferRound { Week = S.Week, Ask = o.LastCounter, Cost = 0, PatienceAfter = o.Patience, Result = (int)AskResult.Accepted });
             Close(o, o.LastCounter);
         }
 
@@ -255,6 +279,7 @@ namespace DeviceForge.Core
         {
             var o = OfferById(offerId);
             if (o == null || o.Accepted) return;   // an accepted bulk order is a contract, not an offer
+            LogDeal(o, DealOutcome.Declined, 0);
             S.Offers.Remove(o);
             Emit(EventKind.OfferClosed, "You declined " + o.Counterparty + "'s offer", o.ProductId, o.Id);
         }
@@ -262,6 +287,7 @@ namespace DeviceForge.Core
         private void Close(Offer o, double price)
         {
             o.AgreedPrice = price;
+            o.ClosedWeek = S.Week;
             var cp = CounterpartyNamed(o.Counterparty);
             switch ((OfferType)o.Type)
             {
@@ -286,6 +312,7 @@ namespace DeviceForge.Core
                         if (units > 20_000) S.Loyalty[p.Band] = Math.Max(0, S.Loyalty[p.Band] - 0.02);
                         if (p.Stage == (int)ProductStage.Clearance && p.Stock <= 0) p.Stage = (int)ProductStage.Discontinued;
                     }
+                    LogDeal(o, DealOutcome.Agreed, price);
                     S.Offers.Remove(o);
                     Ticker("Deal: " + o.Counterparty + " takes " + Units(units) + " units for " + Money(cash), 2);
                     break;
@@ -294,6 +321,7 @@ namespace DeviceForge.Core
                 {
                     S.Cash += price; S.Week0.Offers += price;
                     S.EquitySold += o.Units / 100.0;
+                    LogDeal(o, DealOutcome.Agreed, price);
                     S.Offers.Remove(o);
                     Ticker("Deal: Northgate Ventures invests " + Money(price) + " for " + o.Units + "% of the company", 2);
                     break;
@@ -301,6 +329,29 @@ namespace DeviceForge.Core
             }
             cp.Relationship = Math.Min(3, cp.Relationship + 0);
             Emit(EventKind.OfferClosed, "Deal with " + o.Counterparty, o.ProductId, o.Id);
+        }
+
+        /// <summary>
+        /// Keeps a closed, failed or delivered deal in <see cref="GameState.Deals"/> (last 60). An accepted
+        /// bulk order is logged when it is delivered; ClosedWeek is the week it was agreed.
+        /// </summary>
+        private void LogDeal(Offer o, DealOutcome outcome, double price)
+        {
+            if (S.Deals == null) S.Deals = new List<DealRecord>();
+            S.Deals.Add(new DealRecord
+            {
+                OfferId = o.Id, Type = o.Type, ProductId = o.ProductId, Counterparty = o.Counterparty, Units = o.Units, Opening = o.Opening,
+                AgreedPrice = price, CreatedWeek = o.CreatedWeek, ClosedWeek = o.ClosedWeek >= 0 ? o.ClosedWeek : S.Week,
+                Rounds = o.Round, Outcome = (int)outcome,
+            });
+            if (S.Deals.Count > 60) S.Deals.RemoveAt(0);
+        }
+
+        /// <summary>The rounds played at the table for an offer, oldest first (empty if none or unknown).</summary>
+        public List<OfferRound> OfferHistory(int offerId)
+        {
+            var o = OfferById(offerId);
+            return o != null && o.History != null ? o.History : new List<OfferRound>();
         }
 
         /// <summary>Accepted bulk orders take units out of stock ahead of retail and pay on full delivery (§9 builder call).</summary>
@@ -324,6 +375,7 @@ namespace DeviceForge.Core
                     for (int t = 0; t < 6; t++) S.TierUnits[t * 16 + Math.Min(15, used[t])] += o.Units;
                     p.A = Math.Min(1, p.A + 0.03);
                     cp.Relationship = Math.Min(3, cp.Relationship + 1);
+                    LogDeal(o, DealOutcome.Delivered, o.AgreedPrice);
                     S.Offers.RemoveAt(i);
                     Ticker("Delivered: " + Units(o.Units) + " " + p.Name + " units to " + o.Counterparty + " for " + Money(cash), 2);
                 }
@@ -333,6 +385,7 @@ namespace DeviceForge.Core
                     if (p != null) { p.Stock -= have; p.BulkReserved = Math.Max(0, p.BulkReserved - o.Units); p.Units += have; p.Revenue += cash; S.Week0.Cogs += have * p.UnitCost; }
                     S.Cash += cash; S.Week0.Revenue += cash; S.Week0.Offers += cash;
                     cp.Relationship = Math.Max(-3, cp.Relationship - 2);
+                    LogDeal(o, DealOutcome.DeliveredLate, o.AgreedPrice);
                     S.Offers.RemoveAt(i);
                     Ticker("Late delivery: " + o.Counterparty + " took " + Units(have) + " units at a 20% penalty and trusts you less", 3);
                 }
@@ -364,7 +417,7 @@ namespace DeviceForge.Core
                     break;
                 }
                 case DilemmaType.CrunchRequest:
-                    list.Add(new DilemmaOption { Label = "Crunch", Detail = "The prototype is ready 2 weeks sooner. Morale −0.1 for 12 weeks." });
+                    list.Add(new DilemmaOption { Label = "Crunch", Detail = "The prototype is ready 2 weeks sooner. Morale −" + CrunchRpMorale.ToString("0.0#") + " for 12 weeks." + (HasTrait("Night Owl") ? " Your Night Owl lead halves it." : "") });
                     list.Add(new DilemmaOption { Label = "Hold", Detail = "Keep the schedule." });
                     break;
                 case DilemmaType.ExamPromo:
@@ -454,7 +507,7 @@ namespace DeviceForge.Core
                     break;
                 }
                 case DilemmaType.CrunchRequest:
-                    if (option == 0 && p != null) { p.ReadyWeek = Math.Max(S.Week + 1, p.ReadyWeek - 2); S.CrunchWeeks = 12; S.Morale = Math.Max(0.7, S.Morale - 0.1); Ticker("The team crunches on the " + p.Name, 0); }
+                    if (option == 0 && p != null) { p.ReadyWeek = Math.Max(S.Week + 1, p.ReadyWeek - 2); S.CrunchWeeks = 12; S.Morale = Math.Max(0.7, S.Morale - CrunchRpMorale); Ticker("The team crunches on the " + p.Name, 0); }
                     break;
                 case DilemmaType.ExamPromo:
                     if (option == 0 && p != null)

@@ -124,6 +124,7 @@ namespace DeviceForge.Core
         public int PromoUntil = -1;          // student discount: week the price goes back (-1 none)
         public double PromoFromPrice;        // the price before the discount
         public double PromoPrice;            // the discounted price (a manual reprice cancels the revert)
+        public int FocusLevel;               // focus group bought for this product: 0 free, 1 panel, 2 study, 3 full trial (§8.5)
     }
 
     [Serializable]
@@ -173,6 +174,7 @@ namespace DeviceForge.Core
         public int CloneTarget = -1;              // player product to clone
         public int CloneDue = -1;
         public double Revenue52;                  // trailing yearly revenue (exponential)
+        public int Telegraphed;                   // release week already announced by an Ex-Kobbel lead (0 none)
     }
 
     [Serializable]
@@ -196,6 +198,73 @@ namespace DeviceForge.Core
         public string Why = "";
         public string Tone = "";
         public int CreatedWeek;
+        public List<OfferRound> History = new List<OfferRound>();   // every ask and accept at the table, oldest first (§10.2)
+        public int ClosedWeek = -1;   // week the deal was struck (-1 open); an accepted bulk order keeps it until delivery
+    }
+
+    /// <summary>One round at the negotiating table (§10.2): the player's ask and how it went.</summary>
+    [Serializable]
+    public sealed class OfferRound
+    {
+        public int Week;
+        public double Ask;            // what the player asked (or the counter accepted)
+        public double Counter;        // their counter after this ask (0 when the round closed the deal)
+        public double Cost;           // patience the ask cost
+        public double PatienceAfter;
+        public string Tone = "";
+        public int Result;            // AskResult
+    }
+
+    /// <summary>A deal that closed or fell through, kept for the Offers history (last 60).</summary>
+    [Serializable]
+    public sealed class DealRecord
+    {
+        public int OfferId;
+        public int Type;              // OfferType
+        public int ProductId = -1;
+        public string Counterparty = "";
+        public int Units;
+        public double Opening;
+        public double AgreedPrice;    // 0 when no deal
+        public int CreatedWeek;
+        public int ClosedWeek;        // week it was agreed (or ended)
+        public int Rounds;
+        public int Outcome;           // DealOutcome
+    }
+
+    public enum DealOutcome { Agreed = 0, Delivered = 1, DeliveredLate = 2, Walked = 3, Declined = 4, Expired = 5 }
+
+    /// <summary>Research RP kept when a project is cancelled (§6.2): restarting the same tier resumes from it.</summary>
+    [Serializable]
+    public sealed class ShelvedResearch
+    {
+        public int Track;
+        public int Tier;
+        public double Rp;
+    }
+
+    /// <summary>One Pocket Expo award as saved (§11.4); Game.LastAwards rebuilds the live view from it.</summary>
+    [Serializable]
+    public sealed class AwardRecord
+    {
+        public int Year;
+        public string Award = "";
+        public int WinnerId = -1;
+        public int[] Nominees = new int[0];   // product ids, best first (the winner is first)
+        public string Why = "";
+    }
+
+    /// <summary>
+    /// Units sold in one week, per band and owner (§7.3), for share charts. Units is flat:
+    /// index band * Owners + (owner + 1), so owner -1 (the player) is column 0 and rival i is column i + 1.
+    /// </summary>
+    [Serializable]
+    public sealed class ShareWeek
+    {
+        public int Week;
+        public int Owners;            // 1 + rival count when recorded
+        public int[] Units = new int[0];
+        public double[] Demand = new double[3];   // buyers in the market that week, per band
     }
 
     public enum OfferType { BulkOrder = 0, Liquidator = 1, BridgeInvestor = 2 }
@@ -263,7 +332,7 @@ namespace DeviceForge.Core
     [Serializable]
     public sealed class GameState
     {
-        public int SaveVersion = 1;
+        public int SaveVersion = 2;                   // 2: focus level, offer history, shelved RP, award log, share weeks, deals
         public ulong Seed;
         public ulong RngState, RngInc;
         public int Week;                       // 0 = week 1 of 2000
@@ -322,6 +391,12 @@ namespace DeviceForge.Core
         public double EquitySold;                              // share of the company sold to investors
         public int WeeksBelowFloor;
         public int Flags;                                      // tutorial and one-shot flags
+
+        // added after the M1 slice: empty in older saves (Game.FromState fills them)
+        public List<ShelvedResearch> ShelvedRp = new List<ShelvedResearch>();
+        public List<AwardRecord> AwardLog = new List<AwardRecord>();   // every Expo award ever given
+        public List<ShareWeek> ShareWeeks = new List<ShareWeek>();      // last ShareWeeksKept weeks of sales by band and owner
+        public List<DealRecord> Deals = new List<DealRecord>();        // closed or failed deals, newest last
 
         public int NextId = 1;
     }

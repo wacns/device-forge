@@ -74,82 +74,154 @@ namespace DeviceForge.Client.Screens
             private int CurBand { get { return (int)Market.BandOf(_price, _g.Year); } }
             private int Level { get { return ProductsMath.Focus(_g, _p.Id); } }
 
+            private bool _sheet, _tabs;
+            private ProductsUi.Panes _panes;
+            private Kit.Stepper _priceStep, _mktStep;
+            private Slider _mktSlider;
+
+            /// <summary>
+            /// Wide: today's 1400 card. Regular: a full-screen sheet with the two columns (left: price, curve, focus group;
+            /// right 420: events, marketing). Compact (or a sheet shorter than 600): tabs Price | Event | Marketing | Focus
+            /// group, the commit in the header (LAYOUT §4.5).
+            /// </summary>
             public void Show()
             {
-                _root = Kit.Col(18);
-                var head = Kit.Row(14);
-                head.Add(ProductThumb.Make(_p.Design, 44, 60));
-                var ht = Kit.Col(2);
-                ht.style.flexShrink = 1;
-                ht.Add(Kit.Title("Plan the launch of the " + _p.Name));
-                string when = _p.Stage == (int)ProductStage.Prototyping ? "The prototype is done " + Game.DateString(_p.ReadyWeek) + ". " : "";
-                ht.Add(Kit.Dim(when + "It goes on sale the week its first batch lands; the review is written that week."));
-                head.Add(ht);
-                _root.Add(head);
+                _sheet = _shell.IsSheet(1400);
+                _tabs = ProductsUi.TabbedSheet(_shell, 1400);
+                _root = Kit.Col(_sheet ? 16 : 18);
 
-                var body = Kit.Row(28, Align.FlexStart);
-                body.Add(PriceColumn());
-                body.Add(RightColumn());
-                _root.Add(body);
-
-                var foot = Kit.Row(14);
                 _summary = Kit.Text("", Theme.FsSmall, Theme.TextDim);
                 _summary.style.flexShrink = 1;
-                foot.Add(_summary);
-                foot.Add(Kit.Spacer());
                 _blocked = Kit.Text("", Theme.FsSmall, Theme.Red);
-                foot.Add(_blocked);
-                foot.Add(Kit.Button("Cancel", () => _shell.CloseModal(_card), Kit.BtnKind.Ghost));
-                _launch = Kit.Button("LAUNCH", Commit, Kit.BtnKind.Primary);
-                _launch.style.minWidth = 220; _launch.style.height = 52; _launch.style.fontSize = 22;
-                foot.Add(_launch);
-                _root.Add(foot);
 
-                _card = _shell.OpenModal(_root, 1400);
+                if (!_sheet)
+                {
+                    var head = Kit.Row(14);
+                    head.Add(ProductThumb.Make(_p.Design, 44, 60));
+                    var ht = Kit.Col(2);
+                    ht.style.flexShrink = 1;
+                    ht.Add(Kit.Title("Plan the launch of the " + _p.Name));
+                    ht.Add(Kit.Dim(WhenLine()));
+                    head.Add(ht);
+                    _root.Add(head);
+                }
+
+                if (_tabs)
+                {
+                    _panes = new ProductsUi.Panes(new[] { "Price", "Event", "Marketing", "Focus group" });
+                    _root.Add(_panes.Bar);
+                    _panes.Add(PricePane());
+                    _panes.Add(VenuePane());
+                    _panes.Add(MarketingPane());
+                    _panes.Add(FocusPane());
+                    _root.Add(_panes.Host);
+                    var foot = Kit.Col(2);
+                    foot.style.marginTop = Theme.T.GapS;
+                    foot.Add(_summary);
+                    foot.Add(_blocked);
+                    _root.Add(foot);
+                }
+                else
+                {
+                    if (_sheet) _root.Add(Kit.Dim(WhenLine()));
+                    var body = Kit.Row(_sheet ? 24 : 28, Align.FlexStart);
+                    body.Add(PriceColumn());
+                    body.Add(RightColumn());
+                    _root.Add(body);
+                    var foot = Kit.Row(14);
+                    foot.Add(_summary);
+                    foot.Add(Kit.Spacer());
+                    foot.Add(_blocked);
+                    if (!_sheet)
+                    {
+                        foot.Add(Kit.Button("Cancel", () => _shell.CloseModal(_card), Kit.BtnKind.Ghost));
+                        _launch = Kit.Button("LAUNCH", Commit, Kit.BtnKind.Primary);
+                        _launch.style.minWidth = 220; _launch.style.height = 52; _launch.style.fontSize = 22;
+                        foot.Add(_launch);
+                    }
+                    _root.Add(foot);
+                }
+
+                if (_sheet)
+                {
+                    _card = _shell.OpenSheet("Launch the " + _p.Name, _root, 1400, true,
+                        new SheetAction("Cancel", () => _shell.CloseModal(_card), Kit.BtnKind.Ghost),
+                        new SheetAction("LAUNCH", Commit, Kit.BtnKind.Primary));
+                    _launch = ProductsUi.SheetButton(_card, "LAUNCH");
+                }
+                else _card = _shell.OpenModal(_root, 1400);
                 Recompute();
                 _curve.Reveal = 0;
                 Tween.To(0.8f, k => { _curve.Reveal = k; _curve.Redraw(); }, Tween.InOutCubic, null, 0.1f, _curve);
                 UpdatePrice(true);
             }
 
+            private string WhenLine()
+            {
+                string when = _p.Stage == (int)ProductStage.Prototyping ? "The prototype is done " + Game.DateString(_p.ReadyWeek) + ". " : "";
+                return when + "It goes on sale the week its first batch lands; the review is written that week.";
+            }
+
             // ---------------------------------------------------------------- price
 
-            private VisualElement PriceColumn()
+            /// <summary>The big price, its band, and the nudges (Wide) or a stepper with $10 big steps (touch classes).</summary>
+            private VisualElement PriceBlock(bool wideRow)
             {
-                var c = Kit.Col(12);
-                c.style.flexGrow = 1; c.style.flexShrink = 1;
-
-                var top = Kit.Row(18, Align.FlexEnd);
                 var pc = Kit.Col(0);
                 pc.Add(Kit.Caps("Price"));
                 _priceLabel = Kit.Display("", Theme.FsHuge, Theme.Amber, true);
                 pc.Add(_priceLabel);
-                top.Add(pc);
                 var fieldCol = Kit.Col(4);
                 _bandLabel = Kit.Display("", Theme.Fs, Theme.Text, true);
                 fieldCol.Add(_bandLabel);
-                var nudge = Kit.Row(6);
-                foreach (var d in new[] { -10, -1, 1, 10 })
+                if (Layout.Wide)
                 {
-                    int dd = d;
-                    nudge.Add(Kit.Button((dd > 0 ? "+" : "−") + "$" + Math.Abs(dd), () => SetPrice(_price + dd), Kit.BtnKind.Ghost, true));
+                    var nudge = Kit.Row(6);
+                    foreach (var d in new[] { -10, -1, 1, 10 })
+                    {
+                        int dd = d;
+                        nudge.Add(Kit.Button((dd > 0 ? "+" : "−") + "$" + Math.Abs(dd), () => SetPrice(_price + dd), Kit.BtnKind.Ghost, true));
+                    }
+                    fieldCol.Add(nudge);
                 }
-                fieldCol.Add(nudge);
+                else
+                {
+                    _priceStep = new Kit.Stepper((float)_price, (float)_pMin, (float)_pMax, 1, v => "$" + v.ToString("0"), v => SetPrice(v), 10, 72);
+                    _priceStep.style.alignSelf = Align.FlexStart;
+                    fieldCol.Add(_priceStep);
+                }
+                if (!wideRow) { pc.Add(fieldCol); return pc; }
+                var top = Kit.Row(18, Align.FlexEnd);
+                top.Add(pc);
                 top.Add(fieldCol);
-                top.Add(Kit.Spacer());
-                _uLaunch = ProductsUi.Num("", Theme.FsBig);
-                top.Add(ProductsUi.KV("Units, first week", _uLaunch, () => "Weekly units at launch awareness " + ProductsMath.Pct(LaunchA(), "0") + " (half your " + Defs.BandNames[CurBand] + " brand awareness), at the focus group's middle rating, against today's rivals."));
-                _u13 = ProductsUi.Num("", Theme.FsBig, Theme.TextDim);
-                top.Add(ProductsUi.KV("Week 13", _u13, () => "After 13 weeks of the venue push, marketing and word of mouth: the dim curve."));
-                _margin = ProductsUi.Num("", Theme.FsBig);
-                top.Add(ProductsUi.KV("Margin a unit", _margin, () => "Price × 0.75 (the shop keeps 25%) − unit cost " + Game.Money(_bench.UnitCost) + "."));
-                _gross = ProductsUi.Num("", Theme.FsBig);
-                top.Add(ProductsUi.KV("Gross, week 13", _gross, () => "Week-13 units × margin a unit. Before marketing, warehousing and the batch timing."));
-                c.Add(top);
+                return top;
+            }
 
+            private void AddStats(VisualElement host)
+            {
+                _uLaunch = ProductsUi.Num("", Theme.FsBig);
+                host.Add(Stat(ProductsUi.KV("Units, first week", _uLaunch, () => "Weekly units at launch awareness " + ProductsMath.Pct(LaunchA(), "0") + " (half your " + Defs.BandNames[CurBand] + " brand awareness), at the focus group's middle rating, against today's rivals.")));
+                _u13 = ProductsUi.Num("", Theme.FsBig, Theme.TextDim);
+                host.Add(Stat(ProductsUi.KV("Week 13", _u13, () => "After 13 weeks of the venue push, marketing and word of mouth: the dim curve.")));
+                _margin = ProductsUi.Num("", Theme.FsBig);
+                host.Add(Stat(ProductsUi.KV("Margin a unit", _margin, () => "Price × 0.75 (the shop keeps 25%) − unit cost " + Game.Money(_bench.UnitCost) + ".")));
+                _gross = ProductsUi.Num("", Theme.FsBig);
+                host.Add(Stat(ProductsUi.KV("Gross, week 13", _gross, () => "Week-13 units × margin a unit. Before marketing, warehousing and the batch timing.")));
+            }
+
+            private VisualElement Stat(VisualElement kv)
+            {
+                if (_tabs) { kv.style.width = Length.Percent(50); kv.style.marginBottom = Theme.T.GapS + 2; }
+                return kv;
+            }
+
+            private VisualElement CurveBlock(float height)
+            {
+                var c = Kit.Col(8);
                 _curve = new ProductPriceCurve { PMin = _pMin, PMax = _pMax, UnitCost = _bench.UnitCost };
                 _curve.style.marginBottom = 22;
-                _curve.style.height = 280;
+                _curve.style.marginTop = Theme.T.FsTiny + 4;   // room for the top unit label, drawn above the plot
+                _curve.style.height = height;
                 _curve.BandLo = new[] { 0.0, Market.Lo(Core.Band.Mainstream, _g.Year), Market.Lo(Core.Band.Flagship, _g.Year) };
                 foreach (var rp in _g.S.Products)
                 {
@@ -157,20 +229,83 @@ namespace DeviceForge.Client.Screens
                     _curve.Pins.Add(new ProductPriceCurve.Pin { Price = rp.Price, Color = Theme.OwnerColor(rp.Owner, 0), Name = rp.Name });
                 }
                 _curve.OnPrice = SetPrice;
+                Kit.Hit(_curve);   // the curve has its own tap (set the price): its tip opens on a long-press, not on every tap
                 Kit.Tip(_curve, CurveTip);
                 c.Add(_curve);
 
                 _elastic = Kit.Text("", Theme.FsSmall, Theme.Text);
+                _elastic.style.flexShrink = 1;
                 var pip = Kit.Row(10);
                 pip.Add(new Icon(IconKind.Arrow, 16, Theme.Amber));
                 pip.Add(_elastic);
                 c.Add(pip);
+                return c;
+            }
 
+            /// <summary>Compact Price tab: price, band, stepper and the four figures (280) beside the demand curve.</summary>
+            private VisualElement PricePane()
+            {
+                var row = Kit.Row(24, Align.FlexStart);
+                var left = Kit.Col(16);
+                left.style.width = 280; left.style.flexShrink = 0;
+                left.Add(PriceBlock(false));
+                var stats = new VisualElement();
+                stats.style.flexDirection = FlexDirection.Row;
+                stats.style.flexWrap = Wrap.Wrap;
+                stats.style.marginTop = Theme.T.GapS;
+                AddStats(stats);
+                left.Add(stats);
+                row.Add(left);
+                var right = CurveBlock(Mathf.Clamp(Layout.Safe.height - 230, 150, 300));
+                right.style.flexGrow = 1; right.style.flexShrink = 1; right.style.minWidth = 0;
+                row.Add(right);
+                return row;
+            }
+
+            private VisualElement FocusPane()
+            {
+                var c = Kit.Col(8);
+                c.Add(FocusBlock());
+                return c;
+            }
+
+            private VisualElement VenuePane()
+            {
+                var c = Kit.Col(8);
+                _venueList = Kit.Col(8);
+                c.Add(_venueList);
+                BuildVenues();
+                return c;
+            }
+
+            private VisualElement MarketingPane()
+            {
+                return MarketingBlock(Mathf.Clamp(Layout.Safe.height - 260, 110, 180));
+            }
+
+            private VisualElement PriceColumn()
+            {
+                var c = Kit.Col(12);
+                c.style.flexGrow = 1; c.style.flexShrink = 1;
+
+                var top = Kit.Row(18, Align.FlexEnd);
+                top.style.flexWrap = Wrap.Wrap;
+                top.Add(PriceBlock(true));
+                top.Add(Kit.Spacer());
+                AddStats(top);
+                c.Add(top);
+                c.Add(CurveBlock(_sheet ? 300 : 280));
+                c.Add(FocusBlock());
+                return c;
+            }
+
+            private VisualElement FocusBlock()
+            {
                 // focus group
                 var fg = Kit.Col(8);
                 fg.style.marginTop = 8;
                 fg.style.backgroundColor = Theme.Raised;
-                Kit.Radius(fg, 10); Kit.Pad(fg, 14);
+                Kit.Radius(fg, 10); Kit.Pad(fg, Theme.T.CardPad - 2);
                 var fh = Kit.Row(10);
                 fh.Add(Kit.Caps("Focus group: expected review", Theme.Amber));
                 fh.Add(Kit.Spacer());
@@ -191,16 +326,18 @@ namespace DeviceForge.Client.Screens
                 }
                 fg.Add(scale);
                 var fr = Kit.Row(8);
+                fr.style.flexWrap = Wrap.Wrap;
                 _focusBtns = Kit.Row(8);
+                _focusBtns.style.flexWrap = Wrap.Wrap;
                 fr.Add(_focusBtns);
                 fr.Add(Kit.Spacer());
                 _rivalsDue = Kit.Text("", Theme.FsTiny, Theme.TextDim);
+                _rivalsDue.style.flexShrink = 1;
                 fr.Add(_rivalsDue);
                 fg.Add(fr);
-                c.Add(fg);
                 BuildFocusButtons();
                 _rivalsDue.text = RivalsDue();
-                return c;
+                return fg;
             }
 
             private void SetPrice(double v)
@@ -244,6 +381,7 @@ namespace DeviceForge.Client.Screens
                 _curve.Price = _price;
                 _curve.Redraw();
                 _priceLabel.text = Game.Money(_price);
+                _priceStep?.SetValueWithoutNotify((float)_price);
                 int band = CurBand;
                 double lo = Market.Lo((Core.Band)band, _g.Year), hi = Market.Hi((Core.Band)band, _g.Year);
                 _bandLabel.text = Defs.BandNames[band] + " · " + (double.IsInfinity(hi) ? Game.Money(lo) + " and up" : Game.Money(lo) + "–" + Game.Money(Math.Floor(hi)));
@@ -264,7 +402,7 @@ namespace DeviceForge.Client.Screens
                 // "Mainstream buyers notice price: −10% ≈ +16% units."
                 double down = _curve.Interp(_units13, _price * 0.9), here = _curve.Interp(_units13, _price);
                 double du = here > 0 ? down / here - 1 : 0;
-                _elastic.text = Defs.BandNames[band] + " buyers notice price (sensitivity " + Defs.Segments[band].Elasticity.ToString("0.0") + "): −10% ≈ " + ProductsMath.Signed(du * 100, "0") + "% units. Drag the dot on the curve.";
+                _elastic.text = Defs.BandNames[band] + " buyers notice price (sensitivity " + Defs.Segments[band].Elasticity.ToString("0.0") + "): −10% ≈ " + ProductsMath.Signed(du * 100, "0") + "% units. " + (Layout.Touch ? "Drag the dot or tap the curve." : "Drag the dot on the curve.");
 
                 _glow.Set(est.Key, est.Value, true);
                 _glowText.text = (est.Key - est.Value).ToString("0.0") + " – " + (est.Key + est.Value).ToString("0.0");
@@ -311,8 +449,8 @@ namespace DeviceForge.Client.Screens
 
             private void BuyFocus(int level)
             {
-                if (!_g.BuyFocusGroup(level)) { Sfx.Error(); _shell.Toast("Not enough cash for that focus group", Theme.Red, IconKind.Warn); return; }
-                ProductsMath.SetFocus(_g, _p.Id, level);
+                string err;
+                if (!_g.BuyFocusGroup(_p.Id, level, out err)) { Sfx.Error(); _shell.Toast(err ?? "Not enough cash for that focus group", Theme.Red, IconKind.Warn); return; }
                 _offset = ProductsMath.FocusOffset(_g, _p.Design, ProductsMath.Anchor(_p), level);
                 Sfx.Coin();
                 Session.Changed();
@@ -340,14 +478,21 @@ namespace DeviceForge.Client.Screens
             private VisualElement RightColumn()
             {
                 var c = Kit.Col(12);
-                c.style.width = 470; c.style.flexShrink = 0;
+                c.style.width = _sheet ? 420 : 470; c.style.flexShrink = 0;
                 c.Add(Kit.Caps("Launch event"));
                 _venueList = Kit.Col(8);
                 c.Add(_venueList);
                 BuildVenues();
-
-                var m = Kit.Col(8);
+                var m = MarketingBlock(-1);
                 m.style.marginTop = 10;
+                c.Add(m);
+                return c;
+            }
+
+            /// <summary>Marketing a week: label, reach curve, the slider (Wide) or a $500 / $1k stepper (touch classes), readouts.</summary>
+            private VisualElement MarketingBlock(float curveH)
+            {
+                var m = Kit.Col(8);
                 var mh = Kit.Row(10);
                 mh.Add(Kit.Caps("Marketing per week"));
                 mh.Add(Kit.Spacer());
@@ -357,23 +502,38 @@ namespace DeviceForge.Client.Screens
                 double demand = ProductsMath.Demand(CurBand, _g.S.Week);
                 double max = Math.Max(20000, Math.Ceiling(ProductsMath.SaturationSpend(demand) / 5000) * 5000);
                 _mktCurve = new ProductMarketingCurve { Demand = demand, Spend = _mkt, Max = max };
+                if (curveH > 0) _mktCurve.style.height = curveH;
                 Kit.Tip(_mktCurve, () => "Weekly reach from marketing: 4% × (1 − e^(−M / (0.30 × D))), D = " + Game.Units(ProductsMath.Demand(CurBand, _g.S.Week)) + " " + Defs.BandNames[CurBand] + " buyers a week. It saturates toward the dashed 4% ceiling.");
                 m.Add(_mktCurve);
-                var slider = Kit.Slider(0, (float)max, (float)_mkt, v =>
+                if (Layout.Wide)
                 {
-                    double nv = Math.Round(v / 500) * 500;
-                    if (Math.Abs(nv - _mkt) < 1) return;
-                    _mkt = nv;
-                    PaintMarketing();
-                });
-                slider.RegisterCallback<PointerUpEvent>(_ => { Recompute(); UpdatePrice(false); }, TrickleDown.TrickleDown);
-                m.Add(slider);
+                    _mktSlider = Kit.Slider(0, (float)max, (float)_mkt, v =>
+                    {
+                        double nv = Math.Round(v / 500) * 500;
+                        if (Math.Abs(nv - _mkt) < 1) return;
+                        _mkt = nv;
+                        PaintMarketing();
+                    });
+                    _mktSlider.RegisterCallback<PointerUpEvent>(_ => { Recompute(); UpdatePrice(false); }, TrickleDown.TrickleDown);
+                    m.Add(_mktSlider);
+                }
+                else
+                {
+                    _mktStep = new Kit.Stepper((float)_mkt, 0, (float)max * 2, 500, v => Game.Money(v), v =>
+                    {
+                        _mkt = Math.Round(v / 500) * 500;
+                        PaintMarketing();
+                        Recompute();
+                        UpdatePrice(false);
+                    }, 1000, 88);
+                    _mktStep.style.alignSelf = Align.FlexStart;
+                    m.Add(_mktStep);
+                }
                 _reach = Kit.Text("", Theme.FsSmall, Theme.TextDim);
                 _next = Kit.Text("", Theme.FsSmall, Theme.Text);
                 m.Add(_reach); m.Add(_next);
-                c.Add(m);
                 PaintMarketing();
-                return c;
+                return m;
             }
 
             private void BuildVenues()
@@ -406,15 +566,20 @@ namespace DeviceForge.Client.Screens
                     Kit.Tip(card, () => locked
                         ? v.Name + " opens with the " + FacilityName(v.MinFacility) + "."
                         : v.Name + ": launch push p = " + v.P.ToString("0.00") + " for 4 weeks on top of marketing, then it ends. Paid when you press LAUNCH." + (!afford ? " Not affordable right now." : ""));
+                    card.style.minHeight = Layout.Wide ? 0 : 56;
                     if (!locked && afford)
+                    {
+                        Kit.Hit(card);
                         card.RegisterCallback<ClickEvent>(_ =>
                         {
+                            if (Kit.ConsumeSwallow(card)) return;
                             if (_venue == idx) return;
                             _venue = idx; Sfx.Click();
                             BuildVenues();
                             Recompute();
                             UpdatePrice(false);
                         });
+                    }
                     _venueList.Add(card);
                 }
             }
@@ -449,6 +614,11 @@ namespace DeviceForge.Client.Screens
                 string when = _p.Stock > 0 && _p.Stage == (int)ProductStage.Ready ? "On sale next week: stock is already here."
                     : arrive < int.MaxValue ? "On sale " + Game.DateString(Math.Max(arrive, _p.ReadyWeek)) + ", when the first batch lands."
                     : "No batch ordered yet: it goes on sale only when one lands.";
+                if (_panes != null)
+                {
+                    _panes.Rename(1, "Event: " + v.Name);
+                    _panes.Rename(2, "Marketing: " + Game.Money(_mkt) + "/wk");
+                }
                 _summary.text = Game.Money(_price) + " in " + Defs.BandNames[CurBand] + " · " + v.Name + (v.Cost > 0 ? " (" + Game.Money(v.Cost) + " now)" : "") + " · " + Game.Money(_mkt) + " a week. " + when;
                 bool ok = _g.CanSpend(v.Cost);
                 _launch.SetEnabled(ok);
@@ -464,7 +634,8 @@ namespace DeviceForge.Client.Screens
                 {
                     Sfx.Error();
                     _blocked.text = err;
-                    Tween.Shake(_launch);
+                    if (_sheet) _shell.Toast(err, Theme.Red, IconKind.Warn);   // the line sits below the fold on a phone
+                    if (_launch != null) Tween.Shake(_launch);
                     return;
                 }
                 // Core stores a free (±1.5) estimate drawn at the commit price; keep the range the player saw
@@ -493,6 +664,12 @@ namespace DeviceForge.Client.Screens
             private void AskForBatch()
             {
                 _root.Clear();
+                if (_sheet)
+                {
+                    var cancel = ProductsUi.SheetButton(_card, "Cancel");
+                    if (cancel != null) cancel.style.display = DisplayStyle.None;
+                    if (_launch != null) _launch.style.display = DisplayStyle.None;
+                }
                 var c = Kit.Col(16);
                 c.style.alignItems = Align.Center;
                 c.style.paddingTop = 24; c.style.paddingBottom = 12;
@@ -503,6 +680,7 @@ namespace DeviceForge.Client.Screens
                 t.style.maxWidth = 760; t.style.unityTextAlign = TextAnchor.MiddleCenter;
                 c.Add(t);
                 var row = Kit.Row(12);
+                row.style.flexWrap = Wrap.Wrap; row.style.justifyContent = Justify.Center;
                 row.Add(Kit.Button("Later", () => _shell.CloseModal(_card), Kit.BtnKind.Ghost));
                 row.Add(Kit.Button("Order the first batch", () => { _shell.CloseModal(_card); Flows.OpenOrder?.Invoke(_shell, _p.Id); }, Kit.BtnKind.Primary));
                 c.Add(row);

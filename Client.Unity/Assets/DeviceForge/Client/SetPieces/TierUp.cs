@@ -181,13 +181,26 @@ namespace DeviceForge.Client.SetPieces
 
         private static void Build(SetPieceStage stage, Game g, FacilityDef from, FacilityDef to, Action done)
         {
+            bool relay = stage.Relaying;
             stage.BeginPhase("tierup", 3);
             stage.OnClosed = () => done?.Invoke();
+            stage.Relayout = () => Build(stage, g, from, to, done);
+            stage.OnAdvance = stage.Close;
             var root = stage.Root;
+            var safe = stage.Safe;
+
+            // ---- geometry (LAYOUT §4.10). Wide: today's insets (80 / 70 / 150). Regular: giant 72, card 380.
+            // Compact: the lab art fits the safe height (letterboxed on Ink), WORKSHOP 48 bottom left, a 300 u card
+            // right-aligned under the Skip button, Continue under the card.
+            bool compact = stage.Compact || stage.H < 560;
+            float side = stage.Wide ? 80 : compact ? 0 : 40;
+            float cardW = stage.Wide ? 520 : compact ? Mathf.Min(300, stage.W * 0.42f) : 380;
+            float top = Layout.Touch ? Theme.T.CtlH + 8 : (stage.Wide ? 110 : compact ? 24 : 72);
 
             var sceneHost = SetPiece.Fill();
-            sceneHost.style.left = 80; sceneHost.style.right = 80; sceneHost.style.top = 70; sceneHost.style.bottom = 150;
-            root.Add(sceneHost);
+            if (compact) { sceneHost.style.left = 0; sceneHost.style.right = 0; sceneHost.style.top = 0; sceneHost.style.bottom = 0; }
+            else { sceneHost.style.left = side; sceneHost.style.right = side; sceneHost.style.top = stage.Wide ? 70 : 40; sceneHost.style.bottom = stage.Wide ? 150 : 120; }
+            safe.Add(sceneHost);
             var oldScene = MakeScene(g, from.Tier);
             var newScene = MakeScene(g, to.Tier);
             oldScene.SetAll(1);
@@ -197,37 +210,44 @@ namespace DeviceForge.Client.SetPieces
             sceneHost.Add(newScene);
 
             var caps = Kit.Caps("Moving day · " + g.DateLabel, Theme.Amber);
-            caps.style.position = Position.Absolute; caps.style.left = 80; caps.style.top = 32;
-            root.Add(caps);
+            caps.style.position = Position.Absolute; caps.style.left = side; caps.style.top = stage.Wide ? 32 : compact ? 0 : 12;
+            safe.Add(caps);
 
             var name = Kit.Col(4);
-            name.style.position = Position.Absolute; name.style.left = 80; name.style.bottom = 36;
+            name.style.position = Position.Absolute; name.style.left = side; name.style.bottom = stage.Wide ? 36 : compact ? 0 : 16;
+            name.style.maxWidth = stage.W - side - cardW - 16;
             name.Add(Kit.Caps("Welcome to the", Theme.TextDim));
-            name.Add(Kit.Display(to.Name.ToUpperInvariant(), Theme.FsGiant, Theme.Text, true));
+            var big = Kit.Display(to.Name.ToUpperInvariant(), Theme.FsGiant, Theme.Text, true);   // 48 / 72 / 96
+            big.style.whiteSpace = WhiteSpace.Normal;
+            name.Add(big);
             name.style.opacity = 0;
             name.pickingMode = PickingMode.Ignore;
-            root.Add(name);
+            safe.Add(name);
 
-            var card = UnlockCard(g, from, to);
-            card.style.position = Position.Absolute; card.style.right = 80; card.style.top = 110;
-            card.style.width = 520;
+            var card = UnlockCard(g, from, to, compact);
+            card.style.position = Position.Absolute; card.style.right = side; card.style.top = top;
+            card.style.width = cardW;
             card.style.opacity = 0;
-            root.Add(card);
+            safe.Add(card);
 
             var white = SetPiece.Fill();
             white.style.backgroundColor = Color.white;
             white.style.opacity = 0;
-            root.Add(white);
+            stage.Back.Add(white);
+            // the white-out covers the content too: a second sheet above Safe
+            var whiteTop = SetPiece.Fill();
+            whiteTop.style.backgroundColor = Color.white;
+            whiteTop.style.opacity = 0;
 
             bool ended = false;
             float endedAt = 0;
             var cont = Kit.Button("Continue", () => stage.Close(), Kit.BtnKind.Primary);
-            cont.style.position = Position.Absolute; cont.style.right = 80; cont.style.bottom = 40;
-            cont.style.minWidth = 200;
+            cont.style.position = Position.Absolute; cont.style.right = side; cont.style.bottom = stage.Wide ? 40 : compact ? 0 : 16;
+            if (!compact) cont.style.minWidth = 200;
             cont.style.display = DisplayStyle.None;
-            root.Add(cont);
-            var hint = SetPiece.SkipHint();
-            root.Add(hint);
+            safe.Add(cont);
+            safe.Add(whiteTop);
+            var hint = stage.SkipControl();
 
             Action end = () =>
             {
@@ -236,7 +256,7 @@ namespace DeviceForge.Client.SetPieces
                 Tween.Cancel(sceneHost); sceneHost.style.scale = new Scale(Vector3.one);
                 for (int i = 0; i < newScene.Drop.Length; i++) Tween.Cancel("tierup-prop-" + i);
                 newScene.SetAll(1); newScene.style.opacity = 1; oldScene.style.opacity = 0;
-                Tween.Cancel(white); white.style.opacity = 0;
+                Tween.Cancel(white); white.style.opacity = 0; whiteTop.style.opacity = 0;
                 name.style.opacity = 1;
                 card.style.opacity = 1; card.style.translate = new Translate(0, 0);
                 cont.style.display = DisplayStyle.Flex;
@@ -244,9 +264,18 @@ namespace DeviceForge.Client.SetPieces
                 stage.Done();
             };
             stage.OnSkip = end;
-            root.RegisterCallback<ClickEvent>(e => { if (ended && Tween.Now - endedAt > 0.3f && !(e.target is Button)) stage.Close(); });
+            if (!relay)
+                root.RegisterCallback<ClickEvent>(e =>
+                {
+                    if (!stage.Finished || Tween.Now - endedAt < 0.3f || e.target is Button || stage.Guarded) return;
+                    if (SetPiece.FromTip(e.target as VisualElement, root)) return;
+                    stage.Close();
+                });
 
-            Action showCard = () => { card.style.opacity = 1; Tween.SlideIn(card, 80, 0.45f); Sfx.Whoosh(); };
+            Action showCard = () => { card.style.opacity = 1; Tween.SlideIn(card, 80 * (compact ? 0.5f : 1f), 0.45f); Sfx.Whoosh(); };
+            Action<float> flash = v => { white.style.opacity = v; whiteTop.style.opacity = v; };
+
+            if (relay) { end(); return; }
 
             if (stage.Reduced)
             {
@@ -268,15 +297,16 @@ namespace DeviceForge.Client.SetPieces
             }
             else
             {
+                // the push-in stays inside the screen: Root clips
                 stage.At(0.15f, () => { Sfx.Whoosh(); Tween.To(1.1f, k => { float sc = 1 + 0.35f * k; sceneHost.style.scale = new Scale(new Vector3(sc, sc, 1)); oldScene.Glow = 1 + 0.4f * k; oldScene.Redraw(); }, Tween.InOutCubic, null, 0, sceneHost); });
-                stage.At(1.0f, () => Tween.To(0.3f, k => white.style.opacity = k, Tween.OutCubic, null, 0, white));
+                stage.At(1.0f, () => Tween.To(0.3f, k => flash(k), Tween.OutCubic, null, 0, white));
                 stage.At(1.35f, () =>
                 {
                     Tween.Cancel(sceneHost);
                     sceneHost.style.scale = new Scale(Vector3.one);
                     oldScene.style.opacity = 0;
                     newScene.style.opacity = 1;
-                    Tween.To(0.7f, k => white.style.opacity = 1 - k, Tween.OutCubic, null, 0, white);
+                    Tween.To(0.7f, k => flash(1 - k), Tween.OutCubic, null, 0, white);
                     for (int i = 0; i < newScene.PropCount; i++)
                     {
                         int idx = i;
@@ -300,34 +330,46 @@ namespace DeviceForge.Client.SetPieces
             return s;
         }
 
-        private static VisualElement UnlockCard(Game g, FacilityDef from, FacilityDef to)
+        private static VisualElement UnlockCard(Game g, FacilityDef from, FacilityDef to, bool compact)
         {
             var c = Kit.Card(24);
             c.style.backgroundColor = Theme.Panel;
             c.style.borderTopWidth = 3; c.style.borderTopColor = Theme.Lime;
             c.Add(Kit.Caps("Unlocked", Theme.Lime));
-            c.Add(Kit.Fixed(-1, 10));
-            Line(c, IconKind.Company, "Room for " + to.StaffCap + " engineers", "was " + from.StaffCap);
-            Line(c, IconKind.Flask, to.Bays + " research bays", "was " + from.Bays + ": run two projects at once");
-            Line(c, IconKind.Plus, "Lab levels up to " + (2 * to.Tier + 2), "was " + (2 * from.Tier + 2));
+            c.Add(Kit.Fixed(-1, Theme.Sp(10)));
+            Line(c, compact, IconKind.Company, "Room for " + to.StaffCap + " engineers", "was " + from.StaffCap);
+            Line(c, compact, IconKind.Flask, to.Bays + " research bays", "was " + from.Bays + ": run two projects at once");
+            Line(c, compact, IconKind.Plus, "Lab levels up to " + (2 * to.Tier + 2), "was " + (2 * from.Tier + 2));
             foreach (var v in Defs.Venues)
-                if (v.MinFacility == to.Tier) Line(c, IconKind.Trophy, v.Name + " launches", "+" + (v.P * 100).ToString("0") + " points of launch reach for " + Game.Money(v.Cost));
-            Line(c, IconKind.Cash, "Upkeep " + Game.Money(to.WeeklyCost) + " a week", "rent was " + Game.Money(from.WeeklyCost));
+                if (v.MinFacility == to.Tier) Line(c, compact, IconKind.Trophy, v.Name + " launches", "+" + (v.P * 100).ToString("0") + " points of launch reach for " + Game.Money(v.Cost));
+            Line(c, compact, IconKind.Cash, "Upkeep " + Game.Money(to.WeeklyCost) + " a week", "rent was " + Game.Money(from.WeeklyCost));
             var n = Kit.Dim("Your shelf of devices" + (g.S.Trophies.Count > 0 ? " and your trophies" : "") + " came with you.", Theme.FsSmall);
-            n.style.marginTop = 8;
+            n.style.marginTop = Theme.Sp(8);
             c.Add(n);
             return c;
         }
 
-        private static void Line(VisualElement host, IconKind icon, string main, string sub)
+        /// <summary>One unlock: icon, the line and what it was. Compact: one 14 u line, the "was" in its tip (LAYOUT §4.10).</summary>
+        private static void Line(VisualElement host, bool compact, IconKind icon, string main, string sub)
         {
             var row = Kit.Row(12);
-            row.style.marginBottom = 10;
-            row.Add(new Icon(icon, 22, Theme.Amber));
-            var col = Kit.Col(0);
-            col.Add(Kit.Strong(main, Theme.Fs));
-            col.Add(Kit.Dim(sub, Theme.FsTiny));
-            row.Add(col);
+            row.style.marginBottom = Theme.Sp(10);
+            row.Add(new Icon(icon, Theme.T.Icon, Theme.Amber));
+            if (compact)
+            {
+                var t = Kit.Strong(main, Theme.Fs);
+                t.style.flexShrink = 1;
+                row.Add(t);
+                Kit.Tip(row, () => main + ": " + sub + ".");
+            }
+            else
+            {
+                var col = Kit.Col(0);
+                col.style.flexShrink = 1;
+                col.Add(Kit.Strong(main, Theme.Fs));
+                col.Add(Kit.Dim(sub, Theme.FsTiny));
+                row.Add(col);
+            }
             host.Add(row);
         }
     }

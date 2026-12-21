@@ -70,10 +70,13 @@ namespace DeviceForge.Core
 
         // ---------------------------------------------------------------- research (§6.2, §6.4)
 
+        /// <summary>The morale crunch takes off research while it lasts (§6.4), halved with a Night Owl lead.</summary>
+        public double CrunchRpMorale { get { return HasTrait("Night Owl") ? 0.05 : 0.1; } }
+
         public double RpPerWeek()
         {
             int heads = S.Engineers + 1;
-            return Defs.RpPerWeek(heads, S.Skill, S.Morale - (S.CrunchWeeks > 0 ? 0.1 : 0), S.LabLevel, LeadIn(0) != null);
+            return Defs.RpPerWeek(heads, S.Skill, S.Morale - (S.CrunchWeeks > 0 ? CrunchRpMorale : 0), S.LabLevel, LeadIn(0) != null);
         }
 
         private void Research()
@@ -348,6 +351,37 @@ namespace DeviceForge.Core
             if (bestMine != null && bestMine != list[0])
                 res.Why = "Your " + bestMine.Name + " was " + bestMine.Review.R.ToString("0.0") + " against " + list[0].Review.R.ToString("0.0") + ".";
             LastAwards.Add(res);
+            var ids = new int[res.Nominees.Count];
+            for (int i = 0; i < ids.Length; i++) ids[i] = res.Nominees[i].Id;
+            S.AwardLog.Add(new AwardRecord { Year = Year, Award = name, WinnerId = res.Winner.Id, Nominees = ids, Why = res.Why });
+        }
+
+        /// <summary>
+        /// Rebuilds <see cref="LastAwards"/> from the saved award log after a load: the awards of the
+        /// most recent ceremony (week 51), until the next one replaces them.
+        /// </summary>
+        private void RebuildLastAwards()
+        {
+            LastAwards.Clear();
+            int year = WeekOfYear > 51 ? Year : Year - 1;
+            foreach (var a in AwardsOf(year)) LastAwards.Add(a);
+        }
+
+        /// <summary>The Pocket Expo awards given in a year (empty if none, or before that year's week 51).</summary>
+        public List<AwardResult> AwardsOf(int year)
+        {
+            var list = new List<AwardResult>();
+            foreach (var r in S.AwardLog)
+            {
+                if (r.Year != year) continue;
+                var w = ProductById(r.WinnerId);
+                if (w == null || w.Review == null) continue;
+                var a = new AwardResult { Award = r.Award, Winner = w, Why = r.Why ?? "" };
+                if (r.Nominees != null) foreach (var id in r.Nominees) { var p = ProductById(id); if (p != null && p.Review != null) a.Nominees.Add(p); }
+                if (a.Nominees.Count == 0) a.Nominees.Add(w);
+                list.Add(a);
+            }
+            return list;
         }
 
         private void YearEnd()

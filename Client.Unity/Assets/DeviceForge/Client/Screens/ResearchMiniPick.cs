@@ -49,29 +49,37 @@ namespace DeviceForge.Client.Screens
             if (IsOpen) return;
             if (!Due) { shell.Toast("No miniaturise pick is waiting. Assembly tiers 2 and 4 each grant one.", Theme.TextDim, IconKind.Bench); return; }
 
+            // On Compact and Regular this is a full-screen sheet with "Decide later" in its header (it has no ✕: the
+            // choice is permanent and the pick waits). On Wide it is today's centred card.
+            bool sheet = shell.IsSheet(1040);
             var col = Kit.Col(0);
-            var head = new VisualElement();
-            head.style.flexDirection = FlexDirection.Row;
-            head.style.alignItems = Align.Center;
-            head.Add(new Icon(IconKind.Bench, 28, Theme.Violet));
-            var ht = new VisualElement();
-            ht.style.marginLeft = 12;
-            ht.Add(Kit.Caps("Assembly · miniaturise pick #" + (G.S.MiniPicks.Count + 1), Theme.Violet));
-            ht.Add(Kit.Title("Shrink one part family"));
-            head.Add(ht);
-            col.Add(head);
+            if (!sheet)
+            {
+                var head = new VisualElement();
+                head.style.flexDirection = FlexDirection.Row;
+                head.style.alignItems = Align.Center;
+                head.Add(new Icon(IconKind.Bench, 28, Theme.Violet));
+                var ht = new VisualElement();
+                ht.style.marginLeft = 12;
+                ht.Add(Kit.Caps("Assembly · miniaturise pick #" + (G.S.MiniPicks.Count + 1), Theme.Violet));
+                ht.Add(Kit.Title("Shrink one part family"));
+                head.Add(ht);
+                col.Add(head);
+            }
+            else col.Add(Kit.Caps("Assembly · miniaturise pick #" + (G.S.MiniPicks.Count + 1), Theme.Violet));
             var intro = Kit.Text("Your line can now build one kind of part smaller, for every design from now on. The choice is permanent. Pick the part whose space you want back.", Theme.Fs, Theme.TextDim);
-            intro.style.marginTop = 10;
+            intro.style.marginTop = Theme.Sp(10);
             col.Add(intro);
 
             var d = ResearchModel.PreviewDesign(G);
             var row = new VisualElement();
             row.style.flexDirection = FlexDirection.Row;
-            row.style.marginTop = 18;
+            row.style.alignItems = Align.Stretch;
+            row.style.marginTop = Theme.Sp(18);
             for (int i = 0; i < Choices.Length; i++)
             {
                 var c = ChoiceCard(shell, Choices[i], d);
-                if (i < Choices.Length - 1) c.style.marginRight = 14;
+                if (i < Choices.Length - 1) c.style.marginRight = Theme.T.Gap;
                 row.Add(c);
                 Tween.SlideIn(c, 0, 0.3f, 0.06f * i);
             }
@@ -80,13 +88,16 @@ namespace DeviceForge.Client.Screens
             var foot = new VisualElement();
             foot.style.flexDirection = FlexDirection.Row;
             foot.style.alignItems = Align.Center;
-            foot.style.marginTop = 18;
-            foot.Add(Kit.Text(d != null ? "Previews use the " + d.Name + " as it stands, with the shrunk part kept in place." : "Design a device on the Bench to see what each choice frees on it.", Theme.FsTiny, Theme.TextFaint));
+            foot.style.marginTop = Theme.Sp(18);
+            var fl = Kit.Text(d != null ? "Previews use the " + d.Name + " as it stands, with the shrunk part kept in place." : "Design a device on the Bench to see what each choice frees on it.", Theme.FsTiny, Theme.TextDim);
+            fl.style.flexShrink = 1;
+            foot.Add(fl);
             foot.Add(Kit.Spacer());
-            foot.Add(Kit.Button("Decide later", () => { _snoozed = true; Close(shell); }, Kit.BtnKind.Ghost));
+            if (!sheet) foot.Add(Kit.Button("Decide later", () => { _snoozed = true; Close(shell); }, Kit.BtnKind.Ghost));
             col.Add(foot);
 
-            _card = shell.OpenModal(col, 1040, false);
+            if (sheet) _card = shell.OpenSheet("Shrink one part family", col, 1040, false, new SheetAction("Decide later", () => { _snoozed = true; Close(shell); }, Kit.BtnKind.Ghost));
+            else _card = shell.OpenModal(col, 1040, false);
             Sfx.Whoosh();
         }
 
@@ -126,6 +137,7 @@ namespace DeviceForge.Client.Screens
             var card = Kit.Card(18);
             card.style.flexGrow = 1;
             card.style.flexBasis = 0;
+            card.style.minWidth = 0;
             card.style.backgroundColor = Theme.Raised;
             if (!taken) card.AddToClassList("df-card--hover");
             else card.style.opacity = 0.5f;
@@ -136,7 +148,8 @@ namespace DeviceForge.Client.Screens
             var glyph = new FootprintGlyph(ow, oh, nw, nh);
             top.Add(glyph);
             var tcol = new VisualElement();
-            tcol.style.marginLeft = 14;
+            tcol.style.marginLeft = Theme.Sp(14);
+            tcol.style.flexShrink = 1;
             tcol.Add(Kit.Display(Defs.Part(k).Name, Theme.FsBig, Theme.Text, true));
             tcol.Add(Kit.Display(ow + "×" + oh + "  →  " + nw + "×" + nh, Theme.Fs, Theme.Violet));
             var fr = Kit.Chip("Frees " + freed + (freed == 1 ? " cell" : " cells"), Theme.Lime);
@@ -148,17 +161,17 @@ namespace DeviceForge.Client.Screens
             card.Add(top);
 
             var ex = Kit.Text(Explain(k), Theme.FsSmall, Theme.Text);
-            ex.style.marginTop = 14;
+            ex.style.marginTop = Theme.Sp(14);
             card.Add(ex);
 
             var onDesign = Kit.Text(OnDesign(k, d), Theme.FsSmall, Theme.Lime);
-            onDesign.style.marginTop = 10;
+            onDesign.style.marginTop = Theme.Sp(10);
             Kit.Tip(onDesign, () => "Bench model run on a copy of the design: the " + Defs.Part(k).Name + " shrunk in place, everything else untouched. Moving parts on the Bench can free more.");
             card.Add(onDesign);
 
             card.Add(Kit.Spacer());
             var btn = Kit.Button(taken ? "Already shrunk" : "Shrink the " + Defs.Part(k).Name, () => Pick(shell, k), Kit.BtnKind.Primary);
-            btn.style.marginTop = 16;
+            btn.style.marginTop = Theme.Sp(16);
             btn.SetEnabled(!taken);
             card.Add(btn);
             return card;
@@ -177,7 +190,7 @@ namespace DeviceForge.Client.Screens
             tc2.MiniPicks = new List<int>(tc.MiniPicks ?? new List<int>());
             if (!tc2.MiniPicks.Contains((int)k)) tc2.MiniPicks.Add((int)k);
             var d2 = d.Clone();
-            Resize(d2, k, tc2.MiniPicks);
+            Bench.Miniaturise(d2, k);   // the same resize Core applies on the pick (keeps edge contact)
             var after = Bench.Evaluate(d2, tc2);
             int dc = after.BatteryCells - before.BatteryCells;
             double dh = after.Hours - before.Hours;
@@ -187,37 +200,16 @@ namespace DeviceForge.Client.Screens
             return "On the " + d.Name + " the freed cells sit apart from the battery: move parts on the Bench to use them.";
         }
 
-        /// <summary>Resizes a design's placements of a kind to the shrunk footprint, keeping each in place and its orientation.</summary>
-        private static void Resize(Design d, PartKind k, List<int> picks)
-        {
-            var def = Defs.Part(k);
-            int nw, nh;
-            Bench.Footprint(k, picks, out nw, out nh);
-            foreach (var p in d.Parts)
-            {
-                if (p.Kind != (int)k) continue;
-                bool rotated = def.FootW != def.FootH && p.W == def.FootH && p.H == def.FootW;
-                bool asNew = (p.W == nw && p.H == nh) || (p.W == nh && p.H == nw);
-                if (asNew) continue;
-                p.W = rotated ? nh : nw;
-                p.H = rotated ? nw : nh;
-            }
-        }
-
         private static void Pick(Shell shell, PartKind k)
         {
             if (G == null || !Due) { Close(shell); return; }
             G.PickMiniaturise(k);
-            // Designs still on the bench keep their parts in place at the new size, so they stay legal.
+            // Core resizes every open design in place (Bench.Miniaturise); count them for the toast.
             int resized = 0;
             foreach (var d in G.S.Designs)
             {
                 if (d.Owner >= 0 || d.Locked) continue;
-                bool has = false;
-                foreach (var p in d.Parts) if (p.Kind == (int)k) has = true;
-                if (!has) continue;
-                Resize(d, k, G.S.MiniPicks);
-                resized++;
+                foreach (var p in d.Parts) if (p.Kind == (int)k) { resized++; break; }
             }
             Close(shell);
             Sfx.Stamp();

@@ -35,6 +35,36 @@ namespace DeviceForge.Core
         {
             S = s;
             _rng = Rng.FromState(s.RngState, s.RngInc);
+            Migrate();
+            RebuildLastAwards();
+        }
+
+        /// <summary>
+        /// Brings a loaded save up to the current shape. Fields added after the M1 slice may be missing
+        /// (null, or zero where the class default is -1) in older saves; every one is normalised here.
+        /// </summary>
+        private void Migrate()
+        {
+            if (S.ShelvedRp == null) S.ShelvedRp = new List<ShelvedResearch>();
+            if (S.AwardLog == null) S.AwardLog = new List<AwardRecord>();
+            if (S.ShareWeeks == null) S.ShareWeeks = new List<ShareWeek>();
+            if (S.Deals == null) S.Deals = new List<DealRecord>();
+            bool old = S.SaveVersion < 2;
+            if (S.Offers != null)
+                foreach (var o in S.Offers)
+                {
+                    if (o.History == null) o.History = new List<OfferRound>();
+                    if (old) o.ClosedWeek = o.Accepted ? o.CreatedWeek : -1;   // the real week was not kept
+                }
+            foreach (var a in S.AwardLog) if (a.Nominees == null) a.Nominees = new int[0];
+            for (int i = S.ShareWeeks.Count - 1; i >= 0; i--)
+            {
+                var w = S.ShareWeeks[i];
+                if (w == null || w.Units == null || w.Owners <= 0 || w.Units.Length != 3 * w.Owners) { S.ShareWeeks.RemoveAt(i); continue; }
+                if (w.Demand == null || w.Demand.Length != 3) w.Demand = new double[3];
+            }
+            if (S.Products != null) foreach (var p in S.Products) p.FocusLevel = Math.Max(0, Math.Min(3, p.FocusLevel));
+            if (old) S.SaveVersion = 2;
         }
 
         public static Game FromState(GameState s) { return new Game(s); }
@@ -109,6 +139,10 @@ namespace DeviceForge.Core
             tc.MiniPicks = S.MiniPicks;
             var ce = LeadIn(0);
             tc.AxisBonus = ce != null ? 0.01 * (ce.Skill / 2) : 0;
+            // lead traits (§11.1)
+            if (HasTrait("Thermal Whisperer")) tc.CoolingBonus = 0.08;
+            tc.Packer = HasTrait("Packer");
+            foreach (var l in S.Leads) if (l.Trait == "Frugal") { tc.FrugalTrack = FrugalFamily(l); break; }
             return tc;
         }
 
