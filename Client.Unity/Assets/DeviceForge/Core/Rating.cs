@@ -27,6 +27,7 @@ namespace DeviceForge.Core
         public bool NoRealUpgrade;
         public double Brand;                     // loyalty in the segment (0..0.5)
         public double Hype;                      // 0 when not announced
+        public bool Scandal;                     // a denied defect story blew up: -0.5 on the next launch
     }
 
     public static class Rating
@@ -79,6 +80,7 @@ namespace DeviceForge.Core
             rv.DefectRep = inp.DefectReputation ? -0.3 : 0;
             rv.NoUpgrade = inp.NoRealUpgrade ? -0.3 : 0;
             rv.Brand = Clamp(inp.Brand, 0, 0.5);
+            if (inp.Scandal) rv.DefectRep -= 0.5;
             rv.C = Clamp(rv.Cooldown + rv.Expectation + rv.Obsolete + rv.Throttle + rv.DefectRep + rv.NoUpgrade + rv.Brand, -2, 0.9);
 
             double pre = Defs.RatingBase + rv.Q + rv.V + rv.F + rv.M + rv.I + rv.C;

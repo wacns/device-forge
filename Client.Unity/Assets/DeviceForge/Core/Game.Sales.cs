@@ -1,0 +1,279 @@
+using System;
+using System.Collections.Generic;
+
+namespace DeviceForge.Core
+{
+    public sealed partial class Game
+    {
+        private struct Entry
+        {
+            public Product P;
+            public double Handicap;
+            public double U;
+        }
+
+        /// <summary>Utility of a product in a band (§7.3), spillover handicap included.</summary>
+        private double Utility(Product p, Band b, double handicap)
+        {
+            double e = Defs.Segments[(int)b].Elasticity;
+            double refP = Market.Ref(b, Year);
+            double loyalty = p.Owner < 0 ? S.Loyalty[(int)b] : S.Rivals[p.Owner].Loyalty[(int)b];
+            double age = S.Week - p.LaunchWeek;
+            double fresh = -1.0 * Rating.Clamp((age - 13) / 52.0, 0, 1);
+            return 0.9 * (p.Reff - 5.5) - e * Math.Log(Math.Max(1, p.Price) / refP) + loyalty + fresh + p.Bundle - handicap;
+        }
+
+        private static double U0(int week)
+        {
+            return Defs.U0Mature;
+        }
+
+        /// <summary>
+        /// One week of sales in every band. Every product on sale is listed in its own band and in the
+        /// adjacent bands with a −1.2 handicap. Units = D × share, limited by the player's stock.
+        /// Also runs the same model without the player's products, for rivals' share-loss reactions.
+        /// </summary>
+        private void Sales()
+        {
+            var live = new List<Product>();
+            foreach (var p in S.Products) if (OnSale(p) && p.LaunchWeek <= S.Week) live.Add(p);
+
+            // live shelf appeal, once per product per week
+            var med = new double[3][];
+            var vmed = new double[3];
+            for (int b = 0; b < 3; b++) { med[b] = Medians((Band)b); vmed[b] = ValueMedian((Band)b); }
+            foreach (var p in live)
+            {
+                int missing = Rating.MissingMustHaves(p.Design, Evaluate(p.Design), (Band)p.Band, Year, null);
+                p.Reff = p.Review != null ? Rating.ShelfAppeal(p.Review, p.Axis, p.Price, (Band)p.Band, FracYear, med[p.Band], vmed[p.Band], missing) : 5.5;
+            }
+
+            var want = new Dictionary<int, double>();
+            var forecastNoPlayer = new Dictionary<int, double>();
+            var bandUnits = new double[3];
+            var topByBand = new int[3][];
+            for (int b = 0; b < 3; b++)
+            {
+                double D = Market.Demand((Band)b, S.Week);
+                var entries = new List<Entry>();
+                foreach (var p in live)
+                {
+                    int diff = Math.Abs(p.Band - b);
+                    if (diff > 1) continue;
+                    var en = new Entry { P = p, Handicap = diff == 1 ? Defs.SpilloverHandicap : 0 };
+                    en.U = Utility(p, (Band)b, en.Handicap);
+                    entries.Add(en);
+                }
+                double denom = Math.Exp(U0(S.Week)), denomNoPlayer = denom;
+                foreach (var en in entries)
+                {
+                    double w = Math.Max(0.0001, en.P.A) * Math.Exp(en.U);
+                    denom += w;
+                    if (en.P.Owner >= 0) denomNoPlayer += w;
+                }
+                foreach (var en in entries)
+                {
+                    double w = Math.Max(0.0001, en.P.A) * Math.Exp(en.U);
+                    double units = D * w / denom;
+                    double cur; want.TryGetValue(en.P.Id, out cur); want[en.P.Id] = cur + units;
+                    if (en.P.Owner >= 0)
+                    {
+                        double f; forecastNoPlayer.TryGetValue(en.P.Id, out f); forecastNoPlayer[en.P.Id] = f + D * w / denomNoPlayer;
+                    }
+                }
+            }
+
+            // settle units per product
+            var sold = new Dictionary<int, int>();
+            foreach (var p in live)
+            {
+                double w; want.TryGetValue(p.Id, out w);
+                int units = (int)Math.Floor(w + 0.5);
+                if (p.Owner < 0)
+                {
+                    int available = Math.Max(0, p.Stock - p.BulkReserved);
+                    if (units >= available && units > 0)
+                    {
+                        if (available > 0 && !p.SoldOutOnce && p.Stage == (int)ProductStage.OnSale)
+                        {
+                            p.SoldOutOnce = true;
+                            Ticker("SOLD OUT: the " + p.Name + " is gone from every shelf", 2);
+                            Emit(EventKind.SoldOut, "The " + p.Name + " sold out", p.Id);
+                        }
+                        if (units > available) p.StockOutWeeks = 4;
+                        units = available;
+                    }
+                    p.Stock -= units;
+                }
+                sold[p.Id] = units;
+                bandUnits[p.Band] += units;
+            }
+
+            // book the week
+            foreach (var p in live)
+            {
+                int units = sold[p.Id];
+                double revenue = units * p.Price * (1 - Defs.ChannelCut);
+                p.Weekly.Add(units);
+                p.Units += units;
+                p.Revenue += revenue;
+                p.LastShare = bandUnits[p.Band] > 0 ? units / bandUnits[p.Band] : 0;
+                if (units > p.PeakUnits) { p.PeakUnits = units; p.PeakWeek = S.Week; }
+                if (p.Owner < 0)
+                {
+                    S.Cash += revenue;
+                    S.Week0.Revenue += revenue;
+                    S.Week0.Cogs += units * p.UnitCost;   // accounting only: stock was paid for at the batch
+                    double returns = units * p.DefectRate * (p.UnitCost + Defs.ReturnExtraCost);
+                    S.Cash -= returns;
+                    S.Week0.Other += returns;
+                    var used = TiersUsed(p.Design, true);
+                    for (int t = 0; t < 6; t++) S.TierUnits[t * 16 + Math.Min(15, used[t])] += units;
+                }
+                else
+                {
+                    var rs = S.Rivals[p.Owner];
+                    double mkt = Defs.Rivals[p.Owner].MarketingShare * revenue;
+                    p.Marketing = rs.Cash > 8 * RivalBurn(p.Owner) ? mkt : 0;
+                    rs.Cash += revenue - units * p.UnitCost - p.Marketing;
+                    rs.Revenue52 = rs.Revenue52 * 51.0 / 52.0 + revenue;
+                    double f; forecastNoPlayer.TryGetValue(p.Id, out f);
+                    p.LastForecast = f; p.LastUnits = units;
+                    if (f > 20 && units < 0.60 * f) p.LossWeeks++; else p.LossWeeks = 0;
+                }
+            }
+
+            // top-2 tracking for Echoline's clone trigger
+            for (int b = 0; b < 3; b++)
+            {
+                var inBand = new List<Product>();
+                foreach (var p in live) if (p.Band == b) inBand.Add(p);
+                inBand.Sort((x, y) => sold[y.Id].CompareTo(sold[x.Id]));
+                for (int i = 0; i < inBand.Count; i++)
+                {
+                    var p = inBand[i];
+                    if (p.Owner >= 0) continue;
+                    if (i < 2 && sold[p.Id] > 0) p.TopTwoWeeks++; else p.TopTwoWeeks = 0;
+                }
+            }
+
+            // awareness (§7.4)
+            foreach (var p in live)
+            {
+                int age = S.Week - p.LaunchWeek;
+                double D = Market.Demand((Band)p.Band, S.Week);
+                double pLaunch = age < 4 ? Defs.Venues[Math.Max(0, Math.Min(Defs.Venues.Length - 1, p.Venue))].P + (p.Owner < 0 && HasTrait("Showman") ? 0.02 : 0) : 0;
+                double pMkt = 0.04 * (1 - Math.Exp(-p.Marketing / (0.30 * D)));
+                if (p.Owner < 0 && LeadIn(1) != null) pMkt *= 1.0;
+                double pp = pLaunch + pMkt + 0.005;
+                double q = 0.02 * Math.Max(0, p.Reff - 4) * (p.StockOutWeeks > 0 ? 0.7 : 1);
+                double delta = age > 26 ? (p.Marketing > 0 ? 0.0075 : 0.015) : 0;
+                p.A = Rating.Clamp(p.A + (pp + q * p.A) * (1 - p.A) - delta * p.A, 0, 1);
+                if (p.StockOutWeeks > 0) p.StockOutWeeks--;
+            }
+
+            // brand awareness drifts toward each company's best product in the band
+            for (int b = 0; b < 3; b++)
+            {
+                double best = -1;
+                foreach (var p in live) if (p.Owner < 0 && p.Band == b) best = Math.Max(best, p.A);
+                if (best >= 0) S.Brand[b] += 0.02 * (best - S.Brand[b]);
+                for (int i = 0; i < S.Rivals.Count; i++)
+                {
+                    double rb = -1;
+                    foreach (var p in live) if (p.Owner == i && p.Band == b) rb = Math.Max(rb, p.A);
+                    if (rb >= 0) S.Rivals[i].Brand[b] += 0.02 * (rb - S.Rivals[i].Brand[b]);
+                }
+                S.Loyalty[b] *= Math.Pow(0.95, 1.0 / 52);
+            }
+
+            // marketing spend and holding cost for the player's products
+            foreach (var p in S.Products)
+            {
+                if (p.Owner >= 0) continue;
+                if (OnSale(p) && p.Marketing > 0)
+                {
+                    S.Cash -= p.Marketing;
+                    S.Week0.Marketing += p.Marketing;
+                }
+                if (p.Stock > 0 && p.Stock < int.MaxValue)
+                {
+                    double hold = p.Stock * p.UnitCost * Defs.HoldingPerWeek;
+                    S.Cash -= hold;
+                    S.Week0.Other += hold;
+                }
+                if (OnSale(p) && p.Stage == (int)ProductStage.OnSale && p.Stock > 0)
+                {
+                    double wos = WeeksOfStock(p);
+                    if (wos < 2 && p.Batches.Count == 0 && (p.Flags & 1) == 0)
+                    {
+                        p.Flags |= 1;
+                        Emit(EventKind.LowStock, "The " + p.Name + " has under 2 weeks of stock left. Reorder takes " + LeadTime(10000, false) + " weeks.", p.Id);
+                    }
+                    if (wos >= 4) p.Flags &= ~1;
+                }
+                if (p.Stage == (int)ProductStage.Clearance && p.Stock <= 0)
+                {
+                    p.Stage = (int)ProductStage.Discontinued;
+                    Ticker("The " + p.Name + " is sold out and retired", 0);
+                }
+            }
+        }
+
+        /// <summary>Weeks of stock: stock ÷ trailing 4-week average units (§7.3 builder call).</summary>
+        public double WeeksOfStock(Product p)
+        {
+            if (p.Stock <= 0) return 0;
+            int n = Math.Min(4, p.Weekly.Count);
+            if (n == 0) return 99;
+            double sum = 0;
+            for (int i = p.Weekly.Count - n; i < p.Weekly.Count; i++) sum += p.Weekly[i];
+            double avg = sum / n;
+            return avg > 0 ? p.Stock / avg : 99;
+        }
+
+        public double AvgUnits(Product p, int weeks)
+        {
+            int n = Math.Min(weeks, p.Weekly.Count);
+            if (n == 0) return 0;
+            double sum = 0;
+            for (int i = p.Weekly.Count - n; i < p.Weekly.Count; i++) sum += p.Weekly[i];
+            return sum / n;
+        }
+
+        /// <summary>
+        /// Expected weekly units for a hypothetical product at a price, using this week's market:
+        /// the forecast the Launch screen draws (demand-vs-price curve and the batch fan).
+        /// </summary>
+        public double ForecastUnits(Design d, BenchResult b, double price, double awareness, double rating)
+        {
+            var band = Market.BandOf(price, Year);
+            double total = 0;
+            for (int bb = 0; bb < 3; bb++)
+            {
+                int diff = Math.Abs((int)band - bb);
+                if (diff > 1) continue;
+                double D = Market.Demand((Band)bb, S.Week);
+                double e = Defs.Segments[bb].Elasticity;
+                double U = 0.9 * (rating - 5.5) - e * Math.Log(price / Market.Ref((Band)bb, Year)) + S.Loyalty[bb] - (diff == 1 ? Defs.SpilloverHandicap : 0);
+                double w = Math.Max(0.0001, awareness) * Math.Exp(U);
+                double denom = Math.Exp(Defs.U0Mature) + w;
+                foreach (var p in S.Products)
+                {
+                    if (!OnSale(p) || p.Owner < 0) continue;
+                    int pd = Math.Abs(p.Band - bb);
+                    if (pd > 1) continue;
+                    denom += Math.Max(0.0001, p.A) * Math.Exp(Utility(p, (Band)bb, pd == 1 ? Defs.SpilloverHandicap : 0));
+                }
+                total += D * w / denom;
+            }
+            return total;
+        }
+
+        private bool HasTrait(string t)
+        {
+            foreach (var l in S.Leads) if (l.Trait == t) return true;
+            return false;
+        }
+    }
+}

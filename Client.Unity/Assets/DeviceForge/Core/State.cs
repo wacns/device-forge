@@ -114,6 +114,21 @@ namespace DeviceForge.Core
         public bool Cloned;                  // Echoline already cloned it
         public int TopTwoWeeks;
         public int BulkReserved;             // units promised to an open bulk order
+        public int LossWeeks;                // rival: weeks in a row below 60% of its forecast without the player
+        public double LastForecast;
+        public int LastUnits;
+        public double LastShare;             // share of its band last week
+        public int LostTo;                   // weekly units the player lost to rivals (diagnostic)
+        public int Flags;                    // 1: low-stock warning shown
+        public double EstMid, EstWidth;      // focus-group estimate shown at commit
+    }
+
+    [Serializable]
+    public sealed class SpendEntry
+    {
+        public int Week;
+        public int Track;
+        public double Cash;
     }
 
     [Serializable]
@@ -124,6 +139,7 @@ namespace DeviceForge.Core
         public double RpDone;
         public int Priority = 1;   // 0 low, 1 normal, 2 high
         public double CashPaid;
+        public double WeekRp;      // RP taken this week (cap rp/3)
     }
 
     [Serializable]
@@ -153,6 +169,7 @@ namespace DeviceForge.Core
         public double[] Loyalty = new double[3];
         public int CloneTarget = -1;              // player product to clone
         public int CloneDue = -1;
+        public double Revenue52;                  // trailing yearly revenue (exponential)
     }
 
     [Serializable]
@@ -265,7 +282,8 @@ namespace DeviceForge.Core
         public List<Bay> Bays = new List<Bay> { new Bay() };
         public double RpPool;                                  // unused this week (lost if no bay)
         public long[] TierUnits = new long[6 * 16];            // units shipped using tier L of track t: [t*16+L]
-        public List<double> ResearchSpend52 = new List<double>(); // per track, trailing (rebuilt weekly)
+        public List<SpendEntry> ResearchLog = new List<SpendEntry>(); // research cash by week and track (52-week window)
+        public List<int> WorldShipped = new List<int>();       // track*16+tier keys that any product has shipped
         public List<int> MiniPicks = new List<int>();          // PartKind per miniaturise pick
 
         public List<Design> Designs = new List<Design>();
@@ -296,6 +314,9 @@ namespace DeviceForge.Core
         public List<TickerItem> Ticker = new List<TickerItem>();
         public List<string> Trophies = new List<string>();
         public int ExpoStand = -1;                             // -1 none this year, 0 small, 1 large
+        public bool ExpoInviteOpen;
+        public double EquitySold;                              // share of the company sold to investors
+        public int WeeksBelowFloor;
         public int Flags;                                      // tutorial and one-shot flags
 
         public int NextId = 1;
