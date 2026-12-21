@@ -149,6 +149,11 @@ namespace DeviceForge.Client.App
             vol.Add(Kit.Text("Sound volume"));
             vol.Add(Kit.Slider(0, 1, Sfx.Volume, v => Sfx.Volume = v));
             col.Add(vol);
+            var music = Kit.Row(12);
+            music.Add(Kit.Text("Music"));
+            music.Add(Kit.Slider(0, 1, Synth.MusicVolume, v => Synth.SetMusicVolume(v)));
+            col.Add(music);
+            col.Add(Toggle("Pip's tips", DeviceForge.Client.Tutorial.Pip.Enabled, v => DeviceForge.Client.Tutorial.Pip.Enabled = v));
             col.Add(Kit.Button("Done", () => shell.CloseModal(card), Kit.BtnKind.Primary));
             card = shell.OpenModal(col, 560);
         }

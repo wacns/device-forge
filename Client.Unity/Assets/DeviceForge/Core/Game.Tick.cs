@@ -10,7 +10,9 @@ namespace DeviceForge.Core
         {
             Events.Clear();
             if (S.Bankrupt) return;
-            S.Week0.Clear();
+            // Week0 is not cleared here: spending booked by verbs since the last tick (research, tooling,
+            // launches, lab levels, facility moves) belongs to this week's ledger. Finance() folds it in.
+            _carry.Clear(); AddTo(_carry, S.Week0);
 
             WeeklyCosts();
             Research();
@@ -189,13 +191,21 @@ namespace DeviceForge.Core
         public double OverdraftFloor { get { return -Math.Max(Defs.OverdraftFloorMin, 12 * S.ExpenseAvg); } }
         public bool BelowFloor { get { return S.Cash < OverdraftFloor; } }
 
+        private readonly Ledger _carry = new Ledger();
+        private static void AddTo(Ledger a, Ledger b) { Add(a, b); }
+
         private void Finance()
         {
-            double exp = S.Week0.Payroll + S.Week0.Facilities + S.Week0.Marketing + S.Week0.Interest + S.Week0.Other;
+            // running costs only: one-off spending booked between ticks does not move the overdraft floor
+            var w = S.Week0;
+            double exp = (w.Payroll - _carry.Payroll) + (w.Facilities - _carry.Facilities) + (w.Marketing - _carry.Marketing) + (w.Interest - _carry.Interest) + (w.Other - _carry.Other);
             S.ExpenseAvg = S.ExpenseAvg <= 0 ? exp : S.ExpenseAvg + (exp - S.ExpenseAvg) / 12.0;
             Add(S.Year0, S.Week0);
             Add(S.Life, S.Week0);
             S.RevenueWeeks.Add(S.Week0.Revenue);
+            if (S.LastWeek == null) S.LastWeek = new Ledger();
+            S.LastWeek.Clear(); AddTo(S.LastWeek, S.Week0);
+            S.Week0.Clear();
             if (S.RevenueWeeks.Count > 52) S.RevenueWeeks.RemoveAt(0);
             S.CashHistory.Add(S.Cash);
             if (S.CashHistory.Count > 520) S.CashHistory.RemoveAt(0);

@@ -405,11 +405,14 @@ namespace DeviceForge.Core
             S.Loans.RemoveAt(index);
         }
 
+        /// <summary>What BuyExpoStand charges for a stand this year (0 = small, 1 = large).</summary>
+        public double ExpoStandCost(int size) { return (size == 0 ? 150_000 : 1_000_000) * Math.Pow(1.02, Year - Defs.StartYear); }
+
         public bool BuyExpoStand(int size, out string error)
         {
             error = null;
             if (!S.ExpoInviteOpen) { error = "No Expo invitation open"; return false; }
-            double cost = (size == 0 ? 150_000 : 1_000_000) * Math.Pow(1.02, Year - Defs.StartYear);
+            double cost = ExpoStandCost(size);
             if (!CanSpend(cost)) { error = "Costs " + Money(cost); return false; }
             S.Cash -= cost; S.Week0.Marketing += cost;
             S.ExpoStand = size;

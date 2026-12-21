@@ -60,12 +60,22 @@ namespace DeviceForge.Client.App
             var main = new VisualElement();
             main.style.flexGrow = 1;
             main.style.flexDirection = FlexDirection.Column;
-            main.Add(BuildTopBar());
+            main.style.minWidth = 0;
+            main.style.flexShrink = 1;
+            main.style.flexBasis = 0;
+            var top = BuildTopBar();
+            top.style.flexShrink = 0;   // a tall screen must not squeeze the top bar or ticker
+            main.Add(top);
             Content = new VisualElement();
             Content.style.flexGrow = 1;
+            Content.style.flexShrink = 1;
+            Content.style.flexBasis = 0;
+            Content.style.minHeight = 0;
             Content.style.overflow = Overflow.Hidden;
             main.Add(Content);
-            main.Add(BuildTicker());
+            var ticker = BuildTicker();
+            ticker.style.flexShrink = 0;
+            main.Add(ticker);
             root.Add(main);
 
             ModalLayer = new VisualElement();
@@ -91,6 +101,7 @@ namespace DeviceForge.Client.App
         {
             var rail = new VisualElement();
             rail.style.width = Theme.Rail;
+            rail.style.flexShrink = 0;   // a wide screen must not squeeze the rail
             rail.style.backgroundColor = Theme.Hex(0x0C0E12);
             rail.style.borderRightWidth = 1; rail.style.borderRightColor = Theme.Hairline;
             rail.style.alignItems = Align.Center;
@@ -249,7 +260,7 @@ namespace DeviceForge.Client.App
             _tickerText = Kit.Text("", Theme.FsSmall, Theme.TextDim);
             _tickerText.style.whiteSpace = WhiteSpace.NoWrap;
             t.Add(_tickerText);
-            t.RegisterCallback<ClickEvent>(_ => Show(ScreenId.Market));
+            t.RegisterCallback<ClickEvent>(_ => { DeviceForge.Client.Screens.MarketScreen.RightTab = 1; Show(ScreenId.Market); });   // the ticker opens the Wire
             return t;
         }
 

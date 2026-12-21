@@ -121,6 +121,9 @@ namespace DeviceForge.Core
         public int LostTo;                   // weekly units the player lost to rivals (diagnostic)
         public int Flags;                    // 1: low-stock warning shown
         public double EstMid, EstWidth;      // focus-group estimate shown at commit
+        public int PromoUntil = -1;          // student discount: week the price goes back (-1 none)
+        public double PromoFromPrice;        // the price before the discount
+        public double PromoPrice;            // the discounted price (a manual reprice cancels the revert)
     }
 
     [Serializable]
@@ -305,7 +308,8 @@ namespace DeviceForge.Core
         public bool Bankrupt;
         public double ExpenseAvg;                              // trailing 12-week average weekly expenses
 
-        public Ledger Week0 = new Ledger();                    // this week
+        public Ledger Week0 = new Ledger();                    // this week so far (spending since the last tick)
+        public Ledger LastWeek = new Ledger();                 // the week the last tick closed
         public Ledger Year0 = new Ledger();                    // this year so far
         public Ledger Life = new Ledger();
         public List<double> RevenueWeeks = new List<double>(); // last 52 weeks of revenue

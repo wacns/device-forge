@@ -66,6 +66,7 @@ namespace DeviceForge.EditorTools
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
             var cam = camGo.AddComponent<Camera>();
+            camGo.AddComponent<AudioListener>();   // the code-built scene needs one, or the game is silent
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.055f, 0.067f, 0.11f);
 
@@ -85,14 +86,44 @@ namespace DeviceForge.EditorTools
             if (lit == null || unlit == null) throw new Exception("URP Lit/Unlit shaders not found.");
             var body = MaterialAsset("DeviceBody", lit);
             body.SetColor("_BaseColor", new Color(0.16f, 0.2f, 0.27f));
-            body.SetFloat("_Metallic", 0.55f);
-            body.SetFloat("_Smoothness", 0.72f);
+            body.SetFloat("_Metallic", 0.08f);
+            body.SetFloat("_Smoothness", 0.78f);
             var glass = MaterialAsset("DeviceGlass", lit);
-            glass.SetColor("_BaseColor", new Color(0.015f, 0.016f, 0.02f));
-            glass.SetFloat("_Metallic", 0.1f);
-            glass.SetFloat("_Smoothness", 0.95f);
+            glass.SetColor("_BaseColor", new Color(0.012f, 0.013f, 0.016f));
+            glass.SetFloat("_Metallic", 0.05f);
+            glass.SetFloat("_Smoothness", 0.92f);
             var screen = MaterialAsset("DeviceScreen", unlit);
             screen.SetColor("_BaseColor", Color.white);
+            // Device rendering templates, loaded by DeviceLook from Resources so their shader variants
+            // (emissive keys, premultiplied clear shell, alpha-blended contact shadow) ship in the player.
+            Directory.CreateDirectory(Root + "/Resources/Device");
+            AssetDatabase.Refresh();
+            Material DeviceTemplate(string name, Shader shader)
+            {
+                string path = Root + "/Resources/Device/" + name + ".mat";
+                var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (m == null) { m = new Material(shader); AssetDatabase.CreateAsset(m, path); }
+                else m.shader = shader;
+                return m;
+            }
+            var deviceKey = DeviceTemplate("DeviceKey", lit);
+            deviceKey.SetColor("_BaseColor", new Color(0.66f, 0.68f, 0.72f));
+            deviceKey.SetFloat("_Metallic", 0f);
+            deviceKey.SetFloat("_Smoothness", 0.42f);
+            deviceKey.EnableKeyword("_EMISSION");
+            deviceKey.SetColor("_EmissionColor", new Color(0.3f, 0.5f, 0.2f));
+            deviceKey.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            var deviceClear = DeviceTemplate("DeviceClear", lit);
+            deviceClear.SetColor("_BaseColor", new Color(0.16f, 0.2f, 0.27f, 0.15f));
+            deviceClear.SetFloat("_Metallic", 0.08f);
+            deviceClear.SetFloat("_Smoothness", 0.78f);
+            DeviceLook.MakeTransparent(deviceClear, true);
+            var deviceShadow = DeviceTemplate("DeviceShadow", unlit);
+            deviceShadow.SetColor("_BaseColor", new Color(0, 0, 0, 0.62f));
+            DeviceLook.MakeTransparent(deviceShadow, false);
+            EditorUtility.SetDirty(deviceKey);
+            EditorUtility.SetDirty(deviceClear);
+            EditorUtility.SetDirty(deviceShadow);
 
             var app = new GameObject("Game").AddComponent<GameApp>();
             app.Document = document;

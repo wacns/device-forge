@@ -223,13 +223,14 @@ namespace DeviceForge.Core
         /// <summary>Weeks of stock: stock ÷ trailing 4-week average units (§7.3 builder call).</summary>
         public double WeeksOfStock(Product p)
         {
-            if (p.Stock <= 0) return 0;
+            // units promised to an open bulk order are not on the shelf (§9: they go ahead of retail)
+            if (p.Stock - p.BulkReserved <= 0) return 0;
             int n = Math.Min(4, p.Weekly.Count);
             if (n == 0) return 99;
             double sum = 0;
             for (int i = p.Weekly.Count - n; i < p.Weekly.Count; i++) sum += p.Weekly[i];
             double avg = sum / n;
-            return avg > 0 ? p.Stock / avg : 99;
+            return avg > 0 ? (p.Stock - p.BulkReserved) / avg : 99;
         }
 
         public double AvgUnits(Product p, int weeks)

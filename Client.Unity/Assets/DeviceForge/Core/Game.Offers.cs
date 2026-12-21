@@ -50,21 +50,21 @@ namespace DeviceForge.Core
             {
                 if (p.Owner >= 0 || !OnSale(p)) continue;
                 int age = S.Week - p.LaunchWeek;
-                double weekly = p.Weekly.Count > 0 ? p.Weekly[p.Weekly.Count - 1] : 0;
+                double weekly = BulkRate(p);
                 if (age >= 2 && age <= 30 && p.Reff >= 6 && weekly >= 1000 && !HasOffer(OfferType.BulkOrder, p.Id))
                 {
                     double strength = Rating.Clamp(weekly / 1000.0, 1, 2);
-                    double w = 0.10 * strength;
+                    double w = 0.10 * strength * OfferWeightScale;
                     var prod = p;
                     cands.Add(new KeyValuePair<double, Action>(w, () => SpawnBulk(prod, weekly)));
                     total += w;
                 }
-                double wos = WeeksOfStock(p);
+                double wos = OverstockWeeks(p);
                 bool discontinuedWithStock = p.Stage == (int)ProductStage.Clearance && p.Stock > 0;
-                if ((age >= 8 && wos >= 12 && p.Stock > 500 || discontinuedWithStock) && !HasOffer(OfferType.Liquidator, p.Id))
+                if ((age >= LiquidatorMinAge && wos >= LiquidatorWeeks && p.Stock > 500 || discontinuedWithStock) && !HasOffer(OfferType.Liquidator, p.Id))
                 {
                     double strength = Rating.Clamp(wos / 12.0, 1, 2);
-                    double w = 0.08 * strength;
+                    double w = 0.08 * strength * OfferWeightScale;
                     var prod = p;
                     cands.Add(new KeyValuePair<double, Action>(w, () => SpawnLiquidator(prod)));
                     total += w;
@@ -78,6 +78,40 @@ namespace DeviceForge.Core
                 pick -= c.Key;
                 if (pick <= 0) { c.Value(); break; }
             }
+        }
+
+        /// <summary>
+        /// Slice scale on the §10.1 base weights. The 6-10 week frequency (T12) assumed every Era-1
+        /// offer type; the slice has only the bulk order and the liquidator, so their weights carry it.
+        /// </summary>
+        public const double OfferWeightScale = 1.0;
+
+        /// <summary>
+        /// Weekly units the bulk-order trigger reads (§10.1 "≥ 1,000 units a week"): the better of last
+        /// week and the 4-week average, so a week cut short by a stock-out is not read as a slump.
+        /// </summary>
+        public double BulkRate(Product p)
+        {
+            return Math.Max(p.Weekly.Count > 0 ? p.Weekly[p.Weekly.Count - 1] : 0, AvgUnits(p, 4));
+        }
+
+        public const int LiquidatorMinAge = 4;
+        public const double LiquidatorWeeks = 12;
+
+        /// <summary>
+        /// Weeks of stock for the liquidator trigger (§10.1): unsold stock (less units promised to bulk
+        /// orders) over the product's selling rate, taken as the best of the trailing 4-week average,
+        /// last week and 75% of its best week in the last 8. A launch ramp, or a restock landing after a
+        /// stock-out (weeks of zero sales), no longer reads as overstock.
+        /// </summary>
+        public double OverstockWeeks(Product p)
+        {
+            int stock = p.Stock - p.BulkReserved;
+            if (stock <= 0) return 0;
+            double rate = Math.Max(AvgUnits(p, 4), p.Weekly.Count > 0 ? p.Weekly[p.Weekly.Count - 1] : 0);
+            for (int i = Math.Max(0, p.Weekly.Count - 8); i < p.Weekly.Count; i++) rate = Math.Max(rate, 0.75 * p.Weekly[i]);
+            if (rate <= 0) rate = 0.5 * p.PeakUnits;
+            return rate > 0 ? stock / rate : 99;
         }
 
         private bool HasOffer(OfferType t, int productId)
@@ -110,10 +144,12 @@ namespace DeviceForge.Core
         {
             string who = PickCounterparty(Retailers);
             if (who == null) return;
+            bool first = S.LastOfferWeek < 0;
             var o = NewOffer(OfferType.BulkOrder, who, p.Id);
+            if (first) o.Temperament = 1;   // §12.3 step 10: the first negotiation is with a Fair counterparty
             o.Units = (int)(Math.Round(weekly * _rng.Range(4, 10) / 100) * 100);
             o.Opening = Math.Round(p.Price * (1 - Defs.ChannelCut) * _rng.Range(0.85, 0.95), 2);
-            double g = Gap(o.Temperament, _rng) + 0.03 * CounterpartyNamed(who).Relationship;
+            double g = Math.Max(0.02, Gap(o.Temperament, _rng) + 0.03 * CounterpartyNamed(who).Relationship);
             o.Reservation = o.Opening / (1 - g);
             o.LastCounter = o.Opening;
             o.Deadline = S.Week + 3;
@@ -133,7 +169,7 @@ namespace DeviceForge.Core
             o.Reservation = o.Opening / (1 - g);
             o.LastCounter = o.Opening;
             o.Deadline = S.Week + 2;
-            o.Why = "You hold " + WeeksOfStock(p).ToString("0") + " weeks of " + p.Name + " stock (" + Units(p.Stock) + " units).";
+            o.Why = "You hold " + OverstockWeeks(p).ToString("0") + " weeks of " + p.Name + " stock (" + Units(p.Stock) + " units).";
             AddOffer(o, who + " will take all " + Units(o.Units) + " " + p.Name + " units at " + Money(o.Opening) + " each");
         }
 
@@ -218,7 +254,7 @@ namespace DeviceForge.Core
         public void DeclineOffer(int offerId)
         {
             var o = OfferById(offerId);
-            if (o == null) return;
+            if (o == null || o.Accepted) return;   // an accepted bulk order is a contract, not an offer
             S.Offers.Remove(o);
             Emit(EventKind.OfferClosed, "You declined " + o.Counterparty + "'s offer", o.ProductId, o.Id);
         }
@@ -247,7 +283,7 @@ namespace DeviceForge.Core
                     if (p != null)
                     {
                         p.Stock -= units;
-                        if (units > 20_000) S.Brand[p.Band] = Math.Max(0, S.Brand[p.Band] - 0.02);
+                        if (units > 20_000) S.Loyalty[p.Band] = Math.Max(0, S.Loyalty[p.Band] - 0.02);
                         if (p.Stage == (int)ProductStage.Clearance && p.Stock <= 0) p.Stage = (int)ProductStage.Discontinued;
                     }
                     S.Offers.Remove(o);
@@ -341,6 +377,17 @@ namespace DeviceForge.Core
 
         private void Dilemmas()
         {
+            // the student discount lasts 6 weeks, then the price goes back (unless you repriced in between)
+            foreach (var p in S.Products)
+            {
+                if (p.Owner >= 0 || p.PromoUntil < 0 || S.Week < p.PromoUntil) continue;
+                if (OnSale(p) && Math.Abs(p.Price - p.PromoPrice) < 0.005)
+                {
+                    p.Price = p.PromoFromPrice;
+                    Ticker("The student discount on the " + p.Name + " ends: back to " + Money(p.Price), 0);
+                }
+                p.PromoUntil = -1;
+            }
             for (int i = S.Dilemmas.Count - 1; i >= 0; i--)
                 if (S.Week > S.Dilemmas[i].Deadline) { Resolve(S.Dilemmas[i], DilemmaOptions(S.Dilemmas[i]).Count - 1); }
             if (S.Week < 20 && !(WeekOfYear >= 30)) return;
@@ -403,14 +450,22 @@ namespace DeviceForge.Core
                     int band = p != null ? p.Band : 1;
                     if (option == 0) { S.Cash -= recall; S.Week0.Other += recall; S.Loyalty[band] = Math.Min(0.5, S.Loyalty[band] + 0.02); if (p != null) p.DefectRate *= 0.3; Ticker("You recalled the " + (p != null ? p.Name : "device") + ". Field Notes calls you 'the honest brand'.", 2); }
                     else if (option == 1) { S.Cash -= recall / 2; S.Week0.Other += recall / 2; if (_rng.Chance(0.5)) { S.Loyalty[band] = Math.Max(0, S.Loyalty[band] - 0.1); Ticker("Owners call the repair programme half-hearted", 3); } if (p != null) p.DefectRate *= 0.6; }
-                    else if (_rng.Chance(0.4)) { S.Brand[band] = Math.Max(0, S.Brand[band] - 0.1); S.Flags |= FlagScandal; Ticker("Scandal: the denial falls apart. Your next launch will feel it.", 3); }
+                    else if (_rng.Chance(0.4)) { S.Loyalty[band] = Math.Max(0, S.Loyalty[band] - 0.1); S.Flags |= FlagScandal; Ticker("Scandal: the denial falls apart. Your next launch will feel it.", 3); }
                     break;
                 }
                 case DilemmaType.CrunchRequest:
                     if (option == 0 && p != null) { p.ReadyWeek = Math.Max(S.Week + 1, p.ReadyWeek - 2); S.CrunchWeeks = 12; S.Morale = Math.Max(0.7, S.Morale - 0.1); Ticker("The team crunches on the " + p.Name, 0); }
                     break;
                 case DilemmaType.ExamPromo:
-                    if (option == 0 && p != null) { p.A = Math.Min(1, p.A + 0.04); p.Price = Math.Round(p.Price * 0.9) - 0.01; Ticker("Student discount on the " + p.Name + " (−10%)", 0); }
+                    if (option == 0 && p != null)
+                    {
+                        p.A = Math.Min(1, p.A + 0.04);
+                        p.PromoFromPrice = p.Price;
+                        p.Price = Math.Round(p.Price * 0.9) - 0.01;
+                        p.PromoPrice = p.Price;
+                        p.PromoUntil = S.Week + 6;
+                        Ticker("Student discount on the " + p.Name + " (−10% for 6 weeks)", 0);
+                    }
                     break;
             }
         }

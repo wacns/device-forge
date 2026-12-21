@@ -85,8 +85,10 @@ namespace DeviceForge.Client
                 {
                     int i2 = (i + 1) % n;
                     int a = l * n + i, bq = l * n + i2, c = (l + 1) * n + i, d = (l + 1) * n + i2;
-                    tris.Add(a); tris.Add(c); tris.Add(bq);
-                    tris.Add(bq); tris.Add(c); tris.Add(d);
+                    // Outward-facing winding (the spike had these reversed, so the camera saw the inside of
+                    // the far wall as a bright rim around the device).
+                    tris.Add(a); tris.Add(bq); tris.Add(c);
+                    tris.Add(bq); tris.Add(d); tris.Add(c);
                 }
             }
             // Caps (convex outline: fan from centre).
@@ -150,5 +152,128 @@ namespace DeviceForge.Client
         {
             return Slab(radius * 2, radius * 2, depth, radius, Mathf.Min(depth * 0.45f, radius * 0.3f), segs / 4, 3);
         }
+
+        // ------------------------------------------------------------------ device parts (rendering pass)
+
+        /// <summary>
+        /// A rubber key: a rounded slab whose UVs are projected from the front into one square cell of
+        /// the key-legend atlas (cell = u0, v0, width, height in UV). The cell maps a square of side max(w, h)
+        /// centred on the key, so glyphs keep their aspect on wide keys.
+        /// </summary>
+        public static Mesh KeyCap(float w, float h, float depth, float r, Vector4 cell)
+        {
+            var m = Slab(w, h, depth, r, Mathf.Min(depth * 0.48f, Mathf.Min(w, h) * 0.3f), 5, 3);
+            var v = m.vertices;
+            var uv = new Vector2[v.Length];
+            float side = Mathf.Max(w, h);
+            for (int i = 0; i < v.Length; i++)
+                uv[i] = new Vector2(cell.x + (v[i].x / side + 0.5f) * cell.z, cell.y + (v[i].y / side + 0.5f) * cell.w);
+            m.uv = uv;
+            m.name = "KeyCap";
+            return m;
+        }
+
+        /// <summary>A flat rounded-rectangle outline strip of the given line width, facing -Z (seams, battery door).</summary>
+        public static Mesh Ring(float w, float h, float r, float line, int cornerSegs = 8)
+        {
+            var po = new List<Vector2>(); var no = new List<Vector2>();
+            Outline(w, h, r, cornerSegs, po, no);
+            var verts = new List<Vector3>(); var norms = new List<Vector3>(); var uvs = new List<Vector2>(); var tris = new List<int>();
+            int n = po.Count;
+            for (int i = 0; i < n; i++)
+            {
+                verts.Add(new Vector3(po[i].x, po[i].y, 0)); verts.Add(new Vector3(po[i].x - no[i].x * line, po[i].y - no[i].y * line, 0));
+                norms.Add(Vector3.back); norms.Add(Vector3.back);
+                uvs.Add(new Vector2((float)i / n, 1)); uvs.Add(new Vector2((float)i / n, 0));
+            }
+            for (int i = 0; i < n; i++)
+            {
+                int a = i * 2, b = i * 2 + 1, c = ((i + 1) % n) * 2, d = ((i + 1) % n) * 2 + 1;
+                tris.Add(a); tris.Add(b); tris.Add(c);
+                tris.Add(b); tris.Add(d); tris.Add(c);
+            }
+            var mesh = new Mesh { name = "Ring" };
+            mesh.SetVertices(verts); mesh.SetNormals(norms); mesh.SetUVs(0, uvs); mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
+        /// A thin band wrapped around a rounded-rectangle outline (outset slightly from it), centred on z = 0
+        /// with the given height along Z, normals facing out: the slider seam on the side of the body.
+        /// </summary>
+        public static Mesh Band(float w, float h, float r, float height, int cornerSegs = 10)
+        {
+            var po = new List<Vector2>(); var no = new List<Vector2>();
+            Outline(w, h, r, cornerSegs, po, no);
+            var verts = new List<Vector3>(); var norms = new List<Vector3>(); var uvs = new List<Vector2>(); var tris = new List<int>();
+            int n = po.Count;
+            for (int i = 0; i < n; i++)
+            {
+                var nn = new Vector3(no[i].x, no[i].y, 0);
+                verts.Add(new Vector3(po[i].x, po[i].y, -height * 0.5f)); verts.Add(new Vector3(po[i].x, po[i].y, height * 0.5f));
+                norms.Add(nn); norms.Add(nn);
+                uvs.Add(new Vector2((float)i / n, 0)); uvs.Add(new Vector2((float)i / n, 1));
+            }
+            for (int i = 0; i < n; i++)
+            {
+                int a = i * 2, b = i * 2 + 1, c = ((i + 1) % n) * 2, d = ((i + 1) % n) * 2 + 1;
+                tris.Add(a); tris.Add(c); tris.Add(b);
+                tris.Add(c); tris.Add(d); tris.Add(b);
+            }
+            var mesh = new Mesh { name = "Band" };
+            mesh.SetVertices(verts); mesh.SetNormals(norms); mesh.SetUVs(0, uvs); mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>A flat quad lying on the XZ plane facing up (+Y), UVs 0..1: the contact shadow.</summary>
+        public static Mesh Ground(float w, float d)
+        {
+            var mesh = new Mesh { name = "Ground" };
+            mesh.SetVertices(new List<Vector3> { new Vector3(-w / 2, 0, -d / 2), new Vector3(w / 2, 0, -d / 2), new Vector3(w / 2, 0, d / 2), new Vector3(-w / 2, 0, d / 2) });
+            mesh.SetNormals(new List<Vector3> { Vector3.up, Vector3.up, Vector3.up, Vector3.up });
+            mesh.SetUVs(0, new List<Vector2> { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) });
+            mesh.SetTriangles(new[] { 0, 2, 1, 0, 3, 2 }, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        // ------------------------------------------------------------------ cache
+
+        private static readonly Dictionary<string, LinkedListNode<KeyValuePair<string, Mesh>>> CacheIndex = new Dictionary<string, LinkedListNode<KeyValuePair<string, Mesh>>>();
+        private static readonly LinkedList<KeyValuePair<string, Mesh>> CacheOrder = new LinkedList<KeyValuePair<string, Mesh>>();
+        private const int CacheCap = 480;
+
+        /// <summary>
+        /// Returns the mesh for a parameter key, building it once. Least-recently-used meshes are destroyed
+        /// past the cap (far more than one device uses, so meshes on screen are never evicted).
+        /// </summary>
+        public static Mesh Cached(string key, System.Func<Mesh> make)
+        {
+            LinkedListNode<KeyValuePair<string, Mesh>> node;
+            if (CacheIndex.TryGetValue(key, out node) && node.Value.Value != null)
+            {
+                CacheOrder.Remove(node);
+                CacheOrder.AddFirst(node);
+                return node.Value.Value;
+            }
+            if (node != null) { CacheOrder.Remove(node); CacheIndex.Remove(key); }
+            var mesh = make();
+            mesh.hideFlags = HideFlags.DontSave;
+            node = CacheOrder.AddFirst(new KeyValuePair<string, Mesh>(key, mesh));
+            CacheIndex[key] = node;
+            while (CacheOrder.Count > CacheCap)
+            {
+                var last = CacheOrder.Last;
+                CacheOrder.RemoveLast();
+                CacheIndex.Remove(last.Value.Key);
+                if (last.Value.Value != null) Object.Destroy(last.Value.Value);
+            }
+            return mesh;
+        }
+
+        /// <summary>Millimetre-rounded key fragment for <see cref="Cached"/>.</summary>
+        public static string K(float v) { return Mathf.RoundToInt(v * 2000f).ToString(); }
     }
 }

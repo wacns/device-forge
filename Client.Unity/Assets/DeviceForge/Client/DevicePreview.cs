@@ -1,3 +1,8 @@
+using System;
+using System.Collections.Generic;
+using DeviceForge.Client.App;
+using DeviceForge.Client.UI;
+using DeviceForge.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UIElements;
@@ -5,8 +10,11 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client
 {
     /// <summary>
-    /// An off-screen studio that renders a procedural device into a RenderTexture, shown in the UI as
-    /// an element's background. The stage lives on its own layer far from everything else.
+    /// An off-screen product studio (GAME_DESIGN 14.4) that renders the current design as a 2000-era
+    /// handset into a RenderTexture, shown in the UI as an element's background. The stage lives on its
+    /// own layer far from everything else. A second, hidden rig renders cached thumbnails without
+    /// touching the live turntable. Entry points: ShowDesign, SetScreenTier, SetYaw/AddYaw/FaceFront,
+    /// Spin, XRay, PowerOn, Thumbnail.
     /// </summary>
     public sealed class DevicePreview : MonoBehaviour
     {
@@ -17,12 +25,49 @@ namespace DeviceForge.Client
         public Material GlassMaterial;
         public RenderTexture Target { get; private set; }
 
-        private Transform _device;
-        private Camera _cam;
-        private float _yaw = -28f;
-        public bool Spin = true;
-
         public static DevicePreview Current { get; private set; }
+
+        /// <summary>Auto-rotate the turntable (18 degrees a second). SetYaw/AddYaw pause it for a moment.</summary>
+        public bool Spin = true;
+        public bool Spinning { get { return Spin; } set { Spin = value; } }
+
+        /// <summary>X-ray view (5): fades the shell to 15% and shows the board layout inside. Set by the Bench.</summary>
+        public bool XRay { get; set; }
+
+        /// <summary>The design on the turntable (null before the first ShowDesign).</summary>
+        public Design Shown { get; private set; }
+
+        /// <summary>Raised during Power-on: "glow", "mark", "chime", "shake", "done", so the caller can time sound and UI.</summary>
+        public event Action<string> PowerBeat;
+
+        private const float FieldOfView = 24f;
+        private const float Tilt = 6f, Roll = -3f;
+        private const float ThreeQuarterYaw = -30f;
+
+        private Camera _cam;
+        private DeviceRig _live;
+        private float _yaw = ThreeQuarterYaw;
+        private float _holdUntil;
+        private float _xr;
+        private float _camDist, _camDistTarget = 10f;
+        private Color _company = Color.white;
+        private int _screenTier = 1;
+        private string _brand = "", _date = "";
+        private ulong _sig;
+        private Color _shown = Color.grey;
+        private bool _explicitCompany, _tierOverride;
+        private float _dateCheck;
+
+        // Face-front and Power-on state.
+        private float _faceFrom, _faceTo, _faceStart = -1, _faceDur;
+        private float _powerStart = -1;
+        private bool _powerShort;
+        private Action _powerDone;
+        private int _beat;
+        private Texture2D _bootTex;
+        private int _bootLook = -1;
+        private float _screenPower = 1f;
+        private const float BacklightLevel = 0.55f;
 
         public static DevicePreview Create(Material body, Material screen, Material glass, int width, int height)
         {
@@ -37,48 +82,64 @@ namespace DeviceForge.Client
             return p;
         }
 
+        // ------------------------------------------------------------------ studio
+
         private void Build(int width, int height)
         {
             Target = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32) { antiAliasing = 8, name = "DevicePreviewRT" };
             Target.Create();
 
-            var camGo = new GameObject("StageCamera");
-            camGo.transform.SetParent(transform, false);
-            camGo.transform.localPosition = new Vector3(0, 0.15f, -7.2f);
-            camGo.transform.localRotation = Quaternion.Euler(1f, 0, 0);
-            _cam = camGo.AddComponent<Camera>();
-            _cam.clearFlags = CameraClearFlags.SolidColor;
-            _cam.backgroundColor = new Color(0, 0, 0, 0);
-            _cam.cullingMask = 1 << StageLayer;
-            _cam.fieldOfView = 30f;
-            _cam.nearClipPlane = 0.1f;
-            _cam.farClipPlane = 50f;
-            _cam.targetTexture = Target;
-            _cam.allowHDR = false;
+            _cam = MakeCamera("StageCamera", Target);
 
-            AddLight("Key", new Vector3(35, -35, 0), 1.25f, new Color(1f, 0.96f, 0.9f));
-            AddLight("Rim", new Vector3(15, 160, 0), 0.8f, new Color(0.55f, 0.75f, 1f));
-            AddLight("Fill", new Vector3(-10, 60, 0), 0.45f, new Color(1f, 0.8f, 0.6f));
+            // Product-shot lighting (14.1): warm key upper left, cool rim from the right and behind,
+            // a low warm fill from the front and a soft top light for the key caps.
+            AddLight("Key", new Vector3(0.55f, -0.55f, 0.62f), 1.35f, new Color(1f, 0.95f, 0.88f));
+            AddLight("Rim", new Vector3(-0.82f, -0.12f, -0.56f), 1.25f, new Color(0.6f, 0.77f, 1f));
+            AddLight("Fill", new Vector3(-0.25f, 0.3f, 0.92f), 0.28f, new Color(1f, 0.84f, 0.7f));
+            AddLight("Top", new Vector3(0.05f, -1f, 0.25f), 0.35f, new Color(0.95f, 0.96f, 1f));
 
-            _device = new GameObject("Device").transform;
-            _device.SetParent(transform, false);
-            BuildPhone(_device);
-            SetLayer(transform, StageLayer);
+            _live = new DeviceRig(transform, "Device", BodyMaterial, ScreenMaterial, GlassMaterial, StageLayer);
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.42f, 0.45f, 0.52f);
-            RenderSettings.ambientEquatorColor = new Color(0.22f, 0.22f, 0.25f);
-            RenderSettings.ambientGroundColor = new Color(0.08f, 0.08f, 0.1f);
+            RenderSettings.ambientSkyColor = new Color(0.16f, 0.17f, 0.2f);
+            RenderSettings.ambientEquatorColor = new Color(0.08f, 0.08f, 0.09f);
+            RenderSettings.ambientGroundColor = new Color(0.02f, 0.02f, 0.025f);
+            var sh = new SphericalHarmonicsL2();
+            sh.AddAmbientLight(new Color(0.05f, 0.052f, 0.06f));
+            sh.AddDirectionalLight(Vector3.up, new Color(0.14f, 0.15f, 0.18f), 1f);
+            sh.AddDirectionalLight(Vector3.down, new Color(0.02f, 0.02f, 0.02f), 1f);
+            RenderSettings.ambientProbe = sh;
             RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
-            RenderSettings.customReflectionTexture = StudioCubemap();
-            RenderSettings.reflectionIntensity = 0.8f;
+            RenderSettings.customReflectionTexture = DeviceLook.StudioCubemap();
+            RenderSettings.reflectionIntensity = 0.65f;
+
+            // Until a screen shows a design, the turntable holds the guided starter (5.6).
+            ShowDesign(Bench.Pip1(), Theme.Shells[0]);
         }
 
-        private void AddLight(string name, Vector3 euler, float intensity, Color color)
+        private Camera MakeCamera(string name, RenderTexture rt)
+        {
+            var camGo = new GameObject(name);
+            camGo.transform.SetParent(transform, false);
+            camGo.layer = StageLayer;
+            var cam = camGo.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0, 0, 0, 0);
+            cam.cullingMask = 1 << StageLayer;
+            cam.fieldOfView = FieldOfView;
+            cam.nearClipPlane = 0.1f;
+            cam.farClipPlane = 40f;
+            cam.targetTexture = rt;
+            cam.allowHDR = false;
+            return cam;
+        }
+
+        private void AddLight(string name, Vector3 travel, float intensity, Color color)
         {
             var go = new GameObject(name);
             go.transform.SetParent(transform, false);
-            go.transform.localRotation = Quaternion.Euler(euler);
+            go.transform.localRotation = Quaternion.LookRotation(travel.normalized);
+            go.layer = StageLayer;
             var l = go.AddComponent<Light>();
             l.type = LightType.Directional;
             l.intensity = intensity;
@@ -87,147 +148,475 @@ namespace DeviceForge.Client
             l.shadows = LightShadows.None;
         }
 
-        private void BuildPhone(Transform root)
+        /// <summary>Distance that fits a device of this size in the frame, with room for the shadow.</summary>
+        private static float FitDistance(float heightUnits, float widthUnits)
         {
-            float w = 1.5f, h = 3.15f, d = 0.16f, r = 0.24f;
-            Part(root, "Body", DeviceMesh.Slab(w, h, d, r, 0.055f), BodyMaterial, Vector3.zero);
-            // Display: black glass border then the lit panel slightly in front.
-            Part(root, "Glass", DeviceMesh.Plate(w - 0.06f, h - 0.06f, r - 0.03f), GlassMaterial, new Vector3(0, 0, -d * 0.5f - 0.002f));
-            Part(root, "Screen", DeviceMesh.Plate(w - 0.14f, h - 0.14f, r - 0.07f), ScreenMaterial, new Vector3(0, 0, -d * 0.5f - 0.004f));
-            // Camera island on the back.
-            var island = Part(root, "CameraIsland", DeviceMesh.Slab(0.62f, 0.62f, 0.05f, 0.16f, 0.018f), GlassMaterial, new Vector3(-0.38f, 1.12f, d * 0.5f + 0.02f));
-            for (int i = 0; i < 3; i++)
+            float half = Mathf.Max(heightUnits * 0.5f / 0.8f, widthUnits * 0.9f) + 0.2f;
+            return half / Mathf.Tan(FieldOfView * 0.5f * Mathf.Deg2Rad);
+        }
+
+        private static void Frame(Camera cam, Vector3 centre, float dist, float look)
+        {
+            float lift = dist * Mathf.Tan(5f * Mathf.Deg2Rad);
+            cam.transform.localPosition = centre + new Vector3(0, lift, -dist);
+            cam.transform.LookAt(cam.transform.parent.TransformPoint(centre + new Vector3(0, look, 0)));
+        }
+
+        // ------------------------------------------------------------------ the design
+
+        /// <summary>
+        /// Rebuilds the device on the turntable from a design: body W x H x T (mm), corner radius, the
+        /// screen sized from the diagonal, the keypad for the input kind, antenna, buttons, the board for
+        /// x-ray, and the device's own screen for its display tier. Cheap enough to call on every bench
+        /// edit: an unchanged design returns at once, and meshes are cached by their parameters.
+        /// The company colour (screen wallpaper, logo, backlight) comes from the design's owner.
+        /// </summary>
+        public void ShowDesign(Design d, Color shell)
+        {
+            if (d == null) return;
+            Show(d, shell, CompanyColor(d), false);
+        }
+
+        /// <summary>As ShowDesign(d, shell), with an explicit company colour (kept until the next ShowDesign).</summary>
+        public void ShowDesign(Design d, Color shell, Color company)
+        {
+            Show(d, shell, company, true);
+        }
+
+        private void Show(Design d, Color shell, Color company, bool explicitCompany)
+        {
+            if (_live == null || d == null) return;
+            _explicitCompany = explicitCompany;
+            _tierOverride = false;
+            Shown = d;
+            _shown = shell;
+            _brand = BrandOf(d);
+            _date = DateText();
+            _company = company;
+            _screenTier = Mathf.Max(1, d.DisplayTier);
+            ulong sig = Signature(d, shell, company);
+            if (sig != _sig)
             {
-                var pos = new Vector3(i == 2 ? 0.13f : -0.12f, i == 1 ? -0.13f : 0.13f, 0.03f);
-                if (i == 2) pos.y = 0f;
-                Part(island, "Lens" + i, DeviceMesh.Lens(0.1f, 0.05f), BodyMaterial, pos);
+                bool first = _sig == 0;
+                _sig = sig;
+                _live.SetActive(true);
+                _live.Build(d, shell, company, Evaluate(d));
+                _camDistTarget = FitDistance(_live.HeightUnits, _live.WidthUnits);
+                if (first || Tween.ReduceMotion) _camDist = _camDistTarget;
             }
-            // Side buttons.
-            Part(root, "Power", DeviceMesh.Slab(0.03f, 0.36f, 0.06f, 0.015f, 0.01f), BodyMaterial, new Vector3(w * 0.5f + 0.01f, 0.55f, 0));
-            Part(root, "Vol", DeviceMesh.Slab(0.03f, 0.5f, 0.06f, 0.015f, 0.01f), BodyMaterial, new Vector3(-w * 0.5f - 0.01f, 0.75f, 0));
+            if (_powerStart < 0) ApplyIdleScreen();
         }
 
-        private static Transform Part(Transform parent, string name, Mesh mesh, Material mat, Vector3 pos)
+        /// <summary>
+        /// Shows the screen look of another display tier on the live device (5.8), for previews such as a
+        /// research hover. The next ShowDesign returns to the design's own tier.
+        /// </summary>
+        public void SetScreenTier(int displayTier, Color company)
         {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = pos;
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = mat;
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-            return go.transform;
+            _screenTier = Mathf.Max(1, displayTier);
+            _company = company;
+            _tierOverride = true;
+            if (_powerStart < 0) ApplyIdleScreen();
         }
 
-        private static void SetLayer(Transform t, int layer)
+        private void ApplyIdleScreen()
         {
-            t.gameObject.layer = layer;
-            for (int i = 0; i < t.childCount; i++) SetLayer(t.GetChild(i), layer);
+            if (_live == null) return;
+            _live.SetScreen(DeviceScreen.Home(_screenTier, _company, _brand, _date));
+            _live.SetScreenPower(_screenPower, DeviceScreen.OffLevel(_screenTier));
+            _live.SetBacklight(DeviceScreen.Backlight(_screenTier, _company), BacklightLevel * _screenPower);
         }
 
-        /// <summary>A soft studio environment for reflections: bright softboxes above and to the sides, dark floor.</summary>
-        private static Cubemap StudioCubemap()
+        /// <summary>Screen brightness 0..1 (0 = backlight off). The keypad backlight follows it.</summary>
+        public float ScreenPower
         {
-            const int size = 64;
-            var cube = new Cubemap(size, TextureFormat.RGBA32, false) { name = "StudioEnv" };
-            var faces = new[] { CubemapFace.PositiveX, CubemapFace.NegativeX, CubemapFace.PositiveY, CubemapFace.NegativeY, CubemapFace.PositiveZ, CubemapFace.NegativeZ };
-            var px = new Color[size * size];
-            foreach (var f in faces)
+            get { return _screenPower; }
+            set { _screenPower = Mathf.Clamp01(value); if (_powerStart < 0) ApplyIdleScreen(); }
+        }
+
+        private static BenchResult Evaluate(Design d)
+        {
+            try
             {
-                for (int y = 0; y < size; y++)
-                for (int x = 0; x < size; x++)
+                if (Session.G != null) return Session.G.Evaluate(d);
+                return Bench.Evaluate(d, TechContext.Basic(2000));
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[DevicePreview] Board evaluation failed: " + e.Message);
+                return null;
+            }
+        }
+
+        private static Color CompanyColor(Design d)
+        {
+            if (d != null && d.Owner >= 0) return Theme.Rival[Mathf.Clamp(d.Owner, 0, Theme.Rival.Length - 1)];
+            return Session.G != null ? Theme.Company(Session.G.S.CompanyColor) : Theme.Amber;
+        }
+
+        private static string BrandOf(Design d)
+        {
+            if (d != null && d.Owner >= 0 && d.Owner < Defs.Rivals.Length) return Defs.Rivals[d.Owner].Name;
+            return Session.G != null ? Session.G.S.CompanyName : "Solderline";
+        }
+
+        /// <summary>The month and year on the device clock, from the game calendar ("JUL 2000").</summary>
+        private static string DateText()
+        {
+            if (Session.G == null) return "";
+            string s = Session.G.DateLabel ?? "";
+            int i = s.LastIndexOf('\u00B7');
+            return (i >= 0 ? s.Substring(i + 1) : s).Trim();
+        }
+
+        private static ulong Signature(Design d, Color shell, Color company)
+        {
+            ulong h = 14695981039346656037UL;
+            void Mix(long v) { unchecked { h ^= (ulong)v; h *= 1099511628211UL; } }
+            Mix((long)Math.Round(d.W * 10)); Mix((long)Math.Round(d.H * 10)); Mix((long)Math.Round(d.T * 10));
+            Mix(d.Input); Mix((long)Math.Round(d.Diagonal * 100)); Mix(d.DisplayTier);
+            Mix(d.BatteryX); Mix(d.BatteryY); Mix(d.Owner);
+            foreach (var p in d.Parts) { Mix(p.Kind); Mix(p.X); Mix(p.Y); Mix(p.W); Mix(p.H); }
+            Mix(Mathf.RoundToInt(shell.r * 255) | Mathf.RoundToInt(shell.g * 255) << 8 | Mathf.RoundToInt(shell.b * 255) << 16);
+            Mix(Mathf.RoundToInt(company.r * 255) | Mathf.RoundToInt(company.g * 255) << 8 | Mathf.RoundToInt(company.b * 255) << 16);
+            return h == 0 ? 1 : h;
+        }
+
+        // ------------------------------------------------------------------ turntable
+
+        /// <summary>Current turntable angle in degrees (0 = facing the camera).</summary>
+        public float Yaw { get { return _yaw; } }
+
+        /// <summary>Sets the turntable angle (degrees, 0 = facing the camera). Auto-spin pauses for a moment.</summary>
+        public void SetYaw(float yaw) { _yaw = Mathf.Repeat(yaw + 180f, 360f) - 180f; _faceStart = -1; _holdUntil = Time.unscaledTime + 1.5f; }
+
+        /// <summary>Turns the device by a delta (mouse drag on the Bench). Auto-spin pauses for a moment.</summary>
+        public void AddYaw(float delta) { SetYaw(_yaw + delta); }
+
+        /// <summary>Turns smoothly to face the camera (or to the three-quarter view) and stops the spin.</summary>
+        public void FaceFront(float seconds = 0.6f, bool threeQuarter = false)
+        {
+            Spin = false;
+            float target = threeQuarter ? ThreeQuarterYaw : 0f;
+            _faceFrom = _yaw;
+            _faceTo = _yaw + Mathf.DeltaAngle(_yaw, target);
+            _faceDur = Mathf.Max(0.01f, Tween.ReduceMotion ? 0.12f : seconds);
+            _faceStart = Time.unscaledTime;
+        }
+
+        /// <summary>
+        /// Where the device's own screen is in the turntable image right now, as a rectangle in 0..1 of
+        /// the view (origin top-left, like UI Toolkit), for overlays drawn on the screen. With yaw near 0
+        /// (FaceFront) it is a near-rectangle; at other angles this is its bounding box.
+        /// </summary>
+        public Rect ScreenViewportRect()
+        {
+            if (_live == null || _live.Layout == null || _cam == null) return new Rect(0.4f, 0.2f, 0.2f, 0.3f);
+            Frame(_cam, Vector3.zero, _camDist > 0.01f ? _camDist : _camDistTarget, -0.06f * _live.HeightUnits);
+            float x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+            foreach (var w in _live.ScreenCorners())
+            {
+                var v = _cam.WorldToViewportPoint(w);
+                x0 = Mathf.Min(x0, v.x); x1 = Mathf.Max(x1, v.x);
+                y0 = Mathf.Min(y0, 1f - v.y); y1 = Mathf.Max(y1, 1f - v.y);
+            }
+            return Rect.MinMaxRect(x0, y0, x1, y1);
+        }
+
+        // ------------------------------------------------------------------ Power-on (13.3)
+
+        /// <summary>True while PowerOn is playing.</summary>
+        public bool PoweringOn { get { return _powerStart >= 0; } }
+
+        /// <summary>
+        /// Plays the device's part of Power-on (13.3), timed from this call (call it at the 0.6 s "cut to
+        /// the Shell" beat): it turns to face front, the screen glows (flickering on mono and grey panels),
+        /// the company mark draws itself on the device screen, the keypad backlight ripples key by key,
+        /// then a small vibrate shake. About 2.25 s; the short version (also used under reduce motion) is
+        /// 0.8 s. PowerBeat fires at each beat. Spin stays off afterwards.
+        /// </summary>
+        public void PowerOn(Action done = null, bool shortVersion = false)
+        {
+            if (_live == null || Shown == null) { done?.Invoke(); return; }
+            if (_powerStart >= 0) FinishPower();
+            _powerShort = shortVersion || Tween.ReduceMotion;
+            _powerDone = done;
+            _powerStart = Time.unscaledTime;
+            _beat = 0;
+            FaceFront(_powerShort ? 0.3f : 0.45f);
+            int look = (int)DeviceScreen.LookFor(_screenTier);
+            if (_bootTex == null || _bootLook != look)
+            {
+                if (_bootTex != null) Destroy(_bootTex);
+                _bootTex = DeviceScreen.NewTarget(_screenTier);
+                _bootLook = look;
+            }
+            DeviceScreen.Boot(_bootTex, _screenTier, _company, _brand, 0);
+            if (!_powerShort) _live.SetScreen(_bootTex);
+            _live.SetScreenPower(0, DeviceScreen.OffLevel(_screenTier));
+            _live.SetBacklight(Color.black, 0);
+        }
+
+        /// <summary>Jumps a running Power-on to its end state (Esc or click on the set piece).</summary>
+        public void SkipPowerOn()
+        {
+            if (_powerStart < 0) return;
+            FinishPower();
+        }
+
+        private void Beat(string name)
+        {
+            try { PowerBeat?.Invoke(name); }
+            catch (Exception e) { Debug.LogException(e); }
+        }
+
+        private void FinishPower()
+        {
+            _powerStart = -1;
+            _screenPower = 1;
+            ApplyIdleScreen();
+            if (_beat < 5) { _beat = 5; Beat("done"); }
+            var cb = _powerDone; _powerDone = null;
+            cb?.Invoke();
+        }
+
+        private Vector3 UpdatePower(float now)
+        {
+            float t = now - _powerStart;
+            float off = DeviceScreen.OffLevel(_screenTier);
+            var look = DeviceScreen.LookFor(_screenTier);
+            Color bl = DeviceScreen.Backlight(_screenTier, _company);
+            var shake = Vector3.zero;
+            if (_powerShort)
+            {
+                if (t >= 0.15f)
                 {
-                    Vector3 dir = FaceDir(f, (x + 0.5f) / size * 2 - 1, (y + 0.5f) / size * 2 - 1).normalized;
-                    float up = dir.y * 0.5f + 0.5f;
-                    var c = Color.Lerp(new Color(0.03f, 0.035f, 0.045f), new Color(0.16f, 0.17f, 0.2f), Mathf.SmoothStep(0, 1, up));
-                    // softbox strips
-                    float strip = Mathf.SmoothStep(0.9f, 0.97f, Mathf.Abs(Vector3.Dot(dir, new Vector3(0.75f, 0.25f, -0.6f).normalized)));
-                    float top = Mathf.SmoothStep(0.85f, 0.95f, dir.y);
-                    c += new Color(1f, 0.95f, 0.88f) * (strip * 0.55f + top * 0.35f);
-                    px[y * size + x] = c;
+                    if (_beat < 1) { _beat = 1; Beat("glow"); }
+                    _live.SetScreenPower(Mathf.Clamp01((t - 0.15f) / 0.25f), off);
                 }
-                cube.SetPixels(px, f);
+                if (t >= 0.4f && _beat < 3)
+                {
+                    _beat = 3;
+                    _live.SetBacklight(bl, BacklightLevel);
+                    Beat("chime");
+                }
+                if (t >= 0.8f) FinishPower();
+                return shake;
             }
-            cube.Apply();
-            return cube;
-        }
-
-        private static Vector3 FaceDir(CubemapFace f, float u, float v)
-        {
-            switch (f)
+            // 0.40 glow: mono and grey panels flicker as the backlight strikes; colour panels fade in clean.
+            if (t >= 0.4f)
             {
-                case CubemapFace.PositiveX: return new Vector3(1, -v, -u);
-                case CubemapFace.NegativeX: return new Vector3(-1, -v, u);
-                case CubemapFace.PositiveY: return new Vector3(u, 1, v);
-                case CubemapFace.NegativeY: return new Vector3(u, -1, -v);
-                case CubemapFace.PositiveZ: return new Vector3(u, -v, 1);
-                default: return new Vector3(-u, -v, -1);
+                if (_beat < 1) { _beat = 1; Beat("glow"); }
+                float g = Mathf.Clamp01((t - 0.4f) / 0.3f);
+                if (look <= DeviceScreen.Look.Grey && t < 0.75f) g *= Mathf.PerlinNoise(t * 37f, 0.3f) > 0.42f ? 1f : 0.25f;
+                _live.SetScreenPower(g, off);
             }
+            // 0.80 the company mark draws itself stroke by stroke.
+            if (t >= 0.8f && t < 1.4f)
+            {
+                if (_beat < 2) { _beat = 2; Beat("mark"); }
+                DeviceScreen.Boot(_bootTex, _screenTier, _company, _brand, Mathf.Clamp01((t - 0.8f) / 0.5f));
+            }
+            // 1.20 chime: the keypad backlight ripples key by key, in time with it.
+            if (t >= 1.2f && t < 1.95f)
+            {
+                if (_beat < 3) { _beat = 3; Beat("chime"); }
+                _live.Ripple(bl * BacklightLevel, t - 1.2f, 0.07f);
+            }
+            // 1.95 home screen, steady backlight; 2.00 a 2 px vibrate shake.
+            if (t >= 1.95f && _beat < 4)
+            {
+                _beat = 4;
+                _live.SetScreen(DeviceScreen.Home(_screenTier, _company, _brand, _date));
+                _live.SetBacklight(bl, BacklightLevel);
+                Beat("shake");
+            }
+            if (t >= 1.95f)
+            {
+                float k = Mathf.Clamp01(1f - (t - 1.95f) / 0.25f);
+                shake = new Vector3(Mathf.Sin(t * 140f), Mathf.Cos(t * 117f) * 0.5f, 0) * (0.012f * k);
+            }
+            if (t >= 2.25f) FinishPower();
+            return shake;
         }
 
-        public void SetYaw(float yaw) { _yaw = yaw; }
-
-        /// <summary>
-        /// Rebuilds the device on the turntable from a design: body W x H x T (mm), screen size from the
-        /// diagonal, shell colour index (Theme.Shells), the display tier (screen look) and the input kind.
-        /// Cheap enough to call on every bench edit. (The rendering pass refines the look.)
-        /// </summary>
-        public void ShowDesign(DeviceForge.Core.Design d, Color shell)
-        {
-            if (_device == null || d == null) return;
-            for (int i = _device.childCount - 1; i >= 0; i--) Destroy(_device.GetChild(i).gameObject);
-            if (BodyMaterial != null) BodyMaterial.SetColor("_BaseColor", shell);
-            float s = 1f / 36f;   // mm to scene units: a 115 mm phone is ~3.2 units tall
-            float w = (float)d.W * s, h = (float)d.H * s, t = (float)d.T * s;
-            float r = Mathf.Min(w, h) * 0.16f;
-            Part(_device, "Body", DeviceMesh.Slab(w, h, t, r, t * 0.3f), BodyMaterial, Vector3.zero);
-            double diag = d.Diagonal * 25.4;
-            float sw = (float)(diag * 0.6) * s, sh = (float)(diag * 0.8) * s;
-            float zone = (float)DeviceForge.Core.Defs.InputZoneMm[Mathf.Clamp(d.Input, 0, 2)] * s;
-            float sy = h * 0.5f - 0.12f - sh * 0.5f - (h - zone - sh) * 0.08f;
-            Part(_device, "Glass", DeviceMesh.Plate(sw + 0.08f, sh + 0.08f, 0.04f), GlassMaterial, new Vector3(0, sy, -t * 0.5f - 0.002f));
-            Part(_device, "Screen", DeviceMesh.Plate(sw, sh, 0.02f), ScreenMaterial, new Vector3(0, sy, -t * 0.5f - 0.004f));
-            SetLayer(_device, StageLayer);
-        }
-
-        public bool Spinning { get { return Spin; } set { Spin = value; } }
-
-        /// <summary>X-ray view (§5): fades the shell to 15% and shows the board layout inside. Set by the Bench.</summary>
-        public bool XRay;
-
-        /// <summary>
-        /// A cached still of a design for cards and lists (front three-quarter view), or null when not available.
-        /// Implemented by the device rendering pass; callers must handle null.
-        /// </summary>
-        public Texture2D Thumbnail(DeviceForge.Core.Design d, Color shell, int size = 256) { return null; }
+        // ------------------------------------------------------------------ frame
 
         private void Update()
         {
-            if (Spin) _yaw += Time.unscaledDeltaTime * 18f;
-            if (_device != null) _device.localRotation = Quaternion.Euler(8f, _yaw, -4f);
+            if (_live == null) return;
+            float now = Time.unscaledTime, dt = Time.unscaledDeltaTime;
+
+            if (_faceStart >= 0)
+            {
+                float k = Mathf.Clamp01((now - _faceStart) / _faceDur);
+                _yaw = Mathf.Lerp(_faceFrom, _faceTo, 1f - Mathf.Pow(1f - k, 3f));
+                if (k >= 1) { _faceStart = -1; _yaw = Mathf.Repeat(_yaw + 180f, 360f) - 180f; }
+            }
+            else if (Spin && now >= _holdUntil)
+                _yaw = Mathf.Repeat(_yaw + dt * 18f + 180f, 360f) - 180f;
+
+            var shake = _powerStart >= 0 ? UpdatePower(now) : Vector3.zero;
+
+            // Gentle idle bob and sway (still under reduce motion).
+            float bob = Tween.ReduceMotion ? 0 : Mathf.Sin(now * 1.15f) * 0.02f;
+            float sway = Tween.ReduceMotion ? 0 : Mathf.Sin(now * 0.7f + 1.3f) * 0.6f;
+            _live.Pivot.localPosition = new Vector3(0, bob, 0) + shake;
+            _live.Pivot.localRotation = Quaternion.Euler(Tilt + sway, _yaw, Roll);
+            _live.Ground.localRotation = Quaternion.Euler(0, _yaw, 0);
+
+            // X-ray fade (smoothstep over 0.35 s).
+            float target = XRay ? 1f : 0f;
+            if (!Mathf.Approximately(_xr, target))
+            {
+                _xr = Mathf.MoveTowards(_xr, target, dt / (Tween.ReduceMotion ? 0.05f : 0.35f));
+                _live.SetXRay(_xr * _xr * (3f - 2f * _xr));
+            }
+
+            // The camera glides to frame a resized body.
+            if (_camDist <= 0.01f) _camDist = _camDistTarget;
+            _camDist = Mathf.Lerp(_camDist, _camDistTarget, 1f - Mathf.Exp(-dt * 6f));
+            Frame(_cam, Vector3.zero, _camDist, -0.06f * _live.HeightUnits);
+
+            // The device clock shows the game month; refresh when it turns.
+            if (now >= _dateCheck && _powerStart < 0 && Shown != null)
+            {
+                _dateCheck = now + 1f;
+                string date = DateText();
+                // A new game, or a new company name or colour, re-dresses the device (unless a caller chose the colour).
+                bool auto = !_explicitCompany && !_tierOverride;
+                if (BrandOf(Shown) != _brand || (auto && CompanyColor(Shown) != _company)) Show(Shown, _shown, auto ? CompanyColor(Shown) : _company, _explicitCompany);
+                else if (date != _date) { _date = date; ApplyIdleScreen(); }
+            }
         }
 
         private void OnDestroy()
         {
             if (Target != null) Target.Release();
+            ClearThumbnails();
+            if (Current == this) Current = null;
         }
 
-        /// <summary>A generated wallpaper for the lit screen: a soft gradient with glowing orbs and a clock.</summary>
+        // ------------------------------------------------------------------ thumbnails (14.4)
+
+        private const int ThumbCap = 96;
+        private static readonly Vector3 ThumbOffset = new Vector3(120f, 0, 0);
+        private DeviceRig _thumbRig;
+        private Camera _thumbCam;
+        private readonly Dictionary<string, LinkedListNode<KeyValuePair<string, Texture2D>>> _thumbs = new Dictionary<string, LinkedListNode<KeyValuePair<string, Texture2D>>>();
+        private readonly LinkedList<KeyValuePair<string, Texture2D>> _thumbOrder = new LinkedList<KeyValuePair<string, Texture2D>>();
+
+        /// <summary>
+        /// A cached still of a design (front three-quarter, screen lit, transparent background) for cards
+        /// and lists. Rendered once per look and size on a separate rig and camera, so the live turntable is
+        /// untouched; the cache keeps the 96 most recent (older textures are destroyed, so fetch again
+        /// rather than holding one for long). Returns null only when the studio is not available.
+        /// </summary>
+        public Texture2D Thumbnail(Design d, Color shell, int size = 256)
+        {
+            if (d == null || _live == null) return null;
+            size = Mathf.Clamp(size, 32, 1024);
+            var company = CompanyColor(d);
+            // The clock date is left off thumbnails: it would not read at card size, and leaving it out means
+            // a design renders once, not once a game month.
+            string date = "";
+            string key = Signature(d, shell, company).ToString("x") + "/" + size + "/" + BrandOf(d);
+            LinkedListNode<KeyValuePair<string, Texture2D>> node;
+            if (_thumbs.TryGetValue(key, out node))
+            {
+                if (node.Value.Value != null)
+                {
+                    _thumbOrder.Remove(node); _thumbOrder.AddFirst(node);
+                    return node.Value.Value;
+                }
+                _thumbOrder.Remove(node); _thumbs.Remove(key);
+            }
+
+            Texture2D tex = null;
+            try { tex = RenderThumb(d, shell, company, date, size); }
+            catch (Exception e) { Debug.LogException(e); }
+            if (tex == null) return null;
+            node = _thumbOrder.AddFirst(new KeyValuePair<string, Texture2D>(key, tex));
+            _thumbs[key] = node;
+            while (_thumbOrder.Count > ThumbCap)
+            {
+                var last = _thumbOrder.Last;
+                _thumbOrder.RemoveLast();
+                _thumbs.Remove(last.Value.Key);
+                if (last.Value.Value != null) Destroy(last.Value.Value);
+            }
+            return tex;
+        }
+
+        private Texture2D RenderThumb(Design d, Color shell, Color company, string date, int size)
+        {
+            if (_thumbRig == null)
+            {
+                _thumbRig = new DeviceRig(transform, "ThumbDevice", BodyMaterial, ScreenMaterial, GlassMaterial, StageLayer);
+                _thumbRig.Root.localPosition = ThumbOffset;
+                _thumbCam = MakeCamera("ThumbCamera", null);
+                _thumbCam.enabled = false;
+            }
+            _thumbRig.SetActive(true);
+            _thumbRig.Build(d, shell, company, null);
+            int tier = Mathf.Max(1, d.DisplayTier);
+            _thumbRig.SetScreen(DeviceScreen.Home(tier, company, BrandOf(d), date));
+            _thumbRig.SetScreenPower(1, DeviceScreen.OffLevel(tier));
+            _thumbRig.SetBacklight(DeviceScreen.Backlight(tier, company), BacklightLevel);
+            _thumbRig.SetXRay(0);
+            _thumbRig.Pivot.localPosition = Vector3.zero;
+            _thumbRig.Pivot.localRotation = Quaternion.Euler(Tilt, ThreeQuarterYaw, Roll);
+            _thumbRig.Ground.localRotation = Quaternion.Euler(0, ThreeQuarterYaw, 0);
+            Frame(_thumbCam, ThumbOffset, FitDistance(_thumbRig.HeightUnits, _thumbRig.WidthUnits), -0.06f * _thumbRig.HeightUnits);
+
+            var rt = RenderTexture.GetTemporary(size, size, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default, 4);
+            var prevActive = RenderTexture.active;
+            Texture2D tex;
+            try
+            {
+                _thumbCam.targetTexture = rt;
+                _thumbCam.Render();
+                RenderTexture.active = rt;
+                tex = new Texture2D(size, size, TextureFormat.RGBA32, true) { name = "Thumb " + d.Name, wrapMode = TextureWrapMode.Clamp, anisoLevel = 2 };
+                tex.ReadPixels(new Rect(0, 0, size, size), 0, 0);
+                tex.Apply(true);
+            }
+            finally
+            {
+                RenderTexture.active = prevActive;
+                _thumbCam.targetTexture = null;
+                RenderTexture.ReleaseTemporary(rt);
+                _thumbRig.SetActive(false);
+            }
+            return tex;
+        }
+
+        /// <summary>Drops every cached thumbnail (for example after the company colour or name changes).</summary>
+        public void ClearThumbnails()
+        {
+            foreach (var n in _thumbOrder) if (n.Value != null) Destroy(n.Value);
+            _thumbOrder.Clear();
+            _thumbs.Clear();
+        }
+
+        // ------------------------------------------------------------------ UI helpers
+
+        /// <summary>A generated wallpaper: a soft gradient with glowing orbs (kept for callers that set one).</summary>
         public static Texture2D Wallpaper(int w, int h, Color a, Color b)
         {
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, true) { name = "Wallpaper", wrapMode = TextureWrapMode.Clamp };
             var px = new Color[w * h];
             for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
-            {
-                float u = (float)x / w, v = (float)y / h;
-                var c = Color.Lerp(b, a, v * 0.8f + u * 0.2f);
-                float o1 = Mathf.Exp(-((u - 0.25f) * (u - 0.25f) + (v - 0.68f) * (v - 0.68f) * 0.45f) * 18f);
-                float o2 = Mathf.Exp(-((u - 0.8f) * (u - 0.8f) + (v - 0.3f) * (v - 0.3f) * 0.45f) * 14f);
-                c += new Color(1f, 0.55f, 0.2f) * o1 * 0.55f + new Color(0.3f, 0.6f, 1f) * o2 * 0.5f;
-                c.a = 1;
-                px[y * w + x] = c;
-            }
+                for (int x = 0; x < w; x++)
+                {
+                    float u = (float)x / w, v = (float)y / h;
+                    var c = Color.Lerp(b, a, v * 0.8f + u * 0.2f);
+                    float o1 = Mathf.Exp(-((u - 0.25f) * (u - 0.25f) + (v - 0.68f) * (v - 0.68f) * 0.45f) * 18f);
+                    float o2 = Mathf.Exp(-((u - 0.8f) * (u - 0.8f) + (v - 0.3f) * (v - 0.3f) * 0.45f) * 14f);
+                    c += new Color(1f, 0.55f, 0.2f) * o1 * 0.55f + new Color(0.3f, 0.6f, 1f) * o2 * 0.5f;
+                    c.a = 1;
+                    px[y * w + x] = c;
+                }
             tex.SetPixels(px);
             tex.Apply(true);
             return tex;

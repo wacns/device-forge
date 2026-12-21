@@ -246,6 +246,11 @@ namespace DeviceForge.Client.UI
                 int idx = i;
                 var l = Display(names[i], Theme.FsSmall, Theme.TextDim);
                 l.AddToClassList("df-tab");
+                // let .df-tab / .df-tab--active (Main.uss) own padding, margin and colour: inline styles would win
+                l.style.paddingLeft = l.style.paddingRight = l.style.paddingTop = l.style.paddingBottom = StyleKeyword.Null;
+                l.style.marginRight = StyleKeyword.Null;
+                l.style.color = StyleKeyword.Null;
+                l.style.whiteSpace = WhiteSpace.NoWrap;
                 if (i == selected) l.AddToClassList("df-tab--active");
                 l.RegisterCallback<ClickEvent>(_ =>
                 {

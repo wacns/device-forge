@@ -1,0 +1,459 @@
+using System;
+using System.Collections.Generic;
+using DeviceForge.Client.App;
+using DeviceForge.Client.UI;
+using DeviceForge.Core;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace DeviceForge.Client.SetPieces
+{
+    /// <summary>A P&amp;L waterfall: a total bar, deltas stepping down, a result bar. Builds term by term.</summary>
+    public sealed class PnlWaterfall : VisualElement
+    {
+        public struct Step { public string Name; public double Value; public bool Total; public string Tip; }
+
+        private sealed class Chart : Drawn
+        {
+            public List<Step> Steps = new List<Step>();
+            public float Shown;   // number of bars revealed (fractional = growing)
+
+            protected override void Draw(Painter2D p, Rect r)
+            {
+                if (Steps.Count == 0) return;
+                double run = 0, hi = 0, lo = 0;
+                foreach (var s in Steps)
+                {
+                    if (s.Total) run = s.Value; else run += s.Value;
+                    hi = Math.Max(hi, Math.Max(run, s.Total ? s.Value : 0)); lo = Math.Min(lo, run);
+                }
+                if (hi - lo < 1) hi = lo + 1;
+                float Y(double v) { return r.yMax - (float)((v - lo) / (hi - lo)) * r.height; }
+                float bw = r.width / Steps.Count;
+                float zero = Y(0);
+                Line(p, new Vector2(r.xMin, zero), new Vector2(r.xMax, zero), Theme.TextFaint, 1);
+                run = 0;
+                for (int i = 0; i < Steps.Count; i++)
+                {
+                    var s = Steps[i];
+                    double a, b;
+                    if (s.Total) { a = 0; b = s.Value; run = s.Value; }
+                    else { a = run; b = run + s.Value; run = b; }
+                    float k = Mathf.Clamp01(Shown - i);
+                    if (k <= 0) break;
+                    double bEased = a + (b - a) * k;
+                    float y0 = Y(a), y1 = Y(bEased);
+                    var rect = new Rect(r.xMin + i * bw + bw * 0.18f, Mathf.Min(y0, y1), bw * 0.64f, Mathf.Max(2, Mathf.Abs(y1 - y0)));
+                    Color c = s.Total ? (i == 0 ? Theme.Teal : (s.Value >= 0 ? Theme.Lime : Theme.Red)) : (s.Value >= 0 ? Theme.Lime : new Color(Theme.Red.r, Theme.Red.g, Theme.Red.b, 0.8f));
+                    FillRoundRect(p, rect, 4, c);
+                    // connector to the next bar
+                    if (k >= 1 && i < Steps.Count - 1)
+                    {
+                        float y = Y(b);
+                        for (float x = rect.xMax; x < r.xMin + (i + 1) * bw + bw * 0.18f; x += 6) Line(p, new Vector2(x, y), new Vector2(x + 3, y), Theme.TextFaint, 1);
+                    }
+                }
+            }
+        }
+
+        private readonly Chart _chart;
+        private readonly VisualElement _labels;
+        private readonly List<Label> _values = new List<Label>();
+
+        public PnlWaterfall(List<Step> steps, float height)
+        {
+            style.flexDirection = FlexDirection.Column;
+            _chart = new Chart();
+            _chart.Steps = steps;
+            _chart.style.height = height;
+            Add(_chart);
+            _labels = new VisualElement();
+            _labels.style.flexDirection = FlexDirection.Row;
+            _labels.style.marginTop = 10;
+            Add(_labels);
+            foreach (var s in steps)
+            {
+                var col = new VisualElement();
+                col.style.flexGrow = 1; col.style.flexBasis = 0;
+                col.style.alignItems = Align.Center;
+                var v = Kit.Display(Signed(s), Theme.Fs, s.Total ? Theme.Text : (s.Value >= 0 ? Theme.Lime : Theme.Red), true);
+                v.style.opacity = 0;
+                _values.Add(v);
+                col.Add(v);
+                var n = Kit.Dim(s.Name, Theme.FsSmall);
+                n.style.unityTextAlign = TextAnchor.MiddleCenter;
+                col.Add(n);
+                var step = s;
+                if (!string.IsNullOrEmpty(s.Tip)) Kit.Tip(col, () => step.Tip);
+                _labels.Add(col);
+            }
+        }
+
+        private static string Signed(Step s) { return s.Total ? Game.Money(s.Value) : (s.Value >= 0 ? "+" : "−") + Game.Money(Math.Abs(s.Value)); }
+
+        /// <summary>Reveal bar by bar (with a tick each), or all at once.</summary>
+        public void Play(bool instant, float perBar = 0.32f)
+        {
+            int n = _chart.Steps.Count;
+            if (instant)
+            {
+                _chart.Shown = n; _chart.Redraw();
+                foreach (var v in _values) v.style.opacity = 1;
+                return;
+            }
+            Tween.To(perBar * n, k =>
+            {
+                float shown = k * n;
+                int before = Mathf.FloorToInt(_chart.Shown);
+                _chart.Shown = shown;
+                int after = Mathf.FloorToInt(shown);
+                for (int i = before; i < Mathf.Min(after, n); i++) { _values[i].style.opacity = 1; Tween.PopIn(_values[i], 0.25f); Sfx.Tick(1f + 0.06f * i); }
+                _chart.Redraw();
+            }, Tween.Linear, () => { _chart.Shown = n; foreach (var v in _values) v.style.opacity = 1; _chart.Redraw(); }, 0, _chart);
+        }
+    }
+
+    /// <summary>
+    /// The year-end report (§11.4, §13.2): a full-screen paged sequence. P&amp;L waterfall, units by
+    /// product, ratings against medians, then the "Next year" card. Next / click / → to page; Esc closes.
+    /// </summary>
+    public static class YearEnd
+    {
+        [AppInit]
+        private static void Register(Shell shell)
+        {
+            Flows.Handlers[EventKind.YearEnd] = (sh, e) =>
+            {
+                if (Session.G == null || Session.G.S.Years.Count == 0 || !Open(sh, Session.G.S.Years.Count - 1))
+                    sh.Toast(e.Text, Theme.Teal, IconKind.Finance, () => sh.Show(ScreenId.Finance));
+            };
+            Flows.OpenYearEnd = sh =>
+            {
+                if (Session.G == null || Session.G.S.Years.Count == 0) { sh.Toast("The first year-end report arrives in the last week of December.", Theme.TextDim, IconKind.Finance); return; }
+                Open(sh, Session.G.S.Years.Count - 1);
+            };
+        }
+
+        /// <summary>Opens the report for G.S.Years[index]. Returns false when set pieces are off (smoke runs).</summary>
+        public static bool Open(Shell shell, int index)
+        {
+            var g = Session.G;
+            if (g == null || index < 0 || index >= g.S.Years.Count) return false;
+            var rep = g.S.Years[index];
+            return SetPiece.Run(shell, stage => Build(stage, g, rep, index));
+        }
+
+        private static void Build(SetPieceStage stage, Game g, YearReport rep, int index)
+        {
+            stage.BeginPhase("yearend", 3);
+            stage.Done();   // the report is paged by the player: clicks turn pages, they are not skips
+            bool instant = stage.Short || stage.Reduced;
+            var root = new VisualElement();
+            root.style.position = Position.Absolute;
+            root.style.left = 0; root.style.right = 0; root.style.top = 0; root.style.bottom = 0;
+            root.style.paddingLeft = root.style.paddingRight = 120;
+            root.style.paddingTop = 64; root.style.paddingBottom = 48;
+            stage.Root.Add(root);
+
+            var head = Kit.Row(16);
+            head.Add(Kit.Caps(g.S.CompanyName + " · year-end report", Theme.Amber));
+            head.Add(Kit.Spacer());
+            var dots = Kit.Row(8);
+            head.Add(dots);
+            root.Add(head);
+
+            var page = new VisualElement();
+            page.style.flexGrow = 1;
+            page.style.marginTop = 28;
+            root.Add(page);
+
+            var foot = Kit.Row(12);
+            foot.style.marginTop = 20;
+            var back = Kit.Button("Back", null, Kit.BtnKind.Ghost);
+            var next = Kit.Button("Next", null, Kit.BtnKind.Primary);
+            next.style.minWidth = 160;
+            foot.Add(back);
+            foot.Add(Kit.Spacer());
+            foot.Add(Kit.Caps("Click or → for the next page · Esc closes the report", Theme.TextFaint));
+            foot.Add(Kit.Fixed(16));
+            foot.Add(next);
+            root.Add(foot);
+
+            var pages = new List<Func<VisualElement>>
+            {
+                () => PagePnl(g, rep, instant),
+                () => PageUnits(g, rep, instant),
+                () => PageRatings(g, rep, instant),
+                () => PageNextYear(g, rep, index),
+            };
+            var dotEls = new List<VisualElement>();
+            for (int i = 0; i < pages.Count; i++) { var d = Kit.Dot(Theme.Hairline, 10); dotEls.Add(d); dots.Add(d); }
+
+            int current = -1;
+            Action<int> show = null;
+            show = i =>
+            {
+                if (i < 0 || !stage.Alive) return;
+                if (i >= pages.Count) { stage.Done(); stage.Close(); return; }
+                bool forward = i > current;
+                current = i;
+                page.Clear();
+                var el = pages[i]();
+                el.style.flexGrow = 1;
+                page.Add(el);
+                if (instant) SetPiece.Fade(el, 0, 1, stage.Reduced ? 1f : 0.25f); else Tween.SlideIn(el, forward ? 80 : -80, 0.4f);
+                for (int k = 0; k < dotEls.Count; k++)
+                {
+                    dotEls[k].style.backgroundColor = k == i ? Theme.Amber : k < i ? Theme.TextDim : Theme.Hairline;
+                    dotEls[k].style.width = k == i ? 26 : 10;
+                }
+                back.style.visibility = i == 0 ? Visibility.Hidden : Visibility.Visible;
+                next.text = i == pages.Count - 1 ? "Done" : "Next";
+                Sfx.Whoosh();
+            };
+            next.clicked += () => show(current + 1);
+            back.clicked += () => show(current - 1);
+            root.RegisterCallback<ClickEvent>(e => { if (!(e.target is Button)) show(current + 1); });
+            root.focusable = true;
+            root.RegisterCallback<KeyDownEvent>(e =>
+            {
+                if (e.keyCode == KeyCode.RightArrow || e.keyCode == KeyCode.Return || e.keyCode == KeyCode.Space) show(current + 1);
+                if (e.keyCode == KeyCode.LeftArrow) show(current - 1);
+            });
+            root.schedule.Execute(() => root.Focus()).StartingIn(50);
+            show(0);
+        }
+
+        // ---------------------------------------------------------------- pages
+
+        private static VisualElement PageTitle(string caps, string title, string sub)
+        {
+            var c = Kit.Col(6);
+            c.Add(Kit.Caps(caps, Theme.TextDim));
+            c.Add(Kit.Display(title, Theme.FsHuge, Theme.Text, true));
+            if (!string.IsNullOrEmpty(sub)) c.Add(Kit.Text(sub, Theme.Fs, Theme.TextDim));
+            return c;
+        }
+
+        private static VisualElement PagePnl(Game g, YearReport rep, bool instant)
+        {
+            var p = Kit.Col(24);
+            string verdict = rep.Profit >= 0 ? "A profit of " + Game.Money(rep.Profit) + "." : "A loss of " + Game.Money(-rep.Profit) + ".";
+            p.Add(PageTitle("Page 1 · profit and loss", rep.Year + " in review", verdict + " " + Game.Units(rep.Units) + " devices sold, and " + Game.Money(rep.CashEnd) + " in the bank at the close."));
+
+            var stats = Kit.Row(48);
+            stats.Add(BigStat("Revenue", Game.Money(rep.Revenue), Theme.Teal, "What your products earned after the retailers' 25% cut, plus bulk orders."));
+            stats.Add(BigStat("Profit", Game.Money(rep.Profit), rep.Profit >= 0 ? Theme.Lime : Theme.Red, "Revenue minus the cost of the units sold, payroll, research, marketing and everything else."));
+            stats.Add(BigStat("Margin", rep.Revenue > 0 ? (rep.Profit / rep.Revenue * 100).ToString("0") + "%" : "—", Theme.Text, "Profit as a share of revenue."));
+            stats.Add(BigStat("Cash at year end", Game.Money(rep.CashEnd), rep.CashEnd >= 0 ? Theme.Text : Theme.Warn, "Cash in the bank on the last week of " + rep.Year + "."));
+            p.Add(stats);
+
+            var steps = new List<PnlWaterfall.Step>
+            {
+                new PnlWaterfall.Step { Name = "Revenue", Value = rep.Revenue, Total = true, Tip = "Sales after the retail cut, plus bulk orders." },
+                new PnlWaterfall.Step { Name = "Units sold", Value = -rep.Cogs, Tip = "The unit cost of every device sold (the stock itself was paid for when each batch was ordered and delivered)." },
+                new PnlWaterfall.Step { Name = "Payroll", Value = -rep.Payroll, Tip = "You, your engineers and your leads, plus any severance." },
+                new PnlWaterfall.Step { Name = "Research", Value = -rep.Research, Tip = "Cash paid to start research projects." },
+                new PnlWaterfall.Step { Name = "Marketing", Value = -rep.Marketing, Tip = "Weekly marketing, launch events, focus groups and the Expo stand." },
+                new PnlWaterfall.Step { Name = "Other", Value = -rep.Other, Tip = "Rent or upkeep, lab levels, tooling, interest, returns, holding costs and recalls." },
+                new PnlWaterfall.Step { Name = "Profit", Value = rep.Profit, Total = true, Tip = "What is left." },
+            };
+            var wf = new PnlWaterfall(steps, 380);
+            p.Add(wf);
+            wf.schedule.Execute(() => wf.Play(instant)).StartingIn(instant ? 0 : 350);
+            return p;
+        }
+
+        private static VisualElement BigStat(string label, string value, Color c, string tip)
+        {
+            var s = Kit.Col(4);
+            s.Add(Kit.Caps(label));
+            s.Add(Kit.Display(value, Theme.FsTitle, c, true));
+            Kit.Tip(s, () => tip);
+            return s;
+        }
+
+        /// <summary>Units a product sold in a calendar year (Weekly[i] is the week LaunchWeek + i).</summary>
+        public static long UnitsInYear(Product p, int year)
+        {
+            if (p.LaunchWeek < -520) return 0;
+            long u = 0;
+            for (int i = 0; i < p.Weekly.Count; i++)
+            {
+                int w = p.LaunchWeek + i;
+                if (w < 0) continue;
+                if (Market.YearOf(w) == year) u += p.Weekly[i];
+            }
+            return u;
+        }
+
+        private static VisualElement PageUnits(Game g, YearReport rep, bool instant)
+        {
+            var p = Kit.Col(20);
+            var rows = new List<KeyValuePair<Product, long>>();
+            foreach (var pr in g.S.Products)
+            {
+                long u = UnitsInYear(pr, rep.Year);
+                if (u > 0) rows.Add(new KeyValuePair<Product, long>(pr, u));
+            }
+            rows.Sort((a, b) => b.Value.CompareTo(a.Value));
+            long mine = 0, all = 0;
+            foreach (var kv in rows) { all += kv.Value; if (kv.Key.Owner < 0) mine += kv.Value; }
+            string sub = all > 0 ? "You sold " + Game.Units(mine) + " of the " + Game.Units(all) + " handsets the tracked makers sold (" + (mine * 100.0 / all).ToString("0") + "%)." : "No handsets sold this year.";
+            p.Add(PageTitle("Page 2 · units by product", "Who sold what", sub));
+
+            var list = Kit.Col(10);
+            long max = rows.Count > 0 ? rows[0].Value : 1;
+            int n = Math.Min(10, rows.Count);
+            for (int i = 0; i < n; i++)
+            {
+                var pr = rows[i].Key;
+                long u = rows[i].Value;
+                bool me = pr.Owner < 0;
+                var col = Theme.OwnerColor(pr.Owner, g.S.CompanyColor);
+                var row = Kit.Row(14);
+                row.style.height = 40;
+                var name = Kit.Col(0);
+                name.style.width = 300;
+                name.Add(me ? Kit.Strong(pr.Name, Theme.Fs, Theme.Text) : Kit.Text(pr.Name, Theme.Fs, Theme.TextDim));
+                name.Add(Kit.Text(g.OwnerName(pr.Owner) + " · " + Defs.BandNames[Mathf.Clamp(pr.Band, 0, 2)] + " · " + Game.Money(pr.Price), Theme.FsTiny, col));
+                row.Add(name);
+                var bar = new Kit.Bar(col, me ? 18 : 12, Theme.Raised);
+                bar.style.flexGrow = 1;
+                row.Add(bar);
+                var v = Kit.Display(Game.Units(u), Theme.Fs, me ? Theme.Text : Theme.TextDim, true);
+                v.style.width = 90; v.style.unityTextAlign = TextAnchor.MiddleRight;
+                row.Add(v);
+                float target = (float)u / max;
+                if (instant) bar.SetValue(target);
+                else Tween.To(0.6f, k => bar.SetValue(target * k), Tween.OutCubic, null, 0.25f + 0.07f * i, bar);
+                var prod = pr; long units = u;
+                Kit.Tip(row, () => prod.Name + " (" + g.OwnerName(prod.Owner) + "): " + Game.Units(units) + " units in " + rep.Year + ", " + Game.Units(prod.Units) + " since launch. Rated " + (prod.Review != null ? prod.Review.R.ToString("0.0") : "—") + ".");
+                list.Add(row);
+            }
+            if (rows.Count > n) list.Add(Kit.Dim("+ " + (rows.Count - n) + " more with smaller sales.", Theme.FsSmall));
+            p.Add(list);
+            return p;
+        }
+
+        private static VisualElement PageRatings(Game g, YearReport rep, bool instant)
+        {
+            var p = Kit.Col(20);
+            var launched = new List<Product>();
+            var byBand = new List<double>[3] { new List<double>(), new List<double>(), new List<double>() };
+            foreach (var pr in g.S.Products)
+            {
+                if (pr.Review == null || pr.LaunchWeek < 0 || Market.YearOf(pr.LaunchWeek) != rep.Year) continue;
+                byBand[Mathf.Clamp(pr.Band, 0, 2)].Add(pr.Review.R);
+                if (pr.Owner < 0) launched.Add(pr);
+            }
+            p.Add(PageTitle("Page 3 · ratings", "Against the field", launched.Count == 0 ? "You launched nothing in " + rep.Year + ". The field moved on without you." : "Each launch against the median rating of every handset launched in its band this year."));
+            var list = Kit.Col(18);
+            int i = 0;
+            foreach (var pr in launched)
+            {
+                int band = Mathf.Clamp(pr.Band, 0, 2);
+                double med = byBand[band].Count > 0 ? Market.Median(byBand[band]) : pr.Review.R;
+                double r = pr.Review.R;
+                var row = Kit.Row(16);
+                var nm = Kit.Col(0);
+                nm.style.width = 300;
+                nm.Add(Kit.Strong(pr.Name, Theme.Fs));
+                nm.Add(Kit.Dim(Defs.BandNames[band] + " · launched " + Game.DateString(pr.LaunchWeek), Theme.FsTiny));
+                row.Add(nm);
+                var bar = new Kit.Bar(Theme.RatingColor(r), 16, Theme.Raised);
+                bar.style.flexGrow = 1;
+                bar.SetMarker((float)(med / 10));
+                row.Add(bar);
+                var rv = Kit.Display(r.ToString("0.0"), Theme.FsBig, Theme.RatingColor(r), true);
+                rv.style.width = 60; rv.style.unityTextAlign = TextAnchor.MiddleRight;
+                row.Add(rv);
+                double d = r - med;
+                var dl = Kit.Display((d >= 0 ? "+" : "−") + Math.Abs(d).ToString("0.0") + " vs median", Theme.FsSmall, d >= 0 ? Theme.Lime : Theme.Red);
+                dl.style.width = 150;
+                row.Add(dl);
+                float target = (float)(r / 10);
+                if (instant) bar.SetValue(target);
+                else Tween.To(0.7f, k => bar.SetValue(target * k), Tween.OutCubic, null, 0.3f + 0.12f * i, bar);
+                int cnt = byBand[band].Count;
+                Kit.Tip(row, () => pr.Name + " rated " + r.ToString("0.0") + ". The white line is the " + Defs.BandNames[band] + " median, " + med.ToString("0.0") + ", across " + cnt + " launches in " + rep.Year + ".");
+                list.Add(row);
+                i++;
+            }
+            p.Add(list);
+            return p;
+        }
+
+        private static VisualElement PageNextYear(Game g, YearReport rep, int index)
+        {
+            var p = Kit.Col(20);
+            p.Add(PageTitle("Page 4 · next year", (rep.Year + 1) + " ahead", "What changes when the calendar turns."));
+            var row = Kit.Row(Theme.Gap, Align.Stretch);
+
+            var card = Kit.Card(24);
+            card.style.flexGrow = 1; card.style.flexBasis = 0;
+            card.style.borderTopWidth = 3; card.style.borderTopColor = Theme.Amber;
+            card.Add(Kit.Caps("Next year", Theme.Amber));
+            card.Add(Kit.Fixed(-1, 10));
+            if (rep.Notes.Count == 0) card.Add(Kit.Text("No new must-haves and no research tiers open next year. A year to polish what you have.", Theme.Fs, Theme.TextDim));
+            int k = 0;
+            foreach (var n in rep.Notes)
+            {
+                var line = Kit.Row(12);
+                line.style.marginBottom = 10;
+                bool must = n.StartsWith("From ");
+                line.Add(new Icon(must ? IconKind.Warn : IconKind.Flask, 22, must ? Theme.Warn : Theme.Teal));
+                var t = Kit.Text(n, Theme.Fs);
+                t.style.flexShrink = 1;
+                line.Add(t);
+                Kit.Tip(line, () => must ? "A must-have: devices in those bands without it lose rating points from then on." : "A research tier whose date gate opens. Start it from the Research screen.");
+                card.Add(line);
+                Tween.SlideIn(line, 30, 0.3f, 0.2f + 0.08f * k++);
+            }
+            row.Add(card);
+
+            var side = Kit.Col(Theme.Gap);
+            side.style.width = 520;
+            var aw = Kit.Card(20);
+            aw.Add(Kit.Caps("Awards"));
+            aw.Add(Kit.Fixed(-1, 8));
+            if (rep.Awards.Count == 0) aw.Add(Kit.Text("No trophies this year.", Theme.Fs, Theme.TextDim));
+            foreach (var a in rep.Awards)
+            {
+                var l = Kit.Row(10);
+                l.Add(new Icon(IconKind.Trophy, 22, Theme.Amber));
+                l.Add(Kit.Text(a, Theme.Fs));
+                aw.Add(l);
+            }
+            side.Add(aw);
+            var rv = Kit.Card(20);
+            rv.Add(Kit.Caps("Rivals to watch"));
+            rv.Add(Kit.Fixed(-1, 8));
+            for (int i = 0; i < g.S.Rivals.Count && i < Defs.Rivals.Length; i++)
+            {
+                var rs = g.S.Rivals[i];
+                if (rs.Bankrupt) continue;
+                var l = Kit.Row(10);
+                l.style.marginBottom = 6;
+                l.Add(Kit.Dot(Theme.OwnerColor(i, 0), 10));
+                l.Add(Kit.Strong(Defs.Rivals[i].Name, Theme.FsSmall));
+                l.Add(Kit.Spacer());
+                l.Add(Kit.Dim(rs.NextRelease > g.S.Week ? "next model " + Season(rs.NextRelease) : "a model is due any week", Theme.FsSmall));
+                var def = Defs.Rivals[i];
+                Kit.Tip(l, () => def.Name + ", " + def.Personality.ToLowerInvariant() + ". " + def.Reaction + ".");
+                rv.Add(l);
+            }
+            side.Add(rv);
+            row.Add(side);
+            p.Add(row);
+            return p;
+        }
+
+        private static string Season(int week)
+        {
+            int w = Market.WeekOfYear(week);
+            string s = w <= 13 ? "early" : w <= 26 ? "in spring" : w <= 39 ? "in summer" : "late";
+            return s + " " + Market.YearOf(week);
+        }
+    }
+}

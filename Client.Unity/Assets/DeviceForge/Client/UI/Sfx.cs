@@ -11,14 +11,29 @@ namespace DeviceForge.Client.UI
         public static AudioSource Source;
         public static float Volume = 0.6f;
         public static System.Func<string, AudioClip> Clip;
+        private static AudioSource _pitched;
 
         private static void Play(string name, float vol = 1f, float pitch = 1f)
         {
             if (Source == null || Clip == null) return;
             var c = Clip(name);
             if (c == null) return;
-            Source.pitch = pitch;
-            Source.PlayOneShot(c, vol * Volume);
+            var src = Source;
+            if (!Mathf.Approximately(pitch, 1f))
+            {
+                // pitch is per source: a pitched tick on the shared source would bend a fanfare still ringing
+                if (_pitched == null)
+                {
+                    _pitched = Source.gameObject.AddComponent<AudioSource>();
+                    _pitched.playOnAwake = false;
+                    _pitched.spatialBlend = Source.spatialBlend;
+                    _pitched.outputAudioMixerGroup = Source.outputAudioMixerGroup;
+                }
+                src = _pitched;
+            }
+            else Source.pitch = 1f;
+            src.pitch = pitch;
+            src.PlayOneShot(c, vol * Volume);
         }
 
         public static void Click() { Play("click", 0.5f); }

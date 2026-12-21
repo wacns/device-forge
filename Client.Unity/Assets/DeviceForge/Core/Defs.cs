@@ -82,6 +82,7 @@ namespace DeviceForge.Core
         public int CadenceWeeks;
         public double LagYears;
         public double ValueFloor;     // minimum x (value ratio) the rival prices to
+        public double ValueCeiling = 99; // maximum x: above it the rival raises its price within the band (M1 tuning)
         public double StartCash;
         public double LaunchP;        // p_launch of its usual venue
         public double LaunchCost;
@@ -354,13 +355,13 @@ namespace DeviceForge.Core
         public static readonly RivalDef[] Rivals =
         {
             new RivalDef { Name = "Kobbel", Short = "K", Personality = "Budget brawler", Color = 0xE0603A, BandWeight = new[] { 0.7, 0.3, 0.0 },
-                Ambition = 0.85, Markup = 1.35, CadenceWeeks = 20, LagYears = 1.5, ValueFloor = 1.1, StartCash = 3_000_000, LaunchP = 0.02, LaunchCost = 25_000, MarketingShare = 0.04,
+                Ambition = 0.85, Markup = 1.35, CadenceWeeks = 20, LagYears = 1.5, ValueFloor = 1.1, ValueCeiling = 1.15, StartCash = 3_000_000, LaunchP = 0.02, LaunchCost = 25_000, MarketingShare = 0.04,
                 Reaction = "Cuts price 12% on share loss; starts a price war when undercut" },
             new RivalDef { Name = "Vantine Atelier", Short = "Sola ", Personality = "Premium design house", Color = 0xD9C8A9, BandWeight = new[] { 0.0, 0.3, 0.7 },
-                Ambition = 1.15, AmbitionAxis = Axis.Build, AxisBoost = 0.08, Markup = 2.2, CadenceWeeks = 52, LagYears = 0.5, ValueFloor = 0.85, StartCash = 5_000_000, LaunchP = 0.04, LaunchCost = 150_000, MarketingShare = 0.08,
+                Ambition = 1.15, AmbitionAxis = Axis.Build, AxisBoost = 0.08, Markup = 2.2, CadenceWeeks = 52, LagYears = 0.5, ValueFloor = 0.85, ValueCeiling = 0.90, StartCash = 5_000_000, LaunchP = 0.04, LaunchCost = 150_000, MarketingShare = 0.08,
                 Reaction = "Never cuts price; answers with a special edition" },
             new RivalDef { Name = "Echoline", Short = "E", Personality = "Fast follower", Color = 0x7A8CA3, BandWeight = new[] { 0.3, 0.5, 0.2 },
-                Ambition = 0.95, Markup = 1.6, CadenceWeeks = 26, LagYears = 0.8, ValueFloor = 1.0, StartCash = 3_000_000, LaunchP = 0.02, LaunchCost = 25_000, MarketingShare = 0.05,
+                Ambition = 0.95, Markup = 1.6, CadenceWeeks = 26, LagYears = 0.8, ValueFloor = 1.0, ValueCeiling = 1.00, StartCash = 3_000_000, LaunchP = 0.02, LaunchCost = 25_000, MarketingShare = 0.05,
                 Reaction = "Clones your best seller 12-16 weeks later at 90% of your price" },
         };
 
@@ -392,7 +393,7 @@ namespace DeviceForge.Core
             new LoanDef { Name = "Large", Amount = 15_000_000, Rate = 0.12, Years = 5, MinRevenue = 30_000_000 },
         };
         public const double OverdraftRate = 0.18;
-        public const double OverdraftFloorMin = 750_000;
+        public const double OverdraftFloorMin = 500_000;
         public const int InsolvencyWeeks = 8;
 
         // Production (§9).

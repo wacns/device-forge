@@ -17,7 +17,8 @@ namespace DeviceForge.Core
             int lagWeeks = (int)(def.LagYears * 52);
             int y = Market.YearOf(Math.Max(0, week));
 
-            // ---- band
+            // ---- band: ranked by weight x opportunity (§7.5 step 1)
+            var bandScore = new double[] { -1, -1, -1 };
             Band band;
             if (cloneOf != null) band = (Band)cloneOf.Band;
             else
@@ -37,6 +38,7 @@ namespace DeviceForge.Core
                     double leaderShare = total > 0 ? leader / total : 0;
                     double opp = Market.Demand((Band)b, Math.Max(0, week)) * (1 - leaderShare) / (1 + own);
                     double score = def.BandWeight[b] * opp * _rng.Range(0.8, 1.2);
+                    bandScore[b] = score;
                     if (score > best) { best = score; band = (Band)b; }
                 }
             }
@@ -46,6 +48,7 @@ namespace DeviceForge.Core
             int st = Frontier(TrackId.Silicon, week - lagWeeks), rt = Frontier(TrackId.Radio, week - lagWeeks);
             int dt = Frontier(TrackId.Display, week - lagWeeks), ct = Frontier(TrackId.Cells, week - lagWeeks);
             if (rival == 2 && cloneOf == null) { } // Echoline: nothing special unless cloning
+        retry:
             var med = starting ? MedFallback(band, y) : Medians(band);
             var omega = Market.Omega(band, Market.FracYear(Math.Max(0, week)));
             if (def.AmbitionAxis.HasValue)
@@ -59,7 +62,9 @@ namespace DeviceForge.Core
             if (cloneOf != null) target = Rating.Qx(cloneOf.Axis, med, omega) * _rng.Range(0.95, 1.0);
 
             // ---- sampled search
-            Design bestD = null; BenchResult bestB = null; double bestCost = double.MaxValue, bestQx = -1; bool bestHits = false;
+            // The designer stops buying points once qx reaches the target (§7.5 step 3): a sample on
+            // target (within +10%) beats one far over it, which beats one under it.
+            Design bestD = null; BenchResult bestB = null; double bestCost = double.MaxValue, bestQx = -1; bool bestHits = false; int bestRank = -1;
             double refPrice = Market.Ref(band, y);
             for (int it = 0; it < 90; it++)
             {
@@ -84,11 +89,52 @@ namespace DeviceForge.Core
                 var b = Bench.Evaluate(d, tc);
                 if (!b.Legal) continue;
                 double qx = Rating.Qx(b.Axis, med, omega);
-                bool hits = qx >= target;
-                bool better = hits ? (!bestHits || b.UnitCost < bestCost) : (!bestHits && qx > bestQx);
-                if (better) { bestD = d; bestB = b; bestCost = b.UnitCost; bestQx = qx; bestHits = hits; }
+                int rank = qx < target ? 0 : qx <= target * 1.10 ? 2 : 1;
+                bool better = rank != bestRank ? rank > bestRank
+                    : rank == 2 ? b.UnitCost < bestCost
+                    : rank == 1 ? qx < bestQx
+                    : qx > bestQx;
+                if (better) { bestD = d; bestB = b; bestCost = b.UnitCost; bestQx = qx; bestHits = rank > 0; bestRank = rank; }
+            }
+            // Far over target: take points back where they cost money (clock, screen, thickness, extras)
+            // while qx stays at or above the target, so a budget brand ships a budget device.
+            if (bestRank == 1)
+            {
+                for (int it = 0; it < 24 && bestQx > target * 1.10; it++)
+                {
+                    var d = bestD.Clone();
+                    switch (_rng.Int(0, 5))
+                    {
+                        case 0: d.Clock = Math.Max(Defs.MinClock, d.Clock - 0.05); break;
+                        case 1: d.Diagonal = Math.Max(Defs.MinDiagonal, d.Diagonal - 0.1); break;
+                        case 2: d.T = Math.Max(Defs.TMin(tc.AssemblyTier), d.T - 1); break;
+                        case 3: d.H = Math.Max(Defs.HMin, d.H - 4); break;
+                        default:
+                            int extra = d.Parts.FindLastIndex(pl => pl.Kind >= (int)PartKind.Audio);
+                            if (extra >= 0) d.Parts.RemoveAt(extra);
+                            break;
+                    }
+                    if (!Bench.AutoArrange(d, tc)) continue;
+                    if (d.Diagonal > Bench.MaxDiagonal(d, dt)) continue;
+                    var b = Bench.Evaluate(d, tc);
+                    if (!b.Legal || b.UnitCost > bestCost) continue;
+                    double qx = Rating.Qx(b.Axis, med, omega);
+                    if (qx < target) continue;
+                    bestD = d; bestB = b; bestCost = b.UnitCost; bestQx = qx;
+                }
+            }
+
+            // A band the rival cannot build for (its best try is far below the band's medians) is
+            // skipped for the next-best band it sells in: a premium house does not ship a 0.7 Flagship.
+            if ((bestD == null || !bestHits && bestQx < RivalMinQx) && cloneOf == null)
+            {
+                bandScore[(int)band] = -1;
+                int next = -1;
+                for (int b = 0; b < 3; b++) if (bandScore[b] > 0 && (next < 0 || bandScore[b] > bandScore[next])) next = b;
+                if (next >= 0) { band = (Band)next; goto retry; }
             }
             if (bestD == null) return null;
+            if (cloneOf != null && bestQx < RivalMinQx) return null;
 
             // ---- price
             double price = bestB.UnitCost * def.Markup;
@@ -99,9 +145,12 @@ namespace DeviceForge.Core
             double qxBand = Rating.Qx(bestB.Axis, med, Market.Omega(band, Market.FracYear(Math.Max(0, week))));
             double x = (qxBand / price) / vmed;
             if (x < def.ValueFloor) price = qxBand / (def.ValueFloor * vmed);
+            else if (x > def.ValueCeiling && band != Band.Flagship) price = Math.Min(hi, qxBand / (def.ValueCeiling * vmed));   // no rival leaves that much margin on the table
             if (cloneOf != null) price = Math.Min(price, cloneOf.Price * 0.9);
+            price = Math.Max(lo, price);                       // the value floor never pushes it out of the band it was built for
             price = Math.Max(price, bestB.UnitCost * 1.15);
-            price = Math.Round(price) - 0.01;
+            double shelf = Math.Round(price) - 0.01;           // a shelf price ($249.99), unless that drops it a band
+            price = shelf >= lo ? shelf : Math.Ceiling(lo);
             if (price < 9) price = 9.99;
 
             int serial = rs.SerialNo++;
@@ -141,6 +190,9 @@ namespace DeviceForge.Core
             return prod;
         }
 
+        /// <summary>A rival only builds for a band if its designer can reach this quality index there (§7.5 builder call, tuned in M1).</summary>
+        public const double RivalMinQx = 0.80;
+
         private static double[] MedFallback(Band b, int year)
         {
             var m = new double[5];
@@ -171,7 +223,8 @@ namespace DeviceForge.Core
                     rs.CloneDue = -1;
                     if (target != null && OnSale(target))
                     {
-                        RivalDesign(i, S.Week, false, target);
+                        // a clone it cannot build well (far under the band's medians) becomes an ordinary release
+                        if (RivalDesign(i, S.Week, false, target) == null) RivalDesign(i, S.Week, false);
                         rs.NextRelease = S.Week + (int)(def.CadenceWeeks * _rng.Range(0.8, 1.2));
                         continue;
                     }

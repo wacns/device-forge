@@ -126,7 +126,8 @@ namespace DeviceForge.Core
         /// <summary>The highest tier whose date gate has passed at the given week.</summary>
         public static int Frontier(TrackId t, int week)
         {
-            int y = Market.YearOf(Math.Max(0, week));
+            if (week < 0) return 1;   // before Jan 2000 only tier 1 exists (a lagged rival sees the world as it was)
+            int y = Market.YearOf(week);
             int best = 1;
             foreach (var td in Defs.TiersOf(t)) if (td.Year <= y) best = Math.Max(best, td.Tier);
             return best;
@@ -162,6 +163,9 @@ namespace DeviceForge.Core
         /// Products that count toward the live medians of a band: launched after the game started,
         /// in the last 52 weeks, in that band (§7.2 builder call).
         /// </summary>
+        /// <summary>How many launches feed the live shelf medians for a band (fewer than 3: formula fallback).</summary>
+        public int CountedLaunches(Band b) { return Counted(b, -1).Count; }
+
         private List<Product> Counted(Band b, int excludeId)
         {
             var list = new List<Product>();
@@ -182,7 +186,7 @@ namespace DeviceForge.Core
             var med = new double[5];
             for (int k = 0; k < 5; k++)
             {
-                if (counted.Count < 3) med[k] = Market.FallbackMedian(b, k, FracYear);
+                if (counted.Count < 3) med[k] = Market.FallbackMedian(b, k, Year);
                 else
                 {
                     var xs = new List<double>();
