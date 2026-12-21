@@ -1,5 +1,74 @@
-.screen { flex-grow: 1; background-color: rgb(16, 18, 24); padding: 48px; }
-.stage { width: 900px; height: 900px; align-self: center; }
-.side { flex-grow: 1; justify-content: center; padding-left: 48px; }
-.title { font-size: 96px; color: rgb(240, 242, 248); }
-.sub { font-size: 30px; color: rgb(255, 176, 46); margin-top: 16px; }
+/* Solderline UI. Colours mirror Client/UI/Theme.cs (GAME_DESIGN §14.2). Layout is mostly inline (Kit.cs);
+   this sheet carries interaction states, which UI Toolkit only offers through selectors. */
+
+.df-root { flex-grow: 1; background-color: rgb(16, 19, 23); color: rgb(232, 236, 241); }
+
+/* ---- buttons */
+.df-btn {
+    flex-direction: row; align-items: center; justify-content: center;
+    height: 44px; padding-left: 18px; padding-right: 18px; margin: 0;
+    border-radius: 10px; border-width: 1px;
+    background-color: rgb(35, 41, 51); border-color: rgb(49, 57, 69);
+    color: rgb(232, 236, 241); font-size: 17px;
+    transition-property: background-color, border-color, translate, scale;
+    transition-duration: 0.12s, 0.12s, 0.12s, 0.08s;
+    transition-timing-function: ease-out-cubic;
+}
+.df-btn:hover { background-color: rgb(43, 50, 62); border-color: rgb(70, 80, 95); translate: 0 -1px; }
+.df-btn:active { scale: 0.97 0.97; }
+.df-btn:disabled { opacity: 0.4; }
+.df-btn--primary { background-color: rgb(255, 176, 46); border-color: rgb(255, 196, 90); color: rgb(24, 20, 12); -unity-font-style: bold; }
+.df-btn--primary:hover { background-color: rgb(255, 192, 84); border-color: rgb(255, 214, 140); }
+.df-btn--ghost { background-color: rgba(0, 0, 0, 0); border-color: rgba(0, 0, 0, 0); color: rgb(140, 150, 163); }
+.df-btn--ghost:hover { background-color: rgb(35, 41, 51); color: rgb(232, 236, 241); }
+.df-btn--danger { border-color: rgb(140, 55, 50); color: rgb(255, 120, 108); }
+.df-btn--danger:hover { background-color: rgb(70, 32, 32); }
+.df-btn--small { height: 32px; padding-left: 12px; padding-right: 12px; font-size: 14px; border-radius: 8px; }
+.df-btn--selected { border-color: rgb(255, 176, 46); background-color: rgb(52, 44, 30); }
+
+/* ---- rail */
+.df-rail-btn {
+    width: 56px; height: 56px; margin-bottom: 6px; border-radius: 12px; align-items: center; justify-content: center;
+    background-color: rgba(0, 0, 0, 0);
+    transition-property: background-color; transition-duration: 0.12s;
+}
+.df-rail-btn:hover { background-color: rgb(35, 41, 51); }
+.df-rail-btn--active { background-color: rgb(43, 50, 62); }
+
+/* ---- cards */
+.df-card {
+    background-color: rgb(26, 30, 36); border-radius: 12px; border-width: 1px; border-color: rgb(40, 47, 57);
+    padding: 18px;
+}
+.df-card--hover { transition-property: translate, border-color; transition-duration: 0.12s; }
+.df-card--hover:hover { translate: 0 -2px; border-color: rgb(70, 80, 95); }
+.df-card--selected { border-color: rgb(255, 176, 46); }
+
+/* ---- tabs */
+.df-tab { padding: 8px 16px; border-radius: 8px; color: rgb(140, 150, 163); font-size: 16px; margin-right: 4px; }
+.df-tab:hover { color: rgb(232, 236, 241); background-color: rgb(35, 41, 51); }
+.df-tab--active { color: rgb(16, 19, 23); background-color: rgb(232, 236, 241); }
+
+/* ---- sliders */
+.df-slider { margin: 0; }
+.df-slider #unity-tracker { background-color: rgb(49, 57, 69); border-width: 0; height: 6px; margin-top: -3px; border-radius: 3px; }
+.df-slider #unity-dragger { background-color: rgb(255, 176, 46); border-width: 0; width: 20px; height: 20px; margin-top: -10px; border-radius: 10px; }
+.df-slider #unity-dragger-border { display: none; }
+.df-slider > .unity-base-field__label { display: none; }
+
+/* ---- text field */
+.df-field > .unity-base-field__label { display: none; }
+.df-field #unity-text-input { background-color: rgb(16, 19, 23); border-color: rgb(49, 57, 69); border-radius: 8px; color: rgb(232, 236, 241); font-size: 18px; padding: 8px; }
+
+/* ---- scroll views */
+.df-scroll .unity-scroller--vertical { width: 8px; }
+.df-scroll .unity-scroller--vertical .unity-base-slider__dragger { background-color: rgb(60, 68, 80); border-width: 0; border-radius: 4px; width: 6px; }
+.df-scroll .unity-scroller--vertical .unity-base-slider__tracker { background-color: rgba(0, 0, 0, 0); border-width: 0; }
+.df-scroll .unity-scroller__low-button, .df-scroll .unity-scroller__high-button { display: none; }
+
+/* ---- list rows */
+.df-row { flex-direction: row; align-items: center; padding: 10px 12px; border-radius: 8px; }
+.df-row:hover { background-color: rgb(35, 41, 51); }
+
+/* ---- tooltip */
+.df-tip { position: absolute; background-color: rgb(43, 50, 62); border-color: rgb(70, 80, 95); border-width: 1px; border-radius: 8px; padding: 10px 12px; max-width: 420px; font-size: 15px; color: rgb(232, 236, 241); }

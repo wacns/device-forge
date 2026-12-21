@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compile-checks the Unity client code outside the editor (fast, can run in parallel).
+       The real build is tools/shot.ps1; this only catches C# errors. Needs one Unity build first
+       so Library/ScriptAssemblies exists. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>CS0618;CS0649;CS0414;CS0169;MSB3277;CS1701;CS1702</NoWarn>
+    <UnityManaged>C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Data\Managed\UnityEngine</UnityManaged>
+    <Scripts>..\..\Client.Unity\Library\ScriptAssemblies</Scripts>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Client.Unity\Assets\DeviceForge\Core\**\*.cs" LinkBase="Core" />
+    <Compile Include="..\..\Client.Unity\Assets\DeviceForge\Client\**\*.cs" LinkBase="Client" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="$(UnityManaged)\*.dll" Private="false" />
+    <Reference Include="$(Scripts)\Unity.InputSystem.dll" Private="false" />
+    <Reference Include="$(Scripts)\Unity.RenderPipelines.Core.Runtime.dll" Private="false" />
+    <Reference Include="$(Scripts)\Unity.RenderPipelines.Universal.Runtime.dll" Private="false" />
+  </ItemGroup>
+</Project>

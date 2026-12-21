@@ -7,7 +7,8 @@ param(
     [string[]]$Args = @(),
     [int]$Width = 1600,
     [int]$Height = 900,
-    [string]$Out = 'smoke'
+    [string]$Out = 'smoke',
+    [int]$TimeoutSec = 240
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -32,7 +33,13 @@ $dir = Join-Path $logs $Out
 if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
 New-Item -ItemType Directory -Force $dir | Out-Null
 $playerArgs = @('-smoke', "`"$dir`"", '-logFile', "`"$dir\player.log`"", '-screen-width', "$Width", '-screen-height', "$Height", '-screen-fullscreen', '0') + $Args
-$p = Start-Process -FilePath $exe -ArgumentList $playerArgs -Wait -PassThru
+$p = Start-Process -FilePath $exe -ArgumentList $playerArgs -PassThru
+if (-not $p.WaitForExit($TimeoutSec * 1000)) {
+    Write-Host "PLAYER TIMED OUT after $TimeoutSec s; killing it"
+    Stop-Process -Id $p.Id -Force
+    Select-String -Path "$dir\player.log" -Pattern 'Exception' -Context 0,6 | Select-Object -First 3 | ForEach-Object { Write-Host $_ }
+    exit 2
+}
 Write-Host "player exit=$($p.ExitCode)"
 Get-ChildItem $dir -Filter *.png | ForEach-Object { Write-Host "   $($_.FullName)" }
 if (Test-Path "$dir\smoke_result.json") { Get-Content "$dir\smoke_result.json" }
