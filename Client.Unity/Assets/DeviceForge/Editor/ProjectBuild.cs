@@ -58,6 +58,7 @@ namespace DeviceForge.EditorTools
             panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
             panel.match = 0.5f;
             panel.scale = 1f;
+            panel.forceGammaRendering = false;
             EditorUtility.SetDirty(panel);
 
             var style = AssetDatabase.LoadAssetAtPath<StyleSheet>(Root + "/UI/Main.uss");
@@ -153,6 +154,9 @@ namespace DeviceForge.EditorTools
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.resizableWindow = true;
             PlayerSettings.runInBackground = true;
+            // UI Toolkit blends in the project colour space. In Linear, a 4% glow over near-black UI
+            // reads as ~20% (measured): the whole UI is authored for gamma blending, like CSS.
+            PlayerSettings.colorSpace = ColorSpace.Gamma;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
 
             AssetDatabase.SaveAssets();
