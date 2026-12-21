@@ -1,0 +1,3 @@
+.screen { flex-grow: 1; background-color: rgb(14, 17, 28); align-items: center; justify-content: center; }
+.title { font-size: 72px; color: rgb(240, 244, 255); -unity-font-style: bold; }
+.sub { font-size: 36px; color: rgb(120, 200, 255); margin-top: 24px; }
