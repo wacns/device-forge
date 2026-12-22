@@ -55,7 +55,8 @@ def heads(n, seed=1, s=.085, y=-.1):
     r = np.random.RandomState(seed); sk = ('#F0C3A0', '#9A623F', '#5A3420', '#D9A07A', '#C98A5E'); hr = ('#241A1C', '#D9A441', '#E9E6F2', '#8E4A2A', '#3A2A3A'); sh = (CORAL, TEAL, GOLD, VIOLET, SKY, LIME, PINK); g = G()
     for i in range(n):
         x = (i - (n - 1) / 2) * s * 2.15; k, j, q = r.randint(5), r.randint(5), r.randint(7); dy = .02 * (i % 2)
-        g += egg(s * 1.05, s * .9, .02).at(x, y - s * 1.0 + dy, .0).m(sh[(q + i) % 7]) + ball(s).at(x, y + s * .7 + dy, 0).m(hr[(j + i) % 5]) + egg(s * .82, s * .85, s * .6).at(x, y + s * .5 + dy, s * .55).m(sk[(k + i) % 5]) + many(*[ball(s * .13).at(x + e * s * .3, y + s * .55 + dy, s * 1.12) for e in (-1, 1)]).m(INK)
+        disc = lambda r, x, y, z, ry=None: egg(r, ry or r, .012).at(x, y, z); h = y + s * .6 + dy
+        g += disc(s * 1.05, x, y - s * 1.0 + dy, .0, s * .9).m(sh[(q + i) % 7]) + disc(s * 1.02, x, h + s * .12, .006).m(hr[(j + i) % 5]) + disc(s * .8, x, h - s * .1, .016, s * .82).m(sk[(k + i) % 5]) + many(*[egg(s * .12, s * .16, .008).at(x + e * s * .3, h - s * .05, .027) for e in (-1, 1)]).m(INK) + arc(s * .28, s * .06, 55).rot(0, 0, 180).at(x, h - s * .12, .026).m('#8C3B3B')
     return g
 def sunpic(s=1.): return (cyl(.07, .01, .005).rot(90).at(.1, .08, 0).m('#FFE27A', glow=.6) + egg(.24, .13, .012).at(-.12, -.2, .004).m('#4DB85A') + egg(.2, .1, .012).at(.17, -.2, .008).m('#2F9A4C')).sc(s)
 def flowerpic(c=PINK): return many(*[ball(.055).at(x, .05 + y, 0) for x, y in around(6, .08)]).m(c) + ball(.05).at(0, .05, .03).m(GOLD) + cap((0, -.03, -.01), (0, -.22, -.01), .015).m('#2F9A4C')
@@ -172,8 +173,8 @@ def book_photos():
     hs = lambda c, r: (box(.17, .1, .02, .01).at(0, -.02, 0).m(c) + prism([(-.21, 0), (.21, 0), (0, .13)], .02, .01).at(0, .08, 0).m(r) + box(.06, .07, .02, .01).at(0, -.05, .015).m('#FFB45E', glow=.4)).at(0, .08, 0)
     tw = (box(.09, .2, .02, .01).at(-.06, .03, 0) + box(.07, .13, .02, .01).at(.12, -.04, 0)).m('#E8FBFF', glow=.35)
     P = lay(photo('#5A4A9E', .42, .3, hs(CORAL, '#33406E').at(-.18, .06, -.01) + heads(3, 2, .07, -.12).at(.1, 0, 0)), -2.0, -.42, 6) + lay(photo('#D9694E', .42, .3, heads(4, 5, .08, -.08)), -.73, -.36, -4) + lay(photo('#8FC0EC', .42, .3, heads(5, 7, .07, -.08)), -1.36, .47, 3) + \
-        lay(photo('#5B4FB8', .42, .3, heads(5, 9, .072, -.1) + heads(4, 4, .06, .08).at(0, .02, -.03)), .73, -.36, 4) + lay(photo('#7FCB9A', .42, .3, tw.at(-.2, .1, -.01) + heads(4, 12, .072, -.12).at(.05, 0, 0)), 2.0, -.42, -6)
-    big = lay(photo('#FFC27A', .5, .34, heads(6, 21, .075, -.12) + heads(5, 15, .066, .06).at(0, .02, -.03)), 1.38, .48, -3) + many(*[spark(.09).at(x, y, z) for x, y, z in ((.45, .62, -.75), (2.05, .62, -.8))])
+        lay(photo('#5B4FB8', .42, .3, heads(5, 9, .072, -.1) + heads(4, 4, .06, .08).at(0, .02, -.007)), .73, -.36, 4) + lay(photo('#7FCB9A', .42, .3, tw.at(-.2, .1, -.01) + heads(4, 12, .072, -.12).at(.05, 0, 0)), 2.0, -.42, -6)
+    big = lay(photo('#FFC27A', .5, .34, heads(6, 21, .075, -.12) + heads(5, 15, .066, .06).at(0, .02, -.007)), 1.38, .48, -3)
     ex = mug(TEAL).sc(1.1).at(-1.55, 0, -1.5) + pip('happy').sc(.78).at(2.35, 0, -1.55) + trophy().sc(.78).at(-2.5, 0, -1.5) + phone(CORAL).sc(.66).rot(-10, 10, 0).at(-.55, .38, -1.6) + touch('#7A4FE0', apps=9, full=True).sc(.66).rot(-10, -8, 0).at(.75, .4, -1.6)
     return floor('#8A4F3A', planks(.9, 2, .05, .8), rough=.4) + wall('#5A2F6E', -3.0) + pg + P + big + ex, dict(look=(0, .3, -.28), span=2.9, yaw=0, pitch=36, lamps=[((-1.0, 2.2, .4), '#FFD9A0', .7, 1.8)])
 @scene
