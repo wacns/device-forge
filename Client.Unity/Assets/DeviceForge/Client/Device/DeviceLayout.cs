@@ -40,14 +40,32 @@ namespace DeviceForge.Client
         public int Cols, Rows;
         public float BoardX, BoardY;     // top-left of the board grid (cell 8 mm)
 
-        public static DeviceLayout From(Design d)
+        // ---- slabs (touch and fold, docs/DEPTH.md §10)
+        public bool Slab, Fold;
+        public float Edge;               // how far the front glass stops short of the body edge
+        public float GlassR, ScreenR;    // corner radii of the glass and of the lit panel
+        public Rect HomeKey;             // empty when there is none
+        public Vector2 FrontCam;         // centre of the front camera
+        public float FrontCamD;          // 0 = none
+        public bool CamInScreen;         // the front camera sits in a hole in the panel
+        public Rect FaceBar;             // the face key's bar, empty when there is none
+        public float PowerY, VolumeY;    // side keys
+        public float SlideMm;            // how far a slider opens
+
+        public static DeviceLayout From(DeviceSpec s)
         {
             var L = new DeviceLayout();
-            L.W = Mathf.Clamp((float)d.W, 30, 90);
-            L.H = Mathf.Clamp((float)d.H, 70, 180);
-            L.T = Mathf.Clamp((float)d.T, 6, 32);
-            L.Input = Mathf.Clamp(d.Input, 0, 2);
-            L.DisplayTier = Mathf.Max(1, d.DisplayTier);
+            L.W = Mathf.Clamp(s.W, 30, 90);
+            L.H = Mathf.Clamp(s.H, 70, 180);
+            L.Input = Mathf.Clamp(s.Shape, 0, DeviceSpec.Fold);
+            L.DisplayTier = Mathf.Max(1, s.Screen);
+            L.Cols = Mathf.Max(1, Mathf.FloorToInt((L.W - 6f) / s.Cell));
+            L.Rows = Mathf.Max(1, Mathf.FloorToInt((L.H - 10f - s.Zone) / s.Cell));
+            L.BoardX = (L.W - L.Cols * s.Cell) * 0.5f;
+            L.BoardY = 5f;
+            if (s.IsSlab) { SlabFace(L, s); return L; }
+
+            L.T = Mathf.Clamp(s.T, 6, 32);
             L.Radius = Mathf.Min(L.W * 0.21f, 11f);
             L.Bevel = Mathf.Min(L.T * 0.26f, 4.6f);
             float m = L.Bevel + 1.4f;
@@ -55,15 +73,14 @@ namespace DeviceForge.Client
             float flatW = L.FlatR - L.FlatL;
 
             // ---- keypad zone at the bottom (§5.3 Input: 40 / 28 / 20 mm)
-            float zone = (float)Defs.InputZoneMm[L.Input];
+            float zone = s.Zone;
             L.KeypadTop = L.H - 5f - zone;
             L.Slider = L.Input == (int)InputKind.Slider;
             BuildKeypad(L, zone, flatW);
 
             // ---- screen: 3:4 portrait from the diagonal, in the upper part under a glass window
-            float diagMm = (float)d.Diagonal * 25.4f;
-            float sw = Mathf.Min(diagMm * (float)Defs.DisplayAspectW, flatW - 1.6f);
-            float sh = diagMm * (float)Defs.DisplayAspectH;
+            float sw = Mathf.Min(s.ScreenW, flatW - 1.6f);
+            float sh = s.ScreenH;
             float side = Mathf.Clamp((flatW + 2f - sw) * 0.5f, 0.8f, 2.4f);
             float gw = sw + side * 2f, gh = sh + 6.5f;
             float earY = L.FlatT + 2.2f;
@@ -88,15 +105,62 @@ namespace DeviceForge.Client
             if (gap >= 4.5f) { L.LogoD = Mathf.Min(3.2f, gap * 0.45f); L.Logo = new Vector2(L.W * 0.5f, L.Glass.yMax + gap * 0.5f); }
             else { L.LogoD = 2.2f; L.Logo = new Vector2(L.W * 0.5f + 9f, earY); }
 
-            // ---- board grid (§5.2) and the antenna over the radio
-            L.Cols = Bench.Cols(d); L.Rows = Bench.Rows(d);
-            L.BoardX = (L.W - L.Cols * (float)Defs.CellMm) * 0.5f;
-            L.BoardY = 5f;
+            // ---- the antenna stands over the radio
             float ax = L.W - L.Radius - 4f;
-            foreach (var p in d.Parts)
-                if (p.Kind == (int)PartKind.Radio && p.Y == 0) { ax = L.BoardX + (p.X + p.W * 0.5f) * (float)Defs.CellMm; break; }
+            foreach (var p in s.Parts)
+                if (p.Kind == (int)PartKind.Radio && p.Y == 0) { ax = L.BoardX + (p.X + p.W * 0.5f) * s.Cell; break; }
             L.AntennaX = Mathf.Clamp(ax, L.Radius + 3.6f, Mathf.Max(L.Radius + 3.6f, L.W - L.Radius - 3.6f));
+            if (L.Slider) L.SlideMm = Mathf.Min(30f, L.H * 0.29f);
             return L;
+        }
+
+        /// <summary>
+        /// The front of a slab: one sheet of glass over the whole face. The borders are whatever the screen
+        /// leaves free; Body 6 carries a round key, Body 7 a wide flat one, 8 and 9 none (rounded panel corners).
+        /// </summary>
+        private static void SlabFace(DeviceLayout L, DeviceSpec s)
+        {
+            int body = s.Body;
+            L.Slab = true; L.Fold = s.IsFold;
+            L.T = Mathf.Clamp(s.T, 4.5f, 20f);
+            L.Radius = body <= 6 ? 10f : body == 7 ? 8f : body == 8 ? 11f : 9.5f;
+            L.Bevel = body <= 6 ? Mathf.Min(L.T * 0.38f, 3.4f) : body == 7 ? 1f : body == 8 ? Mathf.Min(L.T * 0.34f, 2.5f) : 0.7f;
+            L.Edge = body <= 6 ? 1.8f : body == 7 ? 0.8f : body == 8 ? 1.1f : 0.7f;
+            L.GlassR = L.Radius - L.Edge;
+            L.Glass = Rect.MinMaxRect(L.Edge, L.Edge, L.W - L.Edge, L.H - L.Edge);
+            L.FlatL = L.Edge; L.FlatR = L.W - L.Edge; L.FlatT = L.Edge; L.FlatB = L.H - L.Edge;
+            L.KeypadTop = L.H;
+
+            float side = L.Edge + (body <= 6 ? 1.6f : body == 7 ? 1.1f : 0.9f);
+            float k = Mathf.Min(1f, Mathf.Min((L.W - 2 * side) / s.ScreenW, (L.H - 2 * side - (body <= 7 ? 9f : 0f)) / s.ScreenH));
+            float sw = s.ScreenW * k, sh = s.ScreenH * k, spare = L.H - sh;
+            float top = spare * (body <= 6 ? 0.42f : body == 7 ? 0.44f : 0.5f), bottom = spare - top;
+            L.Screen = new Rect((L.W - sw) * 0.5f, top, sw, sh);
+            L.ScreenR = body >= 8 ? Mathf.Max(1.5f, L.Radius - Mathf.Min((L.W - sw) * 0.5f, top)) : 0.4f;
+
+            float cx = L.W * 0.5f, earY = (L.Edge + top) * 0.5f;
+            bool roomy = top - L.Edge >= 4.5f;
+            L.Earpiece = roomy ? new Rect(cx - 5.5f, earY - 0.65f, 11f, 1.3f) : new Rect(cx - 6f, L.Edge + 0.25f, 12f, 0.55f);
+            if (body <= 7 && bottom - L.Edge >= 7f)
+            {
+                float room = bottom - L.Edge, ky = L.H - L.Edge - room * 0.5f;
+                if (body <= 6) { float d = Mathf.Min(10.5f, room * 0.68f); L.HomeKey = new Rect(cx - d * 0.5f, ky - d * 0.5f, d, d); }
+                else { float h = Mathf.Min(6f, room * 0.55f); L.HomeKey = new Rect(cx - 8f, ky - h * 0.5f, 16f, h); }
+            }
+            if (s.Has(DeviceSpec.KFrontCamera) || s.Has(DeviceSpec.KFaceKey))
+            {
+                bool face = s.Has(DeviceSpec.KFaceKey);
+                L.CamInScreen = !roomy;
+                float y = roomy ? earY : top + 4.4f;
+                L.FrontCamD = roomy ? 2.3f : 3.4f;
+                L.FrontCam = new Vector2(roomy ? cx - 10f : face ? cx + 5.4f : cx, y);
+                if (face) L.FaceBar = roomy ? new Rect(cx + 8f, y - 1.2f, 6f, 2.4f) : new Rect(cx - 8.6f, y - 2.3f, 17.2f, 4.6f);
+            }
+            L.LogoD = 6f;
+            L.Logo = new Vector2(cx, L.H * (L.Fold ? 0.66f : 0.44f));   // on the back
+            L.PowerY = L.H * (L.Fold ? 0.2f : 0.29f);
+            L.VolumeY = L.H * (L.Fold ? 0.33f : 0.25f);
+            L.AntennaX = cx;
         }
 
         private static void BuildKeypad(DeviceLayout L, float zone, float flatW)

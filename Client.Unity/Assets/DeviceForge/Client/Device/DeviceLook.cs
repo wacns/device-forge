@@ -100,6 +100,94 @@ namespace DeviceForge.Client
             m.SetFloat(Smoothness, metal ? 0.58f : 0.54f);
         }
 
+        // ------------------------------------------------------------------ slab finishes (docs/DEPTH.md §10)
+
+        /// <summary>The colour of the frame round a slab: plastic to Body 6, then metal that takes some of the shell colour.</summary>
+        public static Color FrameTint(int body, Color shell)
+        {
+            if (body <= 6) return shell;
+            if (body == 7) return Color.Lerp(new Color(0.80f, 0.81f, 0.84f), shell, 0.42f);
+            if (body == 8) return Color.Lerp(new Color(0.90f, 0.90f, 0.92f), shell, 0.22f);
+            return Color.Lerp(shell, new Color(0.62f, 0.60f, 0.57f), 0.4f);
+        }
+
+        /// <summary>Frame material: moulded plastic (6), brushed metal (7), polished metal (8), blasted tinted metal (9).</summary>
+        public static void Frame(Material m, int body, Color shell)
+        {
+            if (body <= 6) { Shell(m, shell); m.SetTexture(BaseMap, null); return; }
+            m.SetColor(BaseColor, FrameTint(body, shell));
+            m.SetTexture(BaseMap, body == 8 ? null : Brushed());
+            m.SetFloat(Metallic, body == 7 ? 0.5f : body == 8 ? 0.72f : 0.6f);
+            m.SetFloat(Smoothness, body == 7 ? 0.56f : body == 8 ? 0.8f : 0.5f);
+        }
+
+        /// <summary>Back panel: the metal of the frame (7), glossy glass over colour (8), frosted glass (9).</summary>
+        public static void Back(Material m, int body, Color shell)
+        {
+            m.SetColor(BaseColor, Color.Lerp(shell, Color.white, 0.06f));
+            m.SetTexture(BaseMap, Sheen());
+            m.SetFloat(Metallic, body >= 9 ? 0.2f : 0.12f);
+            m.SetFloat(Smoothness, body >= 9 ? 0.52f : 0.86f);
+        }
+
+        /// <summary>A plain metal or glass part: colour, metal and gloss only, so no new shader variant is needed.</summary>
+        public static void Plain(Material m, Color c, float metal, float gloss)
+        {
+            m.SetColor(BaseColor, c);
+            m.SetTexture(BaseMap, null);
+            m.SetFloat(Metallic, metal);
+            m.SetFloat(Smoothness, gloss);
+        }
+
+        private static Texture2D _brushed, _sheen;
+
+        /// <summary>Fine streaks that run round the frame (they vary along V only).</summary>
+        private static Texture2D Brushed()
+        {
+            if (_brushed != null) return _brushed;
+            const int w = 4, h = 256;
+            var px = new Color[w * h];
+            var rng = new System.Random(77);
+            float slow = 0.9f;
+            for (int y = 0; y < h; y++)
+            {
+                slow = Mathf.Lerp(slow, 0.9f + 0.1f * (float)rng.NextDouble(), 0.35f);
+                float v = Mathf.Clamp01(slow + 0.05f * ((float)rng.NextDouble() - 0.5f));
+                for (int x = 0; x < w; x++) px[y * w + x] = new Color(v, v, v, 1);
+            }
+            _brushed = new Texture2D(w, h, TextureFormat.RGBA32, true) { name = "BrushedMetal", wrapMode = TextureWrapMode.Clamp, anisoLevel = 4, hideFlags = HideFlags.DontSave };
+            _brushed.SetPixels(px); _brushed.Apply(true);
+            return _brushed;
+        }
+
+        /// <summary>Depth under a glass back: lighter at the top left, deeper at the bottom right, one soft band between.</summary>
+        private static Texture2D Sheen()
+        {
+            if (_sheen != null) return _sheen;
+            const int n = 64;
+            var px = new Color[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float d = (x + (n - 1 - y)) / (2f * (n - 1));       // 0 at the top left
+                    float band = Mathf.Exp(-(d - 0.42f) * (d - 0.42f) * 70f);
+                    float v = Mathf.Lerp(0.98f, 0.62f, d) + band * 0.16f;
+                    px[y * n + x] = new Color(Mathf.Clamp01(v), Mathf.Clamp01(v), Mathf.Clamp01(v + 0.02f), 1);
+                }
+            _sheen = new Texture2D(n, n, TextureFormat.RGBA32, true) { name = "GlassSheen", wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave };
+            _sheen.SetPixels(px); _sheen.Apply(true);
+            return _sheen;
+        }
+
+        /// <summary>Makes an alpha-blended picture material from the shipped shadow template (makers' portraits).</summary>
+        public static Material Picture(Material unlit)
+        {
+            var m = Template(ShadowResource, unlit, x => MakeTransparent(x, false));
+            m.name = "DevicePicture";
+            m.SetColor(BaseColor, Color.white);
+            return m;
+        }
+
         /// <summary>Keys contrast with the shell: silver rubber on dark shells, graphite rubber on light ones.</summary>
         public static bool LightLegends(Color shell)
         {

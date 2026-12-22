@@ -12,7 +12,7 @@ namespace DeviceForge.Client
     /// cached by their parameters, so a rebuild on every bench edit only re-points renderers.
     /// The live turntable and the thumbnail studio each own one.
     /// </summary>
-    public sealed class DeviceRig
+    public sealed partial class DeviceRig
     {
         /// <summary>Millimetres to scene units (a 115 mm phone is about 3.2 units tall).</summary>
         public const float S = 1f / 36f;
@@ -27,10 +27,13 @@ namespace DeviceForge.Client
             public Group Group;
             public Material Opaque;
             public int KeyOrder;
+            public Vector3 Base;     // where Build put it (the keypad-leaves move starts there)
         }
 
         public readonly Transform Root, Pivot, Ground;
         public DeviceLayout Layout { get; private set; }
+        /// <summary>What was built last (null before the first Build).</summary>
+        public DeviceSpec Spec { get; private set; }
         public float HeightUnits { get; private set; }
         public float WidthUnits { get; private set; }
 
@@ -51,6 +54,11 @@ namespace DeviceForge.Client
             Root.SetParent(parent, false);
             Pivot = new GameObject("Pivot").transform;
             Pivot.SetParent(Root, false);
+            _halfA = new GameObject("HalfA").transform;
+            _halfA.SetParent(Pivot, false);
+            _halfB = new GameObject("HalfB").transform;
+            _halfB.SetParent(Pivot, false);
+            _at = _halfA;
             Ground = new GameObject("Ground").transform;
             Ground.SetParent(Root, false);
 
@@ -87,19 +95,33 @@ namespace DeviceForge.Client
             _groundMr.sharedMaterial = _shadow;
             _groundMr.shadowCastingMode = ShadowCastingMode.Off;
             _groundMr.receiveShadows = false;
+            MakeSlabMaterials(body, screen);
             SetLayer(Root, _layer);
         }
 
-        /// <summary>The x-ray colour of each board part (amber SoC, teal radio...), matching the axis it feeds most.</summary>
+        /// <summary>The x-ray colour of each board part (amber chip, teal radio...), matching its line or what it is.</summary>
         public static Color PartColor(int kind)
         {
-            switch ((PartKind)kind)
+            switch (kind)
             {
-                case PartKind.Soc: return Theme.Amber;
-                case PartKind.Radio: return Theme.Teal;
-                case PartKind.Audio: return Theme.Violet;
-                case PartKind.Vibration: return Theme.Lime;
-                case PartKind.IrPort: return Theme.Warn;
+                case (int)PartKind.Soc: return Theme.Amber;
+                case (int)PartKind.Radio: return Theme.Teal;
+                case (int)PartKind.Audio: return Theme.Violet;
+                case (int)PartKind.Vibration: return Theme.Lime;
+                case (int)PartKind.IrPort: return Theme.Warn;
+                case DeviceSpec.KMemory: return Color.Lerp(Theme.Amber, Theme.Red, 0.45f);
+                case DeviceSpec.KStorage: return Color.Lerp(Theme.Amber, Theme.Lime, 0.5f);
+                case DeviceSpec.KCamera: return Theme.Red;
+                case DeviceSpec.KFrontCamera:
+                case DeviceSpec.KFaceKey: return Color.Lerp(Theme.Red, Color.white, 0.35f);
+                case DeviceSpec.KLoudSpeaker:
+                case DeviceSpec.KBigSound:
+                case DeviceSpec.KMusic: return Color.Lerp(Theme.Violet, Color.white, 0.25f);
+                case DeviceSpec.KWayFinder:
+                case DeviceSpec.KTapPay:
+                case DeviceSpec.KSkyText: return Color.Lerp(Theme.Teal, Color.white, 0.35f);
+                case DeviceSpec.KAirCharge:
+                case DeviceSpec.KMagnetBack: return Theme.Copper;
                 default: return Theme.TextDim;
             }
         }
@@ -121,7 +143,7 @@ namespace DeviceForge.Client
             {
                 s = new Slot { Go = new GameObject("Part") };
                 s.Go.layer = _layer;
-                s.Go.transform.SetParent(Pivot, false);
+                s.Go.transform.SetParent(_at, false);
                 s.Mf = s.Go.AddComponent<MeshFilter>();
                 s.Mr = s.Go.AddComponent<MeshRenderer>();
                 s.Mr.shadowCastingMode = ShadowCastingMode.Off;
@@ -132,6 +154,8 @@ namespace DeviceForge.Client
             }
             _used++;
             s.Go.SetActive(true);
+            if (s.Go.transform.parent != _at) s.Go.transform.SetParent(_at, false);
+            s.Base = pos;
             s.Go.transform.localPosition = pos;
             s.Go.transform.localRotation = rot;
             s.Go.transform.localScale = Vector3.one;
@@ -171,18 +195,63 @@ namespace DeviceForge.Client
         /// Rebuilds the handset from a design. br is the bench evaluation (board grid and battery
         /// rectangle) for the x-ray; null skips the board.
         /// </summary>
-        public void Build(Design d, Color shell, Color company, BenchResult br)
+        public void Build(DeviceSpec d, Color shell, Color company, BenchResult br)
         {
+            Spec = d;
             Layout = DeviceLayout.From(d);
             var L = Layout;
             _shell = shell;
             _used = 0;
+            _at = _halfA;
+            Pivot.localScale = Vector3.one;
+            _leaveGlass = null;
+            _logo.SetColor("_BaseColor", company);
+            if (L.Slab) BuildSlab(d, shell, company);
+            else BuildKeypad(d);
+            BuildBoard(d, br);
+            _at = _halfA;
+            for (int i = _used; i < _slots.Count; i++) _slots[i].Go.SetActive(false);
+
+            // Materials and the contact shadow.
+            _xrayTint = L.Slab ? DeviceLook.FrameTint(d.Body, shell) : shell;
+            DeviceLook.Shell(_body, shell);
+            DeviceLook.Shell(_clearShell, _xrayTint, 1f);
+            DeviceLook.KeyMaterial(_keys, shell);
+            DeviceLook.KeyMaterial(_clearKeys, shell);
+            bool metalKeys = d.LateKeypad;
+            _keys.SetFloat("_Metallic", metalKeys ? 0.15f : 0f);
+            _keys.SetFloat("_Smoothness", metalKeys ? 0.62f : 0.42f);
+            HeightUnits = (L.H + 7f) * S;
+            WidthUnits = L.W * S;
+            _fold = -1; _slide = -1;
+            SetFold(0); SetSlide(0);
+            float x = _xray; _xray = -1f;
+            SetXRay(Mathf.Max(0, x));
+        }
+
+        /// <summary>The 2000 to 2006 handset: shell, window, keypad, antenna, side keys, back.</summary>
+        private void BuildKeypad(DeviceSpec d)
+        {
+            var L = Layout;
             float halfT = L.T * 0.5f;
             var front = Quaternion.identity;
+            bool late = d.LateKeypad;
 
-            // Body: rounded slab with a soft bevel on both faces.
-            Put(DeviceMesh.Cached(Key("body", L.W, L.H, L.T, L.Radius, L.Bevel), () => DeviceMesh.Slab(L.W * S, L.H * S, L.T * S, L.Radius * S, L.Bevel * S, 14, 7)),
-                _body, Vector3.zero, front, Group.Shell);
+            // Body: rounded slab with a soft bevel on both faces. A slider is a lid over a tray (the tray carries the board).
+            if (!L.Slider)
+                Put(DeviceMesh.Cached(Key("body", L.W, L.H, L.T, L.Radius, L.Bevel), () => DeviceMesh.Slab(L.W * S, L.H * S, L.T * S, L.Radius * S, L.Bevel * S, 14, 7)),
+                    _body, Vector3.zero, front, Group.Shell);
+            else
+            {
+                float lid = L.T * 0.4f, tray = L.T - lid, bev = Mathf.Min(L.Bevel, lid * 0.42f);
+                Put(DeviceMesh.Cached(Key("body", L.W, L.H, lid, L.Radius, bev), () => DeviceMesh.Slab(L.W * S, L.H * S, lid * S, L.Radius * S, bev * S, 14, 7)),
+                    _body, new Vector3(0, 0, (-halfT + lid * 0.5f) * S), front, Group.Shell);
+                _at = _halfB;
+                Put(DeviceMesh.Cached(Key("body", L.W, L.H, tray, L.Radius, bev), () => DeviceMesh.Slab(L.W * S, L.H * S, tray * S, L.Radius * S, bev * S, 14, 7)),
+                    _body, new Vector3(0, 0, (halfT - tray * 0.5f) * S), front, Group.Shell);
+                BuildTrayKeys(-halfT + lid);
+                _at = _halfA;
+            }
 
             // Screen window: black glass surround, the lit panel, a chrome-ish trim and a clear cover catching the light.
             var gl = L.Glass; var sc = L.Screen;
@@ -196,7 +265,6 @@ namespace DeviceForge.Client
             // Earpiece slot and the company mark.
             var ep = L.Earpiece;
             Put(PlateMm(ep.width, ep.height, ep.height * 0.5f), _glass, P(ep.center.x, ep.center.y, -halfT - 0.05f), front, Group.Fixed);
-            _logo.SetColor("_BaseColor", company);
             Put(PlateMm(L.LogoD, L.LogoD, L.LogoD * 0.5f), _logo, P(L.Logo.x, L.Logo.y, -halfT - 0.06f), front, Group.Fixed);
 
             // Keypad.
@@ -209,66 +277,90 @@ namespace DeviceForge.Client
             }
 
             // Stub antenna over the radio, power key on top, volume rocker on the left, port on the bottom.
-            Put(RubberMm(6.6f, 6.6f, 9f, 3.3f), _keys, P(L.AntennaX, -3f, halfT * 0.1f), Quaternion.Euler(-90, 0, 0), Group.Keys);
+            float sideZ = L.Slider ? -halfT + L.T * 0.2f : 0f;      // on a slider the keys sit on the lid, the rest on the tray
+            if (L.Slider) _at = _halfB;
+            if (!late) Put(RubberMm(6.6f, 6.6f, 9f, 3.3f), _keys, P(L.AntennaX, -3f, halfT * 0.1f), Quaternion.Euler(-90, 0, 0), Group.Keys);
+            _at = _halfA;
             float pwX = L.AntennaX > L.W * 0.5f ? L.W * 0.3f : L.W * 0.7f;
-            Put(RubberMm(7.5f, 3.2f, 1.8f, 0.9f), _keys, P(pwX, -0.3f, 0), Quaternion.Euler(-90, 0, 0), Group.Keys);
-            Put(RubberMm(1.8f, 12f, 3.4f, 0.9f), _keys, P(-0.3f, Mathf.Max(L.Glass.y + 4f, 18f), 0), front, Group.Keys);
-            Put(PlateMm(9f, 1.6f, 0.8f), _glass, P(L.W * 0.5f, L.H + 0.04f, 0), Quaternion.Euler(-90, 0, 0), Group.Detail);
-            Put(PlateMm(1.2f, 1.2f, 0.6f), _glass, P(L.W * 0.5f + 8f, L.H + 0.04f, 0), Quaternion.Euler(-90, 0, 0), Group.Detail);
+            Put(RubberMm(7.5f, 3.2f, 1.8f, 0.9f), _keys, P(pwX, -0.3f, sideZ), Quaternion.Euler(-90, 0, 0), Group.Keys);
+            Put(RubberMm(1.8f, 12f, 3.4f, 0.9f), _keys, P(-0.3f, Mathf.Max(L.Glass.y + 4f, 18f), sideZ), front, Group.Keys);
+            if (L.Slider) _at = _halfB;
+            Put(PlateMm(9f, 1.6f, 0.8f), _glass, P(L.W * 0.5f, L.H + 0.04f, L.Slider ? halfT - L.T * 0.3f : 0f), Quaternion.Euler(-90, 0, 0), Group.Detail);
+            Put(PlateMm(1.2f, 1.2f, 0.6f), _glass, P(L.W * 0.5f + 8f, L.H + 0.04f, L.Slider ? halfT - L.T * 0.3f : 0f), Quaternion.Euler(-90, 0, 0), Group.Detail);
+
+            if (d.Has(DeviceSpec.KTorch)) TopLight(L.AntennaX > L.W * 0.5f ? L.W * 0.5f - 5f : L.W * 0.5f + 5f);
+            if (d.Has(DeviceSpec.KCardSlot)) Put(PlateMm(L.T * 0.1f + 0.5f, 13f, 0.5f), _glass, P(L.W + 0.04f, L.H * 0.55f, halfT * 0.25f), Quaternion.Euler(0, -90, 0), Group.Detail);
 
             // Back: battery door seam and a small speaker grille.
+            if (L.Slider) _at = _halfB;
             var back = Quaternion.Euler(0, 180, 0);
             float dw = L.W - L.Bevel * 2 - 5f, dTop = L.H * 0.4f, dBot = L.H - L.Bevel - 3.5f;
             if (dw > 6 && dBot - dTop > 6)
                 Put(DeviceMesh.Cached(Key("door", dw, dBot - dTop), () => DeviceMesh.Ring(dw * S, (dBot - dTop) * S, 3f * S, 0.32f * S)),
                     _glass, P(L.W * 0.5f, (dTop + dBot) * 0.5f, halfT + 0.04f), back, Group.Detail);
-            for (int gy = 0; gy < 2; gy++)
+            var cam = CameraRect(d);
+            int rows = d.Has(DeviceSpec.KLoudSpeaker) || d.Has(DeviceSpec.KBigSound) ? 4 : 2;
+            for (int gy = 0; gy < rows; gy++)
                 for (int gx = 0; gx < 4; gx++)
-                    Put(PlateMm(1.1f, 1.1f, 0.55f), _glass, P(L.W * 0.5f - 3.3f + gx * 2.2f, L.Bevel + 6f + gy * 2.2f, halfT + 0.04f), back, Group.Detail);
+                    if (!cam.Overlaps(new Rect(L.W * 0.5f - 4f, L.Bevel + 5f, 8f, rows * 2.2f + 1f))) Put(PlateMm(1.1f, 1.1f, 0.55f), _glass, P(L.W * 0.5f - 3.3f + gx * 2.2f, L.Bevel + 6f + gy * 2.2f, halfT + 0.04f), back, Group.Detail);
 
-            // Slider: the seam where the two halves meet runs round the side.
-            if (L.Slider)
-                Put(DeviceMesh.Cached(Key("seam", L.W, L.H, L.Radius), () => DeviceMesh.Band((L.W + 0.06f) * S, (L.H + 0.06f) * S, (L.Radius + 0.03f) * S, 0.45f * S)),
-                    _glass, P(L.W * 0.5f, L.H * 0.5f, -halfT * 0.3f), front, Group.Detail);
+            BuildCamera(d, cam);
+            _at = _halfA;
+        }
 
-            // X-ray board (§5): the actual layout as coloured blocks inside the shell.
+        /// <summary>X-ray board (§5): the actual layout as coloured blocks inside the shell. A fold splits it at the hinge.</summary>
+        private void BuildBoard(DeviceSpec d, BenchResult br)
+        {
+            var L = Layout;
+            float halfT = L.T * 0.5f;
+            var front = Quaternion.identity;
+            if (L.Slider) _at = _halfB;
             if (br != null && br.Cols > 0 && br.Rows > 0)
             {
-                float cell = (float)Defs.CellMm;
-                float boardZ = halfT - 2.4f;
+                float cell = d.Cell, bx = (L.W - br.Cols * cell) * 0.5f;
+                float boardZ = halfT - (L.Slab ? 1.5f : 2.4f), thick = L.Slab ? 0.6f : 0.9f;
+                float max = L.Slab ? Mathf.Max(1.2f, L.T - 3.2f) : 99f;     // nothing stands taller than the body allows
                 float bw = br.Cols * cell, bh = br.Rows * cell;
-                Put(SlabMm(bw, bh, 0.9f, 1f, 0.3f, 3, 1), _boardClear, P(L.BoardX + bw * 0.5f, L.BoardY + bh * 0.5f, boardZ), front, Group.XRay);
+                int hinge = L.Fold ? (d.HingeRow >= 0 ? d.HingeRow : br.Rows / 2) : -1;
+                for (int half = 0; half < (hinge > 0 ? 2 : 1); half++)
+                {
+                    float y0 = half == 0 ? 0 : (hinge + 1) * cell, y1 = hinge > 0 && half == 0 ? hinge * cell : bh;
+                    if (y1 - y0 < 1) continue;
+                    if (L.Fold) _at = half == 0 ? _halfA : _halfB;
+                    Put(SlabMm(bw, y1 - y0, thick, 1f, 0.25f, 3, 1), _boardClear, P(bx + bw * 0.5f, L.BoardY + (y0 + y1) * 0.5f, boardZ), front, Group.XRay);
+                }
                 for (int i = 0; i < d.Parts.Count; i++)
                 {
                     var p = d.Parts[i];
-                    float ph = PartHeight(p.Kind);
+                    float ph = Mathf.Min(max, PartHeight(p.Kind));
                     float w = p.W * cell - 1f, h = p.H * cell - 1f;
                     if (w <= 0 || h <= 0) continue;
+                    if (L.Fold) _at = hinge > 0 && p.Y > hinge ? _halfB : _halfA;
                     Put(SlabMm(w, h, ph, 0.9f, 0.4f, 3, 1), BlockMat(p.Kind, PartColor(p.Kind)),
-                        P(L.BoardX + (p.X + p.W * 0.5f) * cell, L.BoardY + (p.Y + p.H * 0.5f) * cell, boardZ - 0.45f - ph * 0.5f), front, Group.XRay);
+                        P(bx + (p.X + p.W * 0.5f) * cell, L.BoardY + (p.Y + p.H * 0.5f) * cell, boardZ - thick * 0.5f - ph * 0.5f), front, Group.XRay);
                 }
-                if (br.BatW > 0)
+                float depth = L.Slab ? Mathf.Max(1.6f, Mathf.Min(max, L.T - 3.5f)) : Mathf.Max(2f, L.T - 5f - 0.6f);
+                // The battery comes from the grid, so a fold shows one in each half.
+                for (int half = 0; half < (hinge > 0 ? 2 : 1); half++)
                 {
-                    float depth = Mathf.Max(2f, L.T - 5f - 0.6f);
-                    float w = br.BatW * cell - 1f, h = br.BatH * cell - 1f;
-                    Put(SlabMm(w, h, depth, 1.6f, 0.8f, 4, 2), BlockMat(-2, BatteryColor),
-                        P(L.BoardX + (br.BatX + br.BatW * 0.5f) * cell, L.BoardY + (br.BatY + br.BatH * 0.5f) * cell, boardZ - 0.45f - depth * 0.5f), front, Group.XRay);
+                    int r0 = half == 0 ? 0 : hinge + 1, r1 = hinge > 0 && half == 0 ? hinge : br.Rows;
+                    int x0 = 99, x1 = -1, y0 = 99, y1 = -1;
+                    for (int y = r0; y < r1; y++)
+                        for (int x = 0; x < br.Cols; x++)
+                        {
+                            int at = y * br.Cols + x;
+                            if (br.Grid == null || at >= br.Grid.Length || br.Grid[at] != -2) continue;
+                            x0 = Mathf.Min(x0, x); x1 = Mathf.Max(x1, x); y0 = Mathf.Min(y0, y); y1 = Mathf.Max(y1, y);
+                        }
+                    if (x1 < 0) continue;
+                    if (L.Fold) _at = half == 0 ? _halfA : _halfB;
+                    float w = (x1 - x0 + 1) * cell - 1f, h = (y1 - y0 + 1) * cell - 1f;
+                    Put(SlabMm(w, h, depth, 1.6f, Mathf.Min(0.8f, depth * 0.4f), 4, 2), BlockMat(-2, BatteryColor),
+                        P(bx + (x0 + x1 + 1) * 0.5f * cell, L.BoardY + (y0 + y1 + 1) * 0.5f * cell, boardZ - thick * 0.5f - depth * 0.5f), front, Group.XRay);
                 }
+                BuildSignatures(d);
             }
-
-            for (int i = _used; i < _slots.Count; i++) _slots[i].Go.SetActive(false);
-
-            // Materials and the contact shadow.
-            DeviceLook.Shell(_body, shell);
-            DeviceLook.Shell(_clearShell, shell, 1f);
-            DeviceLook.KeyMaterial(_keys, shell);
-            DeviceLook.KeyMaterial(_clearKeys, shell);
-            HeightUnits = (L.H + 7f) * S;
-            WidthUnits = L.W * S;
-            Ground.localPosition = new Vector3(0, -L.H * 0.5f * S - 0.1f, 0);
-            Ground.GetChild(0).localScale = new Vector3(L.W * S * 1.9f, 1, L.T * S * 4.5f);
-            float x = _xray; _xray = -1f;
-            SetXRay(Mathf.Max(0, x));
+            _at = _halfA;
         }
 
         private static float PartHeight(int kind)
@@ -279,6 +371,9 @@ namespace DeviceForge.Client
                 case PartKind.Radio: return 2.8f;
                 case PartKind.Audio: return 3.6f;
                 case PartKind.Vibration: return 3f;
+                case (PartKind)DeviceSpec.KCamera: return 4f;
+                case (PartKind)DeviceSpec.KMemory:
+                case (PartKind)DeviceSpec.KStorage: return 1.4f;
                 default: return 2.2f;
             }
         }
@@ -301,7 +396,7 @@ namespace DeviceForge.Client
         /// <summary>Panel brightness: 0 = backlight off (mono LCDs stay faintly legible), 1 = lit.</summary>
         public void SetScreenPower(float power, float offLevel)
         {
-            float v = Mathf.Lerp(offLevel, 1f, Mathf.Clamp01(power));
+            float v = Mathf.Lerp(offLevel, 1f, Mathf.Clamp01(power)) * ScreenGain;
             _screen.SetColor("_BaseColor", new Color(v, v, v, 1));
         }
 
@@ -342,7 +437,7 @@ namespace DeviceForge.Client
             _xray = k;
             bool on = k > 0.001f;
             float shellA = Mathf.Lerp(1f, 0.15f, k), keyA = Mathf.Lerp(1f, 0.2f, k);
-            DeviceLook.Shell(_clearShell, _shell, shellA);
+            DeviceLook.Shell(_clearShell, _xrayTint, shellA);
             DeviceLook.KeyMaterial(_clearKeys, _shell, keyA);
             float pop = Mathf.SmoothStep(0.7f, 1f, k);
             for (int i = 0; i < _used; i++)
@@ -371,15 +466,23 @@ namespace DeviceForge.Client
         {
             var sc = Layout.Screen;
             float z = -Layout.T * 0.5f - 0.12f;
+            var low = Layout.Fold ? _halfB : _halfA;
             return new[]
             {
-                Pivot.TransformPoint(P(sc.xMin, sc.yMin, z)), Pivot.TransformPoint(P(sc.xMax, sc.yMin, z)),
-                Pivot.TransformPoint(P(sc.xMax, sc.yMax, z)), Pivot.TransformPoint(P(sc.xMin, sc.yMax, z)),
+                _halfA.TransformPoint(P(sc.xMin, sc.yMin, z)), _halfA.TransformPoint(P(sc.xMax, sc.yMin, z)),
+                low.TransformPoint(P(sc.xMax, sc.yMax, z)), low.TransformPoint(P(sc.xMin, sc.yMax, z)),
             };
         }
 
-        /// <summary>World-space middle of the power key on the top edge.</summary>
-        public Vector3 PowerKey { get { return Pivot.TransformPoint(P(Layout.AntennaX > Layout.W * 0.5f ? Layout.W * 0.3f : Layout.W * 0.7f, -0.6f, 0)); } }
+        /// <summary>World-space middle of the power key: on the top edge of a keypad phone, on the right side of a slab.</summary>
+        public Vector3 PowerKey
+        {
+            get
+            {
+                if (Layout.Slab) return _halfA.TransformPoint(P(Layout.W + 0.3f, Layout.PowerY, 0));
+                return _halfA.TransformPoint(P(Layout.AntennaX > Layout.W * 0.5f ? Layout.W * 0.3f : Layout.W * 0.7f, -0.6f, Layout.Slider ? -Layout.T * 0.3f : 0));
+            }
+        }
 
         private static void SetLayer(Transform t, int layer)
         {

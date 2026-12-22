@@ -13,12 +13,20 @@ namespace DeviceForge.Client
         /// <summary>Outline of a rounded rectangle (counter-clockwise from the right edge), with outward normals.</summary>
         private static void Outline(float w, float h, float r, int cornerSegs, List<Vector2> pts, List<Vector2> nrm)
         {
+            Outline(w, h, r, r, cornerSegs, pts, nrm);
+        }
+
+        /// <summary>As above with separate radii for the two top and the two bottom corners (the halves of a fold).</summary>
+        private static void Outline(float w, float h, float rTop, float rBottom, int cornerSegs, List<Vector2> pts, List<Vector2> nrm)
+        {
             pts.Clear(); nrm.Clear();
-            r = Mathf.Min(r, Mathf.Min(w, h) * 0.5f - 1e-4f);
-            float hx = w * 0.5f - r, hy = h * 0.5f - r;
-            var centers = new[] { new Vector2(hx, hy), new Vector2(-hx, hy), new Vector2(-hx, -hy), new Vector2(hx, -hy) };
+            float max = Mathf.Min(w, h) * 0.5f - 1e-4f;
+            rTop = Mathf.Min(rTop, max); rBottom = Mathf.Min(rBottom, max);
+            float hx = w * 0.5f, hy = h * 0.5f;
+            var centers = new[] { new Vector2(hx - rTop, hy - rTop), new Vector2(rTop - hx, hy - rTop), new Vector2(rBottom - hx, rBottom - hy), new Vector2(hx - rBottom, rBottom - hy) };
             for (int c = 0; c < 4; c++)
             {
+                float r = c < 2 ? rTop : rBottom;
                 for (int i = 0; i <= cornerSegs; i++)
                 {
                     float a = (c * 90f + 90f * i / cornerSegs) * Mathf.Deg2Rad;
@@ -36,10 +44,16 @@ namespace DeviceForge.Client
         /// </summary>
         public static Mesh Slab(float w, float h, float depth, float r, float b, int cornerSegs = 10, int bevelSegs = 6)
         {
+            return Slab2(w, h, depth, r, r, b, cornerSegs, bevelSegs);
+        }
+
+        /// <summary>A slab whose top and bottom corners have their own radii. Both must be at least b.</summary>
+        public static Mesh Slab2(float w, float h, float depth, float rTop, float rBottom, float b, int cornerSegs = 10, int bevelSegs = 6)
+        {
             b = Mathf.Min(b, depth * 0.5f - 1e-4f);
             var pts = new List<Vector2>();
             var nrm = new List<Vector2>();
-            Outline(w, h, r, cornerSegs, pts, nrm);
+            Outline(w, h, rTop, rBottom, cornerSegs, pts, nrm);
             int n = pts.Count;
 
             var verts = new List<Vector3>();
@@ -127,17 +141,23 @@ namespace DeviceForge.Client
         /// <summary>A flat rounded-rectangle plate facing -Z with UVs 0..1 across its bounds (screens, glass).</summary>
         public static Mesh Plate(float w, float h, float r, int cornerSegs = 10)
         {
+            return Plate2(w, h, r, r, new Rect(0, 0, 1, 1), cornerSegs);
+        }
+
+        /// <summary>A plate with its own top and bottom radii that shows only the part uv of its texture (fold screens).</summary>
+        public static Mesh Plate2(float w, float h, float rTop, float rBottom, Rect uv, int cornerSegs = 10)
+        {
             var pts = new List<Vector2>();
             var nrm = new List<Vector2>();
-            Outline(w, h, r, cornerSegs, pts, nrm);
+            Outline(w, h, rTop, rBottom, cornerSegs, pts, nrm);
             var verts = new List<Vector3> { Vector3.zero };
-            var uvs = new List<Vector2> { new Vector2(0.5f, 0.5f) };
+            var uvs = new List<Vector2> { uv.center };
             var norms = new List<Vector3> { Vector3.back };
             var tris = new List<int>();
             for (int i = 0; i < pts.Count; i++)
             {
                 verts.Add(new Vector3(pts[i].x, pts[i].y, 0));
-                uvs.Add(new Vector2(pts[i].x / w + 0.5f, pts[i].y / h + 0.5f));
+                uvs.Add(new Vector2(uv.x + (pts[i].x / w + 0.5f) * uv.width, uv.y + (pts[i].y / h + 0.5f) * uv.height));
                 norms.Add(Vector3.back);
             }
             for (int i = 0; i < pts.Count; i++) { tris.Add(0); tris.Add(1 + (i + 1) % pts.Count); tris.Add(1 + i); }

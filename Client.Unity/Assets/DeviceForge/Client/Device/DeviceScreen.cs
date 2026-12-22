@@ -9,7 +9,7 @@ namespace DeviceForge.Client
     /// passive 120 x 160 (t3), colour active 168 x 224 (t4-t5) and 240 x 320 (t6+). Each is upscaled
     /// with a visible pixel grid, so research visibly sharpens the object.
     /// </summary>
-    public static class DeviceScreen
+    public static partial class DeviceScreen
     {
         public enum Look { Mono = 0, Grey = 1, Passive = 2, Active = 3, ActiveHigh = 4 }
 
@@ -22,7 +22,7 @@ namespace DeviceForge.Client
             return Look.ActiveHigh;
         }
 
-        private static void Spec(Look l, out int w, out int h, out int up, out float grid, out float falloff)
+        internal static void Spec(Look l, out int w, out int h, out int up, out float grid, out float falloff)
         {
             switch (l)
             {
@@ -84,11 +84,7 @@ namespace DeviceForge.Client
             var look = LookFor(displayTier);
             string key = (int)look + "|" + ColorUtility.ToHtmlStringRGB(company) + "|" + brand + "|" + date;
             Texture2D tex;
-            if (Cache.TryGetValue(key, out tex) && tex != null)
-            {
-                CacheOrder.Remove(key); CacheOrder.Add(key);
-                return tex;
-            }
+            if (Fetch(key, out tex)) return tex;
             tex = NewTarget(displayTier);
             int w, h, up; float grid, falloff;
             Spec(look, out w, out h, out up, out grid, out falloff);
@@ -103,14 +99,29 @@ namespace DeviceForge.Client
                 default: DrawActive(c, b, dt, company); break;
             }
             c.Upload(tex, up, grid, falloff);
-            Cache[key] = tex; CacheOrder.Add(key);
-            while (CacheOrder.Count > 24)
+            Keep(key, tex);
+            return tex;
+        }
+
+        private static bool Fetch(string key, out Texture2D tex)
+        {
+            if (!Cache.TryGetValue(key, out tex) || tex == null) return false;
+            CacheOrder.Remove(key); CacheOrder.Add(key);
+            return true;
+        }
+
+        private static void Keep(string key, Texture2D tex)
+        {
+            Cache[key] = tex; CacheOrder.Remove(key); CacheOrder.Add(key);
+            // At most about 16 MB of screens (small ones are cheap, a 2020s panel is 1 MB).
+            long bytes = 0;
+            foreach (var t in Cache.Values) if (t != null) bytes += t.width * t.height * 16L / 3;
+            while (CacheOrder.Count > 4 && bytes > 16L << 20)
             {
                 Texture2D old;
-                if (Cache.TryGetValue(CacheOrder[0], out old) && old != null) Object.Destroy(old);
+                if (Cache.TryGetValue(CacheOrder[0], out old) && old != null) { bytes -= old.width * old.height * 16L / 3; Object.Destroy(old); }
                 Cache.Remove(CacheOrder[0]); CacheOrder.RemoveAt(0);
             }
-            return tex;
         }
 
         private const string Clock = "10:08";
@@ -289,11 +300,11 @@ namespace DeviceForge.Client
         /// Draws one frame of the boot screen into target (from <see cref="NewTarget"/>): the company mark
         /// traced stroke by stroke as progress runs 0 to 1, then its initial and the brand name.
         /// </summary>
-        public static void Boot(Texture2D target, int displayTier, Color company, string brand, float progress)
+        public static void Boot(Texture2D target, PanelSpec panel, Color company, string brand, float progress)
         {
-            var look = LookFor(displayTier);
+            var look = LookFor(panel.Screen);
             int w, h, up; float grid, falloff;
-            Spec(look, out w, out h, out up, out grid, out falloff);
+            panel.Pixels(out w, out h, out up, out grid, out falloff);
             if (_bootCanvas == null || _bootCanvas.W != w || _bootCanvas.H != h) _bootCanvas = new PixelCanvas(w, h);
             var c = _bootCanvas;
             Color bg, ink;
@@ -302,7 +313,7 @@ namespace DeviceForge.Client
                 case Look.Mono: bg = MonoBg; ink = MonoInk; break;
                 case Look.Grey: bg = Grey(0); ink = Grey(3); break;
                 case Look.Passive: bg = new Color(0.03f, 0.06f, 0.2f); ink = Color.white; break;
-                default: bg = company * 0.14f; bg.a = 1; ink = Color.Lerp(company, Color.white, 0.25f); break;
+                default: bg = company * (panel.Slab && panel.Screen >= 8 ? 0f : 0.14f); bg.a = 1; ink = Color.Lerp(company, Color.white, 0.25f); break;
             }
             c.Clear(bg);
             float size = w * 0.42f, x0 = (w - size) * 0.5f, y0 = h * 0.36f - size * 0.5f, r = size * 0.24f;
@@ -325,12 +336,16 @@ namespace DeviceForge.Client
             {
                 int s = Mathf.Max(2, Mathf.RoundToInt(size / 12f));
                 string ini = b.Substring(0, 1);
-                c.Text(Mathf.RoundToInt(w * 0.5f - PixelCanvas.TextW(ini, s) * 0.5f), Mathf.RoundToInt(y0 + size * 0.5f - 3.5f * s), ini, ink, s, Mathf.Clamp01((progress - 0.55f) / 0.15f));
+                float a = Mathf.Clamp01((progress - 0.55f) / 0.15f);
+                if (panel.Slab) c.StrokeCentered(w * 0.5f, y0 + size * 0.28f, ini, size * 0.44f, size * 0.07f, ink, a);
+                else c.Text(Mathf.RoundToInt(w * 0.5f - PixelCanvas.TextW(ini, s) * 0.5f), Mathf.RoundToInt(y0 + size * 0.5f - 3.5f * s), ini, ink, s, a);
             }
             if (progress > 0.75f)
             {
                 int ts = Mathf.Max(1, w / 120);
-                c.TextCentered(Mathf.RoundToInt(y0 + size + h * 0.08f), Fit(b, w - 4, ts), ink, ts, Mathf.Clamp01((progress - 0.75f) / 0.2f));
+                float a = Mathf.Clamp01((progress - 0.75f) / 0.2f), cap = w * 0.055f;
+                if (panel.Slab) c.StrokeCentered(w * 0.5f, y0 + size + h * 0.06f, PixelCanvas.StrokeFit(b, cap, w * 0.9f), cap, cap * 0.2f, ink, a);
+                else c.TextCentered(Mathf.RoundToInt(y0 + size + h * 0.08f), Fit(b, w - 4, ts), ink, ts, a);
             }
             int n = target.width * target.height;
             if (_bootScratch == null || _bootScratch.Length != n) _bootScratch = new Color[n];

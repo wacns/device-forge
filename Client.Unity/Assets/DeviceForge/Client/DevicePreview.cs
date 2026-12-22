@@ -10,13 +10,13 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client
 {
     /// <summary>
-    /// An off-screen product studio (GAME_DESIGN 14.4) that renders the current design as a 2000-era
-    /// handset into a RenderTexture, shown in the UI as an element's background. The stage lives on its
+    /// An off-screen product studio (GAME_DESIGN 14.4) that renders the current design, from a
+    /// 2000 keypad phone to a 2026 fold, into a RenderTexture, shown in the UI as an element's background. The stage lives on its
     /// own layer far from everything else. A second, hidden rig renders cached thumbnails without
     /// touching the live turntable. Entry points: ShowDesign, SetScreenTier, SetYaw/AddYaw/FaceFront,
-    /// Spin, XRay, PowerOn, Thumbnail.
+    /// Spin, XRay, PowerOn, KeypadLeaves, FoldAngle, Thumbnail.
     /// </summary>
-    public sealed class DevicePreview : MonoBehaviour
+    public sealed partial class DevicePreview : MonoBehaviour
     {
         public const int StageLayer = 31;
 
@@ -51,7 +51,8 @@ namespace DeviceForge.Client
         private float _xr;
         private float _camDist, _camDistTarget = 10f;
         private Color _company = Color.white;
-        private int _screenTier = 1;
+        private PanelSpec _panel;
+        private DeviceSpec _spec;
         private string _brand = "", _date = "";
         private ulong _sig;
         private Color _shown = Color.grey;
@@ -65,7 +66,7 @@ namespace DeviceForge.Client
         private Action _powerDone;
         private int _beat;
         private Texture2D _bootTex;
-        private int _bootLook = -1;
+        private string _bootKey = "";
         private float _screenPower = 1f;
         private const float BacklightLevel = 0.55f;
 
@@ -102,6 +103,7 @@ namespace DeviceForge.Client
             AddLight("Fill", new Vector3(-0.25f, 0.3f, 0.92f), 0.28f, new Color(1f, 0.84f, 0.7f));
             AddLight("Top", new Vector3(0.05f, -1f, 0.25f), 0.35f, new Color(0.95f, 0.96f, 1f));
 
+            DeviceRig.PortraitOf = Portrait;
             _live = new DeviceRig(transform, "Device", BodyMaterial, ScreenMaterial, GlassMaterial, StageLayer);
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
@@ -191,20 +193,30 @@ namespace DeviceForge.Client
         {
             if (_live == null || d == null) return;
             _explicitCompany = explicitCompany;
+            if (_sample) { _sample = false; _foldAsked = null; }
             _tierOverride = false;
             Shown = d;
-            _shown = shell;
             _brand = BrandOf(d);
+            ShowSpec(DeviceSpec.From(d), RivalShell(d, shell), company, () => Evaluate(d));
+            _shown = shell;
+        }
+
+        /// <summary>Puts a phone on the turntable from its plain description (designs and the gallery both end here).</summary>
+        private void ShowSpec(DeviceSpec spec, Color shell, Color company, Func<BenchResult> board)
+        {
+            if (_leaving) EndLeave(false);
             _date = DateText();
             _company = company;
-            _screenTier = Mathf.Max(1, d.DisplayTier);
-            ulong sig = Signature(d, shell, company);
+            _spec = spec;
+            _panel = PanelSpec.Of(spec);
+            ulong sig = Mix(spec.Signature(), shell, company);
             if (sig != _sig)
             {
                 bool first = _sig == 0;
                 _sig = sig;
                 _live.SetActive(true);
-                _live.Build(d, shell, company, Evaluate(d));
+                _live.Build(spec, shell, company, board != null ? board() : null);
+                ApplyPose(true);
                 _camDistTarget = FitDistance(_live.HeightUnits, _live.WidthUnits);
                 if (first || Tween.ReduceMotion) _camDist = _camDistTarget;
             }
@@ -217,7 +229,7 @@ namespace DeviceForge.Client
         /// </summary>
         public void SetScreenTier(int displayTier, Color company)
         {
-            _screenTier = Mathf.Max(1, displayTier);
+            _panel.Screen = Mathf.Max(1, displayTier);
             _company = company;
             _tierOverride = true;
             if (_powerStart < 0) ApplyIdleScreen();
@@ -226,9 +238,10 @@ namespace DeviceForge.Client
         private void ApplyIdleScreen()
         {
             if (_live == null) return;
-            _live.SetScreen(DeviceScreen.Home(_screenTier, _company, _brand, _date));
-            _live.SetScreenPower(_screenPower, DeviceScreen.OffLevel(_screenTier));
-            _live.SetBacklight(DeviceScreen.Backlight(_screenTier, _company), BacklightLevel * _screenPower);
+            _live.ScreenGain = Gain(_panel);
+            ShowHome();
+            _live.SetScreenPower(_screenPower, DeviceScreen.OffLevel(_panel.Screen));
+            _live.SetBacklight(KeyLight(_panel, _company), BacklightLevel * _screenPower);
         }
 
         /// <summary>Screen brightness 0..1 (0 = backlight off). The keypad backlight follows it.</summary>
@@ -273,16 +286,13 @@ namespace DeviceForge.Client
             return (i >= 0 ? s.Substring(i + 1) : s).Trim();
         }
 
-        private static ulong Signature(Design d, Color shell, Color company)
+        private static ulong Signature(Design d, Color shell, Color company) { return Mix(DeviceSpec.From(d).Signature(), shell, company); }
+
+        private static ulong Mix(ulong h, Color shell, Color company)
         {
-            ulong h = 14695981039346656037UL;
-            void Mix(long v) { unchecked { h ^= (ulong)v; h *= 1099511628211UL; } }
-            Mix((long)Math.Round(d.W * 10)); Mix((long)Math.Round(d.H * 10)); Mix((long)Math.Round(d.T * 10));
-            Mix(d.Input); Mix((long)Math.Round(d.Diagonal * 100)); Mix(d.DisplayTier);
-            Mix(d.BatteryX); Mix(d.BatteryY); Mix(d.Owner);
-            foreach (var p in d.Parts) { Mix(p.Kind); Mix(p.X); Mix(p.Y); Mix(p.W); Mix(p.H); }
-            Mix(Mathf.RoundToInt(shell.r * 255) | Mathf.RoundToInt(shell.g * 255) << 8 | Mathf.RoundToInt(shell.b * 255) << 16);
-            Mix(Mathf.RoundToInt(company.r * 255) | Mathf.RoundToInt(company.g * 255) << 8 | Mathf.RoundToInt(company.b * 255) << 16);
+            void Add(long v) { unchecked { h ^= (ulong)v; h *= 1099511628211UL; } }
+            Add(Mathf.RoundToInt(shell.r * 255) | Mathf.RoundToInt(shell.g * 255) << 8 | Mathf.RoundToInt(shell.b * 255) << 16);
+            Add(Mathf.RoundToInt(company.r * 255) | Mathf.RoundToInt(company.g * 255) << 8 | Mathf.RoundToInt(company.b * 255) << 16);
             return h == 0 ? 1 : h;
         }
 
@@ -301,6 +311,7 @@ namespace DeviceForge.Client
         public void FaceFront(float seconds = 0.6f, bool threeQuarter = false)
         {
             Spin = false;
+            _facing = !threeQuarter;
             float target = threeQuarter ? ThreeQuarterYaw : 0f;
             _faceFrom = _yaw;
             _faceTo = _yaw + Mathf.DeltaAngle(_yaw, target);
@@ -357,16 +368,17 @@ namespace DeviceForge.Client
             _powerStart = Time.unscaledTime;
             _beat = 0;
             FaceFront(_powerShort ? 0.3f : 0.45f);
-            int look = (int)DeviceScreen.LookFor(_screenTier);
-            if (_bootTex == null || _bootLook != look)
+            if (_bootTex == null || _bootKey != _panel.Key)
             {
                 if (_bootTex != null) Destroy(_bootTex);
-                _bootTex = DeviceScreen.NewTarget(_screenTier);
-                _bootLook = look;
+                _bootTex = DeviceScreen.NewTarget(_panel);
+                _bootKey = _panel.Key;
             }
-            DeviceScreen.Boot(_bootTex, _screenTier, _company, _brand, 0);
+            DeviceScreen.Boot(_bootTex, _panel, _company, _brand, 0);
+            _live.SetScreenPage(0, 1);
+            _live.ScreenGain = Gain(_panel);
             if (!_powerShort) _live.SetScreen(_bootTex);
-            _live.SetScreenPower(0, DeviceScreen.OffLevel(_screenTier));
+            _live.SetScreenPower(0, DeviceScreen.OffLevel(_panel.Screen));
             _live.SetBacklight(Color.black, 0);
         }
 
@@ -396,9 +408,9 @@ namespace DeviceForge.Client
         private Vector3 UpdatePower(float now)
         {
             float t = now - _powerStart;
-            float off = DeviceScreen.OffLevel(_screenTier);
-            var look = DeviceScreen.LookFor(_screenTier);
-            Color bl = DeviceScreen.Backlight(_screenTier, _company);
+            float off = DeviceScreen.OffLevel(_panel.Screen);
+            var look = DeviceScreen.LookFor(_panel.Screen);
+            Color bl = KeyLight(_panel, _company);
             var shake = Vector3.zero;
             if (_powerShort)
             {
@@ -428,7 +440,7 @@ namespace DeviceForge.Client
             if (t >= 0.8f && t < 1.4f)
             {
                 if (_beat < 2) { _beat = 2; Beat("mark"); }
-                DeviceScreen.Boot(_bootTex, _screenTier, _company, _brand, Mathf.Clamp01((t - 0.8f) / 0.5f));
+                DeviceScreen.Boot(_bootTex, _panel, _company, _brand, Mathf.Clamp01((t - 0.8f) / 0.5f));
             }
             // 1.20 chime: the keypad backlight ripples key by key, in time with it.
             if (t >= 1.2f && t < 1.95f)
@@ -440,7 +452,7 @@ namespace DeviceForge.Client
             if (t >= 1.95f && _beat < 4)
             {
                 _beat = 4;
-                _live.SetScreen(DeviceScreen.Home(_screenTier, _company, _brand, _date));
+                ShowHome();
                 _live.SetBacklight(bl, BacklightLevel);
                 Beat("shake");
             }
@@ -471,6 +483,9 @@ namespace DeviceForge.Client
                 _yaw = Mathf.Repeat(_yaw + dt * 18f + 180f, 360f) - 180f;
 
             var shake = _powerStart >= 0 ? UpdatePower(now) : Vector3.zero;
+            UpdateLeave(now);
+            UpdatePose(dt);
+            UpdateIdleScreen(now);
 
             // Gentle idle bob and sway (still under reduce motion).
             float bob = Tween.ReduceMotion ? 0 : Mathf.Sin(now * 1.15f) * 0.02f;
@@ -493,7 +508,7 @@ namespace DeviceForge.Client
             Frame(_cam, Vector3.zero, _camDist, -0.06f * _live.HeightUnits);
 
             // The device clock shows the game month; refresh when it turns.
-            if (now >= _dateCheck && _powerStart < 0 && Shown != null)
+            if (now >= _dateCheck && _powerStart < 0 && !_leaving && !_sample && Shown != null)
             {
                 _dateCheck = now + 1f;
                 string date = DateText();
@@ -534,6 +549,7 @@ namespace DeviceForge.Client
             // The clock date is left off thumbnails: it would not read at card size, and leaving it out means
             // a design renders once, not once a game month.
             string date = "";
+            shell = RivalShell(d, shell);
             string key = Signature(d, shell, company).ToString("x") + "/" + size + "/" + BrandOf(d);
             LinkedListNode<KeyValuePair<string, Texture2D>> node;
             if (_thumbs.TryGetValue(key, out node))
@@ -572,11 +588,14 @@ namespace DeviceForge.Client
                 _thumbCam.enabled = false;
             }
             _thumbRig.SetActive(true);
-            _thumbRig.Build(d, shell, company, null);
-            int tier = Mathf.Max(1, d.DisplayTier);
-            _thumbRig.SetScreen(DeviceScreen.Home(tier, company, BrandOf(d), date));
-            _thumbRig.SetScreenPower(1, DeviceScreen.OffLevel(tier));
-            _thumbRig.SetBacklight(DeviceScreen.Backlight(tier, company), BacklightLevel);
+            var spec = DeviceSpec.From(d);
+            var panel = PanelSpec.Of(spec);
+            _thumbRig.Build(spec, shell, company, null);
+            _thumbRig.SetFold(ThumbFold);
+            _thumbRig.ScreenGain = Gain(panel);
+            _thumbRig.SetScreen(DeviceScreen.Home(panel, company, BrandOf(d), date));
+            _thumbRig.SetScreenPower(1, 1);
+            _thumbRig.SetBacklight(KeyLight(panel, company), BacklightLevel);
             _thumbRig.SetXRay(0);
             _thumbRig.Pivot.localPosition = Vector3.zero;
             _thumbRig.Pivot.localRotation = Quaternion.Euler(Tilt, ThreeQuarterYaw, Roll);

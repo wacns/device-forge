@@ -7,7 +7,7 @@ namespace DeviceForge.Client
     /// A tiny software canvas for the device's own screen (§5.8): top-down pixels, a 5x7 pixel font,
     /// 9x7 1-bit icons, antialiased rounded rectangles and glows. Uploaded with Texture2D.SetPixels.
     /// </summary>
-    public sealed class PixelCanvas
+    public sealed partial class PixelCanvas
     {
         public readonly int W, H;
         public readonly Color[] Px;
