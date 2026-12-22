@@ -91,7 +91,7 @@ namespace DeviceForge.Client
             sb.Append("],\"named\":[");
             n = 0;
             foreach (var id in (ScreenId[])Enum.GetValues(typeof(ScreenId))) Put(sb, ref n, "rail-" + id, shell.Root.Q("rail-" + id));
-            foreach (var id in new[] { "lesson-skip", "intro-ok", "setpiece-skip" }) Put(sb, ref n, id, shell.Root.Q(id));
+            foreach (var id in new[] { "lesson-skip", "lesson-go", "lesson-stay", "intro-ok", "setpiece-skip", "sheet-close" }) Put(sb, ref n, id, shell.Root.Q(id));
             sb.Append("],\"scrolls\":[");
             n = 0;
             shell.Root.Query<ScrollView>().ForEach(v =>

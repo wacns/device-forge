@@ -43,6 +43,14 @@ for RUN in first second; do
   T=0
   for AT in 2 5 10 20 35; do sleep $((AT - T)); T=$AT; snap "$OUT/normal/${RUN}_${AT}s.png"; done
   if running; then verdict "PASS $RUN normal launch still runs after 35 s"; else verdict "FAIL $RUN normal launch: the app is gone"; fi
+  # to another app and back, with the same process
+  if [ $RUN = first ]; then
+    P1=$(xcrun simctl spawn "$DEV" launchctl list | grep "UIKitApplication:$ID" | awk '{print $1}')
+    xcrun simctl launch "$DEV" com.apple.Preferences > /dev/null 2>&1; sleep 5; snap "$OUT/normal/away.png"
+    xcrun simctl launch "$DEV" "$ID" > /dev/null 2>&1; sleep 3; snap "$OUT/normal/back_3s.png"; sleep 7; snap "$OUT/normal/back_10s.png"
+    P2=$(xcrun simctl spawn "$DEV" launchctl list | grep "UIKitApplication:$ID" | awk '{print $1}')
+    if [ -n "$P1" ] && [ "$P1" = "$P2" ]; then verdict "PASS back from another app, same process"; else verdict "FAIL back from another app: process '$P1' became '$P2'"; fi
+  fi
   # as when the player leaves: to the background first, then ended
   xcrun simctl launch "$DEV" com.apple.Preferences > /dev/null 2>&1; sleep 3
   xcrun simctl terminate "$DEV" "$ID"; sleep 1

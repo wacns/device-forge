@@ -111,6 +111,10 @@ final class PlayerTests: XCTestCase {
         }
         if let s = spots(probe(), "named").first(where: { $0.n == "lesson-skip" }) {
             at(s.x, s.y).tap(); sleep(2); shot("skip_asked")
+            if let go = spots(probe(), "named").first(where: { $0.n == "lesson-go" }) { at(go.x, go.y).tap(); sleep(3) }
+            if probe()["lesson"] as? Bool == true { say("FAIL Skip did not end the lesson") }
+            shot("skipped")
+            if let x = spots(probe(), "named").first(where: { $0.n == "sheet-close" }) { at(x.x, x.y).tap(); sleep(2) }
             say("info lesson left with Skip")
         }
     }
@@ -159,8 +163,17 @@ final class PlayerTests: XCTestCase {
         sleep(2)
         XCUIDevice.shared.press(.home)
         sleep(4)
+        shot("home_screen")
         app.activate()
-        sleep(4)
+        for i in 0..<30 {
+            if app.state == .runningForeground { say("info in front again after \(i) s"); break }
+            sleep(1)
+        }
+        shot("activated")
+        let t0 = probe()["t"] as? Double ?? 0
+        sleep(3)
+        let t1 = probe()["t"] as? Double ?? 0
+        say((t1 > t0 ? "PASS" : "FAIL") + " the game runs again after the home screen (\(t0) -> \(t1))")
         guard alive("going to the home screen and back") else { return }
         shot("back_from_home")
         let before = num(probe(), "downs")
