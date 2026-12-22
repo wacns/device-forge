@@ -23,6 +23,16 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.1.1",
+          "buildVersion": "101",
+          "date": "2026-12-22T00:54:24Z",
+          "localizedDescription": "- Undo on the Bench, and a Before button: hold it to see the design as it was when you opened it.\n- Battery cells you win back light up one by one, with a sound.\n- Reviews show which change would help most today. \"Try it\" opens your next phone with that change\n  made, and says what it would score and when to launch it.\n- The lab reminds you to start a successor when your best seller fades.\n- When a rival copies your phone, you see the two side by side and choose what to do.\n- Tap four keys to make your company's own boot chime.\n- The game reopens exactly where you left it, and falls back to its last good save if one is damaged.\n- Kobbel no longer cuts prices until it goes bankrupt, so the cheap end of the market stays contested.\n- The Android app no longer asks for any permission, internet included.",
+          "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.1.1/DeviceForge-0.1.1-ios-unsigned.ipa",
+          "size": 40319318,
+          "sha256": "6aeb7fdcf08af0f89b3525681ad93c1372c7a9851d72ebcf6cedb4d96097e52a",
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "0.1.0",
           "buildVersion": "100",
           "date": "2026-12-21T23:04:44Z",
@@ -37,12 +47,12 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "0.1.0",
-      "versionDate": "2026-12-21T23:04:44Z",
-      "versionDescription": "The first version made for phones.\n\n- Every screen now fits phones, tablets and desktop windows: finger-size buttons, readable text, and\n  nothing under the notch or home bar.\n- The Bench works by touch: tap a part and tap a glowing cell, or drag it. Rotate and Remove are\n  buttons, and explanations open with a tap.\n- Big moments redrawn for phones: power-on, launch show, reviews, year-end report, Expo night and\n  moving day.\n- Settings for text and button size, reduced motion, vibration, sound and when the game pauses.\n- The game saves by itself when you leave the app.\n- Rebalanced economy, rivals and offers.\n- A real app icon, and the name Solderline under it.\n\nThis is a test version of the first two years (2000-2002). It has not been tried on a real iPhone yet.",
-      "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.1.0/DeviceForge-0.1.0-ios-unsigned.ipa",
-      "size": 40121688,
-      "sha256": "821f3a775d68928d6b3aa4e58e3b5d2350d364cc44cac8e48a9d3de6138d9b8e",
+      "version": "0.1.1",
+      "versionDate": "2026-12-22T00:54:24Z",
+      "versionDescription": "- Undo on the Bench, and a Before button: hold it to see the design as it was when you opened it.\n- Battery cells you win back light up one by one, with a sound.\n- Reviews show which change would help most today. \"Try it\" opens your next phone with that change\n  made, and says what it would score and when to launch it.\n- The lab reminds you to start a successor when your best seller fades.\n- When a rival copies your phone, you see the two side by side and choose what to do.\n- Tap four keys to make your company's own boot chime.\n- The game reopens exactly where you left it, and falls back to its last good save if one is damaged.\n- Kobbel no longer cuts prices until it goes bankrupt, so the cheap end of the market stays contested.\n- The Android app no longer asks for any permission, internet included.",
+      "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.1.1/DeviceForge-0.1.1-ios-unsigned.ipa",
+      "size": 40319318,
+      "sha256": "6aeb7fdcf08af0f89b3525681ad93c1372c7a9851d72ebcf6cedb4d96097e52a",
       "minOSVersion": "16.0"
     }
   ],
