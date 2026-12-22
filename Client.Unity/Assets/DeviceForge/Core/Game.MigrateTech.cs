@@ -64,13 +64,13 @@ namespace DeviceForge.Core
             for (int p = 2; p <= process; p++) S.People.Rp += ProcessPoints(p);
 
             int assembly = S.Tiers[(int)TrackId.Assembly];
-            foreach (var d in S.Designs) { MigrateDesign(d, S.Week, assembly, process); Refresh(d); }
+            foreach (var d in S.Designs) { MigrateDesign(d, S.Week, assembly); Refresh(d); }
             foreach (var p in S.Products)
             {
                 if (p.Design == null) continue;
                 int week = p.LaunchWeek >= 0 || p.CreatedWeek < 0 ? p.LaunchWeek : S.Week;
                 int lag = p.Owner >= 0 ? (int)(Defs.Rivals[p.Owner].LagYears * 52) : 0;
-                MigrateDesign(p.Design, week, p.Owner < 0 ? assembly : Lines.Frontier(LineId.Body, week - lag), p.Owner < 0 ? process : 1);
+                MigrateDesign(p.Design, week, p.Owner < 0 ? assembly : Lines.Frontier(LineId.Body, week - lag));
             }
 
             foreach (var b in S.Bays)
@@ -111,7 +111,8 @@ namespace DeviceForge.Core
         /// <summary>The generation of memory or storage an old chip tier stood for: the newest of that week, at most the tier itself.</summary>
         private static int InsideChip(LineId line, int chip, int week) { return Math.Max(1, Math.Min(chip, Lines.Frontier(line, week))); }
 
-        private static void MigrateDesign(Design d, int week, int assembly, int process)
+        /// <summary>An old design in the new lines. A phone already built gets no Leaner chip: the old Process never made it cheaper.</summary>
+        private static void MigrateDesign(Design d, int week, int assembly)
         {
             d.BodyTier = Math.Max(1, Math.Min(Lines.Line(LineId.Body).Gens, assembly));
             d.SocTier = Math.Min(d.SocTier, Lines.Line(LineId.Chip).Gens); d.RadioTier = Math.Min(d.RadioTier, Lines.Line(LineId.Network).Gens);
@@ -119,7 +120,6 @@ namespace DeviceForge.Core
             d.Repair();
             d.MemoryTier = InsideChip(LineId.Memory, d.SocTier, week);
             d.StorageTier = InsideChip(LineId.Storage, d.SocTier, week);
-            d.Lean[(int)LineId.Chip] = Math.Min(2, Math.Max(0, process - 1));
             if (d.SocTier > d.MemoryTier) d.Strong[(int)LineId.Memory] = 2;
             if (d.SocTier > d.StorageTier) d.Strong[(int)LineId.Storage] = 2;
             d.SoftwareTier = Lines.Frontier(LineId.Software, week - 52);

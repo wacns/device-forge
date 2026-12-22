@@ -206,6 +206,27 @@ namespace DeviceForge.Core.Tests
             foreach (var v in new[] { "011", "020" }) foreach (int w in new[] { 0, 5, 30, 100, 157, 300 }) yield return new object[] { "save_" + v + "_" + w + ".json.gz" };
         }
 
+        /// <summary>What v0.2.0 itself asked for one more of the phone on sale in each save ("save|product|dollars").</summary>
+        private const string RestockThen = @"
+save_011_30|15|80.1529337
+save_011_100|35|74.2627650
+save_011_157|70|79.8141884
+save_011_300|70|60.6338223
+save_020_30|15|74.2862304
+save_020_100|57|71.0840416
+save_020_157|69|66.8761233
+save_020_300|69|50.7758790";
+
+        private static double Then(string file, int product)
+        {
+            foreach (var row in RestockThen.Split('\n'))
+            {
+                var c = row.Trim().Split('|');
+                if (c.Length == 3 && file.StartsWith(c[0] + ".") && int.Parse(c[1]) == product) return double.Parse(c[2], System.Globalization.CultureInfo.InvariantCulture);
+            }
+            throw new KeyNotFoundException(file + " " + product);
+        }
+
         [Theory]
         [MemberData(nameof(OldSaves))]
         public void OldTechnologyComesAlong(string file)
@@ -235,7 +256,7 @@ namespace DeviceForge.Core.Tests
                 Assert.Equal(was.Price, p.Price);
                 if (was.Review != null) Assert.Equal(was.Review.R, p.Review.R);
                 if (p.Owner >= 0 || p.Stage != (int)ProductStage.OnSale) continue;
-                Assert.InRange(g.Evaluate(p.Design).UnitCost / was.UnitCost, 0.75, 1.05);
+                Assert.InRange(g.Evaluate(p.Design).UnitCost / Then(file, p.Id), 0.98, 1.02);
                 Assert.True(g.Evaluate(p.Design).Legal, string.Join("; ", g.Evaluate(p.Design).Issues.Select(i => i.Text)));
             }
             int projects = g.S.Tech.Projects.Count;
