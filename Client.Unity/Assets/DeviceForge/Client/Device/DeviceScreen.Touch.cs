@@ -74,6 +74,7 @@ namespace DeviceForge.Client
         public static Texture2D Home(PanelSpec p, Color company, string brand, string date, int pages = 1)
         {
             if (p.Classic) return Home(p.Screen, company, brand, date);
+            if (!p.Slab) pages = 1;
             string key = p.Key + "x" + pages + "|" + ColorUtility.ToHtmlStringRGB(company) + "|" + brand + "|" + date;
             Texture2D tex;
             if (Fetch(key, out tex)) return tex;
