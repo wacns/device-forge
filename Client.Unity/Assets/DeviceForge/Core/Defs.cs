@@ -13,12 +13,18 @@ namespace DeviceForge.Core
     public enum TrackId { Silicon = 0, Process = 1, Radio = 2, Display = 3, Cells = 4, Assembly = 5 }
 
     /// <summary>Parts that take cells on the board (§5.3). Display, shell, input and firmware take none.</summary>
-    public enum PartKind { Soc = 0, Radio = 1, Audio = 2, Vibration = 3, IrPort = 4 }
+    public enum PartKind
+    {
+        Soc = 0, Radio = 1, Audio = 2, Vibration = 3, IrPort = 4,
+        Memory = 5, Storage = 6,   // second chips
+        Camera = 7, Torch = 8, Music = 9, LoudSpeaker = 10, CardSlot = 11, WayFinder = 12, FrontCamera = 13, FingerKey = 14,
+        TapPay = 15, AirCharge = 16, FaceKey = 17, BigSound = 18, SkyText = 19, MagnetBack = 20,
+    }
 
-    public enum InputKind { FullKeypad = 0, CompactKeypad = 1, Slider = 2 }
+    public enum InputKind { FullKeypad = 0, CompactKeypad = 1, Slider = 2, Touch = 3, Fold = 4 }
 
     /// <summary>Which edge rule a part follows (§5.5 rules 2 and 4).</summary>
-    public enum EdgeRule { None = 0, TopOrBottom = 1, AnyEdge = 2 }
+    public enum EdgeRule { None = 0, TopOrBottom = 1, AnyEdge = 2, TopRow = 3 }
 
     public sealed class PartDef
     {
@@ -98,17 +104,6 @@ namespace DeviceForge.Core
         public double Q, V, F, M, I, C;
     }
 
-    public sealed class FacilityDef
-    {
-        public int Tier;
-        public string Name;
-        public double Cost;
-        public int StaffCap;
-        public int Bays;
-        public string Unlock;          // shown condition
-        public double WeeklyCost;
-    }
-
     public sealed class LoanDef
     {
         public string Name;
@@ -125,7 +120,7 @@ namespace DeviceForge.Core
         public int MinFacility;
     }
 
-    public static class Defs
+    public static partial class Defs
     {
         public const int StartYear = 2000;
         public const int EndYear = 2032;
@@ -307,8 +302,6 @@ namespace DeviceForge.Core
         public static double DisplayBezel(int tier) { return Math.Max(1.0, 4.0 - 0.5 * (tier - 1)); }
 
         // RP generation (§6.4).
-        public const double FounderSkill = 4;
-        public const double EngineerSalary = 900, FounderSalary = 600;
         public static double RpPerWeek(int heads, double skill, double morale, int labLevel, bool chiefEngineer)
         {
             double rp = 4 * Math.Pow(Math.Max(1, heads), 0.55) * (0.5 + 0.1 * skill) * morale * (1 + 0.05 * labLevel);
@@ -383,16 +376,6 @@ namespace DeviceForge.Core
             new VenueDef { Name = "Arena", P = 0.10, Cost = 8_000_000, Tier = 4, MinFacility = 5 },
         };
 
-        // Facilities (§11.2).
-        public static readonly FacilityDef[] Facilities =
-        {
-            new FacilityDef { Tier = 1, Name = "Garage", Cost = 0, StaffCap = 4, Bays = 1, Unlock = "Start", WeeklyCost = 300 },
-            new FacilityDef { Tier = 2, Name = "Workshop", Cost = 250_000, StaffCap = 10, Bays = 2, Unlock = "$1M lifetime revenue", WeeklyCost = 500 },
-            new FacilityDef { Tier = 3, Name = "Studio Lab", Cost = 2_500_000, StaffCap = 25, Bays = 3, Unlock = "3 devices rated 7 or more", WeeklyCost = 5_000 },
-            new FacilityDef { Tier = 4, Name = "Tech Building", Cost = 25_000_000, StaffCap = 60, Bays = 4, Unlock = "$40M revenue a year", WeeklyCost = 50_000 },
-            new FacilityDef { Tier = 5, Name = "Campus", Cost = 250_000_000, StaffCap = 150, Bays = 5, Unlock = "$400M revenue a year", WeeklyCost = 500_000 },
-        };
-
         // Loans (§11.3).
         public static readonly LoanDef[] Loans =
         {
@@ -414,10 +397,6 @@ namespace DeviceForge.Core
         public const double ToolingBase = 15_000, ToolingPerPart = 2_000;
         public const double BaseDefectRate = 0.03;
         public const double ReturnExtraCost = 5;
-
-        // Leads (§11.1).
-        public static readonly string[] LeadSeats = { "Chief Engineer", "Ops Lead" };
-        public const double LeadSalaryBase = 1500, LeadSalaryPerSkill = 250;
 
         public static readonly string[] CompanyColors = { "#FF6B9A", "#E8E8E8", "#00C2A8", "#6C7BFF", "#F28C28", "#C77DFF", "#3DDC97", "#FF4FD8", "#8FD3FF", "#B8F35C", "#FF8F70", "#7FE0D8" };
     }

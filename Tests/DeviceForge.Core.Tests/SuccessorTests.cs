@@ -119,7 +119,7 @@ namespace DeviceForge.Core.Tests
             node.Remove("Chime");
             foreach (var p in node["Products"].AsArray()) p.AsObject().Remove("CloneOf");
             var g2 = Game.FromState(JsonSerializer.Deserialize<GameState>(node.ToJsonString(), Json));
-            Assert.Equal(4, g2.S.SaveVersion);
+            Assert.Equal(5, g2.S.SaveVersion);
             Assert.Empty(g2.S.Chime);
             Assert.Equal(-1, g2.S.Offers.Last().ClosedWeek);   // the version 1 repair does not run again on a version 2 save
             g2.Tick();

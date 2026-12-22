@@ -14,6 +14,9 @@ namespace DeviceForge.Core
         CardFollowUp,
         /// <summary>The story years are over (after YearEnd of 2002): show the ending. See Game.EraEndDue.</summary>
         EraEnd,
+        // 0.3.0. Id is a person id for the first five
+        PersonTired, PersonLevelUp, TalentDue, DoorKnock, PersonLeft,
+        ChapterOpens, MustHaveSoon, RivalEnters, PhoneDropped,
     }
 
     /// <summary>Transient notification for the client (not saved). The client turns these into toasts, set pieces and auto-pauses.</summary>
@@ -108,6 +111,14 @@ namespace DeviceForge.Core
                 if (S.Week >= (FirstEraEnd + 1 - Defs.StartYear) * Defs.WeeksPerYear) S.EraEnd = EraEndState.KeptPlaying;
                 S.SaveVersion = 4;
             }
+            RepairPeople();
+            RepairTech();
+            if (S.SaveVersion < 5)
+            {
+                MigrateTech();
+                MigratePeople();
+                S.SaveVersion = 5;
+            }
         }
 
         public static Game FromState(GameState s) { return new Game(s); }
@@ -172,6 +183,8 @@ namespace DeviceForge.Core
             S.Counterparties.Add(new Counterparty { Name = "Northgate Ventures" });
             RefreshCandidates();
             S.CandidatesRefresh = 13;
+            SetupPeople();
+            S.People.Rp = Defs.StartRp;
             var pip = TutorialOn ? Bench.Pip1Unfinished() : Bench.Pip1();
             pip.Id = S.NextId++;
             S.Designs.Add(pip);

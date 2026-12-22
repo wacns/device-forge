@@ -422,7 +422,7 @@ namespace DeviceForge.Core.Tests
             foreach (var r in node["Rivals"].AsArray()) if (asNull) r["Telegraphed"] = 0; else r.AsObject().Remove("Telegraphed");
             var s = JsonSerializer.Deserialize<GameState>(node.ToJsonString(), Json);
             var g2 = Game.FromState(s);
-            Assert.Equal(4, g2.S.SaveVersion);
+            Assert.Equal(5, g2.S.SaveVersion);
             Assert.NotNull(g2.S.Chime); Assert.Empty(g2.S.Chime);
             Assert.All(g2.S.Products, p => Assert.Equal(0, p.CloneOf));
             Assert.NotNull(g2.S.ShelvedRp); Assert.NotNull(g2.S.AwardLog); Assert.NotNull(g2.S.ShareWeeks); Assert.NotNull(g2.S.Deals);

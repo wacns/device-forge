@@ -133,7 +133,7 @@ namespace DeviceForge.Core.Tests
         [Fact]
         public void TheLessonRunsFromStartToFinish()
         {
-            var all = Enum.GetValues(typeof(TutorialStep)).Cast<TutorialStep>().ToList();
+            var all = Game.TutorialOrder.Concat(new[] { TutorialStep.Done }).ToList();
             for (int choice = 0; choice < 2; choice++)
             {
                 var seen = new List<TutorialStep>();
@@ -274,7 +274,7 @@ namespace DeviceForge.Core.Tests
                 if (p["Review"] != null) foreach (var f in new[] { "Bulk", "Volume", "Omega", "OtherBand", "OtherShare" }) p["Review"].AsObject().Remove(f);
             }
             var g2 = Game.FromState(JsonSerializer.Deserialize<GameState>(node.ToJsonString(), CoreFeatureTests.JsonFields));
-            Assert.Equal(4, g2.S.SaveVersion);
+            Assert.Equal(5, g2.S.SaveVersion);
             Assert.False(g2.TutorialOn); Assert.False(g2.GentleStart);
             Assert.Empty(g2.S.DilemmasSeen);
             Assert.Equal(2, g2.S.CardLog.Count);

@@ -36,11 +36,55 @@ namespace DeviceForge.Core
         public int Owner = -1;                         // -1 player, else rival index
         public bool Locked;                            // shipped designs are frozen (Duplicate to edit)
 
+        // added in save 5; SocTier, RadioTier, DisplayTier and CellsTier are the generations of Chip, Network, Screen and Battery
+        public int MemoryTier = 1, StorageTier = 1, CameraTier = 0, SoftwareTier = 1, BodyTier = 1;
+        public int[] Strong = new int[9], Lean = new int[9], Refine = new int[9];   // by LineId, for the generations used here
+        public double[] Team = new double[3];          // sum of the makers' skills, by Skill
+        public List<int> Signed = new List<int>();     // ids of the people who built it
+        public bool Flash, Seal;                       // extras without a cell
+
+        /// <summary>The generation of a line in this design; 0 = no camera.</summary>
+        public int Gen(LineId line)
+        {
+            switch (line)
+            {
+                case LineId.Chip: return SocTier;
+                case LineId.Memory: return MemoryTier;
+                case LineId.Storage: return StorageTier;
+                case LineId.Screen: return DisplayTier;
+                case LineId.Camera: return CameraTier;
+                case LineId.Battery: return CellsTier;
+                case LineId.Network: return RadioTier;
+                case LineId.Software: return SoftwareTier;
+                default: return BodyTier;
+            }
+        }
+
+        /// <summary>The first Body generation that can carry an InputKind.</summary>
+        public static int BodyFor(int input) { return input <= 0 ? 1 : input == 1 ? 3 : input == 2 ? 5 : input == 3 ? 6 : 9; }
+
+        /// <summary>Fills what an older file misses. Call it after loading a save or the shelf; it changes nothing on a whole design.</summary>
+        public void Repair()
+        {
+            MemoryTier = Math.Max(1, MemoryTier); StorageTier = Math.Max(1, StorageTier); SoftwareTier = Math.Max(1, SoftwareTier);
+            CameraTier = Math.Max(0, CameraTier);
+            BodyTier = Math.Max(BodyTier, BodyFor(Input));
+            if (Strong == null) Strong = new int[9]; else if (Strong.Length != 9) Array.Resize(ref Strong, 9);
+            if (Lean == null) Lean = new int[9]; else if (Lean.Length != 9) Array.Resize(ref Lean, 9);
+            if (Refine == null) Refine = new int[9]; else if (Refine.Length != 9) Array.Resize(ref Refine, 9);
+            if (Team == null) Team = new double[3]; else if (Team.Length != 3) Array.Resize(ref Team, 3);
+            if (Signed == null) Signed = new List<int>();
+        }
+
         public Design Clone()
         {
             var d = (Design)MemberwiseClone();
             d.Parts = new List<Placement>();
             foreach (var p in Parts) d.Parts.Add(p.Clone());
+            d.Repair();   // a design from an old file may miss its arrays
+            d.Strong = (int[])d.Strong.Clone(); d.Lean = (int[])d.Lean.Clone(); d.Refine = (int[])d.Refine.Clone();
+            d.Team = (double[])d.Team.Clone();
+            d.Signed = new List<int>(d.Signed);
             return d;
         }
     }
@@ -347,7 +391,7 @@ namespace DeviceForge.Core
     [Serializable]
     public sealed class GameState
     {
-        public int SaveVersion = 4;                   // 2: focus level, offer history, shelved RP, award log, share weeks, deals. 3: clone source, boot chime. 4: lesson, cards, ending
+        public int SaveVersion = 5;                   // 2: focus level, offer history, shelved RP, award log, share weeks, deals. 3: clone source, boot chime. 4: lesson, cards, ending. 5: people, points, nine lines
         public ulong Seed;
         public ulong RngState, RngInc;
         public int Week;                       // 0 = week 1 of 2000
@@ -426,6 +470,12 @@ namespace DeviceForge.Core
         public double PartsFactor;                             // batch price factor of a parts bargain, until PartsUntil
         public int PartsUntil;
         public double RpBank;                                  // research points waiting for a bay (gifts are never lost)
+
+        // added in save 5
+        public PeopleState People = new PeopleState();
+        public TechState Tech = new TechState();
+        public int ChaptersEnded, StartYear = 2000;
+        public List<EraRecord> EraResults = new List<EraRecord>();   // one verdict a chapter, oldest first
 
         public int NextId = 1;
     }

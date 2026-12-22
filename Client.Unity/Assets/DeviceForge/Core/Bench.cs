@@ -87,6 +87,28 @@ namespace DeviceForge.Core
             }
         }
 
+        /// <summary>Side of a board cell for an InputKind: 8 mm behind keypads, 14 mm for touch and fold.</summary>
+        public static double CellMm(int input) { return input >= (int)InputKind.Touch ? 14 : Defs.CellMm; }
+
+        /// <summary>Height the keys take from the board; none on touch and fold.</summary>
+        public static double ZoneMm(int input) { return input >= (int)InputKind.Touch ? 0 : Defs.InputZoneMm[Math.Max(0, input)]; }
+
+        /// <summary>The board row nothing may cross on a folding phone, or -1. STUB: Evaluate does not know touch and fold yet.</summary>
+        public static int HingeRow(Design d) { return d.Input == (int)InputKind.Fold ? (int)Math.Floor((d.H - 10) / CellMm(d.Input)) / 2 : -1; }
+
+        /// <summary>The footprint of a part in a design: the camera grows with its lenses, and is smaller on a touch board.</summary>
+        public static void Footprint(PartKind k, Design d, List<int> miniPicks, out int w, out int h)
+        {
+            w = 1; h = 1;
+            if ((int)k < Defs.Parts.Length) Footprint(k, miniPicks, out w, out h);
+            else if (k == PartKind.AirCharge) w = 2;
+            else if (k == PartKind.Camera)
+            {
+                int lenses = d.CameraTier >= 9 ? 3 : d.CameraTier >= 7 ? 2 : 1, side = d.Input >= (int)InputKind.Touch ? 1 : 2;
+                w = lenses * side; h = side;
+            }
+        }
+
         public static double ScreenWidthMm(double diag) { return diag * 25.4 * Defs.DisplayAspectW; }
         public static double ScreenHeightMm(double diag) { return diag * 25.4 * Defs.DisplayAspectH; }
         public static double ScreenAreaCm2(double diag) { double dcm = diag * 2.54; return 0.48 * dcm * dcm; }

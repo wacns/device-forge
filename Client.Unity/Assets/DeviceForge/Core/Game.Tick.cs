@@ -15,7 +15,8 @@ namespace DeviceForge.Core
             _carry.Clear(); AddTo(_carry, S.Week0);
 
             WeeklyCosts();
-            Research();
+            PeopleWeek();
+            ResearchWeek();
             Prototypes();
             Deliveries();
             RivalReleases();

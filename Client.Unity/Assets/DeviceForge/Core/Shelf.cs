@@ -63,6 +63,7 @@ namespace DeviceForge.Core
         {
             if (Entries == null) Entries = new List<ShelfEntry>();
             Entries.RemoveAll(e => e == null || e.Design == null || e.Design.Parts == null || string.IsNullOrEmpty(e.Key));
+            foreach (var e in Entries) e.Design.Repair();
         }
     }
 }

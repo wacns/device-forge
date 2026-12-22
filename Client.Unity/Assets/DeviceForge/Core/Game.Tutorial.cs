@@ -2,8 +2,8 @@ using System;
 
 namespace DeviceForge.Core
 {
-    /// <summary>The lesson, in order. Each step is a real action, and most are read from the game itself.</summary>
-    public enum TutorialStep { FillSocket = 0, PickBody = 1, BuildIt = 2, StartResearch = 3, PowerOn = 4, PlanLaunch = 5, FirstSales = 6, ReadReview = 7, Restock = 8, NextPhone = 9, Done = 10 }
+    /// <summary>The steps of the lesson; saved as bits, so new ones come after Done. Their order is Game.TutorialOrder. Each step is a real action, and most are read from the game itself.</summary>
+    public enum TutorialStep { FillSocket = 0, PickBody = 1, BuildIt = 2, StartResearch = 3, PowerOn = 4, PlanLaunch = 5, FirstSales = 6, ReadReview = 7, Restock = 8, NextPhone = 9, Done = 10, SpendPoints = 11, FirstHire = 12 }
 
     public enum TutorialModes { Off = 0, On = 1, Finished = 2, Skipped = 3 }
 
@@ -24,6 +24,13 @@ namespace DeviceForge.Core
 
     public sealed partial class Game
     {
+        /// <summary>The order the steps are taught in, without Done. STUB: SpendPoints and FirstHire join when they work.</summary>
+        public static readonly TutorialStep[] TutorialOrder =
+        {
+            TutorialStep.FillSocket, TutorialStep.PickBody, TutorialStep.BuildIt, TutorialStep.StartResearch, TutorialStep.PowerOn,
+            TutorialStep.PlanLaunch, TutorialStep.FirstSales, TutorialStep.ReadReview, TutorialStep.Restock, TutorialStep.NextPhone,
+        };
+
         public bool TutorialOn { get { return S.TutorialMode == (int)TutorialModes.On; } }
 
         /// <summary>Tells the lesson about a step the rules cannot see: the power-on watched, the review read.</summary>
@@ -88,8 +95,10 @@ namespace DeviceForge.Core
                 case TutorialStep.ReadReview: return p != null && p.LaunchWeek >= 0 && (Marked(s) || PlayerProducts() > 1);
                 case TutorialStep.Restock: return Marked(s) || PlayerProducts() > 1 || p != null && p.Stage >= (int)ProductStage.Clearance;
                 case TutorialStep.NextPhone: return PlayerProducts() > 1;
+                case TutorialStep.SpendPoints:
+                case TutorialStep.FirstHire: return true;
                 default:
-                    for (int i = 0; i < (int)TutorialStep.Done; i++) if (!TutorialStepDone((TutorialStep)i)) return false;
+                    foreach (var o in TutorialOrder) if (!TutorialStepDone(o)) return false;
                     return true;
             }
         }
@@ -97,10 +106,10 @@ namespace DeviceForge.Core
         /// <summary>The step the player is on now. A pure query; Active is false when the lesson is off, skipped or finished.</summary>
         public TutorialStatus Tutorial()
         {
-            var t = new TutorialStatus { Active = TutorialOn, Count = (int)TutorialStep.Done, Step = TutorialStep.Done };
+            var t = new TutorialStatus { Active = TutorialOn, Count = TutorialOrder.Length, Step = TutorialStep.Done };
             if (TutorialOn)
-                for (int i = 0; i < (int)TutorialStep.Done; i++) if (!TutorialStepDone((TutorialStep)i)) { t.Step = (TutorialStep)i; break; }
-            t.Index = (int)t.Step;
+                foreach (var o in TutorialOrder) if (!TutorialStepDone(o)) { t.Step = o; break; }
+            t.Index = t.Step == TutorialStep.Done ? TutorialOrder.Length : Array.IndexOf(TutorialOrder, t.Step);
             var p = FirstPlayerProduct();
             var d = p == null ? LessonDesign() : null;
             if (d != null) t.DesignId = d.Id;
