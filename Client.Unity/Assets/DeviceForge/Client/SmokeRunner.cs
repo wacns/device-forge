@@ -826,6 +826,9 @@ namespace DeviceForge.Client
                 }
             }
             catch (Exception e) { Debug.LogWarning("[DeviceForge] intent extra '" + key + "': " + e.Message); return null; }
+#elif UNITY_IOS && !UNITY_EDITOR
+            // the simulator test passes DEVICEFORGE_SMOKE / DEVICEFORGE_ONLY (.github/workflows/ios-sim-test.yml)
+            return Environment.GetEnvironmentVariable("DEVICEFORGE_" + key.ToUpperInvariant());
 #else
             return null;
 #endif

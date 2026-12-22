@@ -1,0 +1,24 @@
+# XcodeGen project of the UI test that plays the game in the simulator with real iOS touches. No app target: the test drives
+# the installed app by its bundle id.
+name: SimTouch
+options:
+  bundleIdPrefix: com.wacns.deviceforge.test
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  CODE_SIGNING_ALLOWED: "NO"
+  SWIFT_VERSION: "5.0"
+targets:
+  SimTouch:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      GENERATE_INFOPLIST_FILE: "YES"
+schemes:
+  SimTouch:
+    build:
+      targets:
+        SimTouch: [test]
+    test:
+      targets: [SimTouch]
