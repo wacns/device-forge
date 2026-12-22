@@ -327,6 +327,15 @@ namespace DeviceForge.Client
             return Rect.MinMaxRect(x0, y0, x1, y1);
         }
 
+        /// <summary>Where the power key is in the turntable image right now, 0..1 of the view (origin top-left).</summary>
+        public Vector2 PowerKeyPoint()
+        {
+            if (_live == null || _live.Layout == null || _cam == null) return new Vector2(0.4f, 0.12f);
+            Frame(_cam, Vector3.zero, _camDist > 0.01f ? _camDist : _camDistTarget, -0.06f * _live.HeightUnits);
+            var v = _cam.WorldToViewportPoint(_live.PowerKey);
+            return new Vector2(Mathf.Clamp01(v.x), Mathf.Clamp01(1f - v.y));
+        }
+
         // ------------------------------------------------------------------ Power-on (13.3)
 
         /// <summary>True while PowerOn is playing.</summary>

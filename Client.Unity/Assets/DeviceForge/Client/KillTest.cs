@@ -5,6 +5,7 @@ using System.IO;
 using System.Text;
 using DeviceForge.Client.App;
 using DeviceForge.Client.Screens;
+using DeviceForge.Client.Tutorial;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
 using UnityEngine;
@@ -39,6 +40,7 @@ namespace DeviceForge.Client
         {
             string cmd = Path.Combine(_dir, "cmd.txt");
             yield return new WaitForSecondsRealtime(1f);
+            yield return LessonUp();
             Report("start");
             while (true)
             {
@@ -68,11 +70,24 @@ namespace DeviceForge.Client
                         case "touch": using (var e = PointerDownEvent.GetPooled()) { e.target = shell.Content; shell.Content.SendEvent(e); } break;
                         case "shot": ScreenCapture.CaptureScreenshot(Path.Combine(_dir, a[1] + ".png")); break;
                         case "saveloop": yield return SaveLoop(shell); break;
+                        case "lesson":   // plays the lesson by taps until a step is up ("lesson done" plays up to the last one)
+                            _lesson = "";
+                            yield return LessonDriver.Play(LessonDriver.How.Tap, line => _lesson += line + " | ", null, 150, a.Length > 1 ? a[1] : null);
+                            break;
                     }
                     yield return new WaitForSecondsRealtime(0.5f);
                 }
                 Report("done");
             }
+        }
+
+        private string _lesson = "";
+
+        /// <summary>After a restart in the middle of a lesson: waits for its step to be back on screen.</summary>
+        private static IEnumerator LessonUp()
+        {
+            float until = Time.realtimeSinceStartup + 8f;
+            while (Session.G != null && Session.G.TutorialOn && Lesson.StepId.Length == 0 && Time.realtimeSinceStartup < until) yield return null;
         }
 
         private static int Editable()
@@ -114,6 +129,7 @@ namespace DeviceForge.Client
             sb.Append("\nline=").Append(line != null ? line.Q<Label>().text : "");
             sb.Append("\ntoast=");
             shell.ToastLayer.Query<Label>().ForEach(l => sb.Append(l.text));
+            sb.Append("\nstep=").Append(Lesson.StepId).Append("\nlesson=").Append(_lesson.Replace("\n", " ")).Append("\ntutorial=").Append(g != null && g.TutorialOn);
             if (g != null)
             {
                 var d = g.DesignById(Session.SelectedDesignId);

@@ -2,7 +2,8 @@
 #   .\tools\kill-test.ps1                    needs Build\Windows\DeviceForge.exe; results in Logs\kill
 #   .\tools\kill-test.ps1 -Saves 30          how many kills in the middle of saving
 # The game runs its normal start path (not the smoke run) with its files in Logs\kill\data, never in the player's folder.
-param([int]$Saves = 20)
+#   .\tools\kill-test.ps1 -NoLesson          leaves out the kills in every step of the lesson (about 4 minutes)
+param([int]$Saves = 20, [switch]$NoLesson)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $exe = Join-Path $root 'Build\Windows\DeviceForge.exe'
@@ -14,10 +15,10 @@ $script:failed = 0; $script:p = $null; $script:n = 0
 
 function Wait-State {
     $file = Join-Path $data 'state.txt'
-    $until = (Get-Date).AddSeconds(60)
+    $until = (Get-Date).AddSeconds(180)   # a stretch of the lesson takes a while
     while (-not (Test-Path $file)) {
         if ($script:p.HasExited) { throw "the player exited ($($script:p.ExitCode))" }
-        if ((Get-Date) -gt $until) { throw 'the player did not answer in 60 s' }
+        if ((Get-Date) -gt $until) { throw 'the player did not answer in 180 s' }
         Start-Sleep -Milliseconds 100
     }
     Start-Sleep -Milliseconds 50
@@ -46,13 +47,34 @@ function Show($s) { return ($s.GetEnumerator() | Sort-Object Name | ForEach-Obje
 
 try {
     $s = Start-Game
-    Check ($s.modal -eq 'True' -and $s.line -eq '') 'first start: the New Game form, no resume line'
+    Check ($s.modal -eq 'False' -and $s.screen -eq 'Bench' -and $s.tutorial -eq 'True' -and $s.line -eq '') "first start: the bench with the lesson, no form (screen $($s.screen), step $($s.step))"
+
+    # 0. killed in every step of the lesson: the next start must be in the same step, with nothing in the way
+    if (-not $NoLesson) {
+        $steps = 'pick_body', 'build_it', 'go_research', 'pick_research', 'power_on', 'name_company', 'set_price', 'order_stock', 'launch',
+            'press_play', 'read_review', 'go_restock', 'restock', 'go_deal', 'answer_deal', 'next_phone', 'improve_it', 'build_next'
+        foreach ($st in $steps) {
+            $a = Send "lesson $st", 'suspend'
+            $fails = @($a.lesson -split ' \| ' | Where-Object { $_ -like 'FAIL*' })
+            if ($a.step -ne $st) {
+                # the lesson left it out (no deal, or the battery was not ready): go on from where it is
+                Write-Host "note: step $st was not reached (at '$($a.step)') $($fails -join '; ')"
+                if ($a.tutorial -ne 'True') { break }
+                continue
+            }
+            Stop-Hard
+            $b = Start-Game
+            Check ($b.step -eq $st -and $b.week -eq $a.week -and $b.cash -eq $a.cash -and $fails.Count -eq 0) "killed in lesson step $st -> $($b.step), week $($b.week) $($fails -join '; ')"
+        }
+        $a = Send 'lesson done'
+        Check ($a.lesson -notlike '*FAIL*') "the lesson goes on to its end after all those kills: $($a.lesson)"
+    }
     $s = Send 'new', 'suspend'
 
     # go on with a company that has a phone on sale, when a smoke run left one
-    $played = Join-Path $root 'Logs\s1_phone\saves\smoke.json'
-    if (-not (Test-Path $played)) { $played = Join-Path $root 'Logs\smoke_phone\saves\smoke.json' }
-    $hasPhone = Test-Path $played
+    $played = Get-ChildItem (Join-Path $root 'Logs') -Directory -Filter '*_phone' | ForEach-Object { Join-Path $_.FullName 'saves\smoke_late.json' } |
+        Where-Object { Test-Path $_ } | Sort-Object { (Get-Item $_).LastWriteTime } | Select-Object -Last 1
+    $hasPhone = [bool]$played
     if ($hasPhone) {
         Stop-Hard
         Copy-Item $played (Join-Path $data 'saves\auto_latest.json') -Force
@@ -110,7 +132,7 @@ try {
     Check ($b.fallback -eq 'True' -and $b.modal -eq 'False') "save missing (killed between delete and move): week $($b.week)"
     $null = Send 'suspend'
 
-    # 3. killed in the middle of saving: never less than the last complete save, never the New Game form
+    # 3. killed in the middle of saving: never less than the last complete save, never a new company
     $worst = 0; $used = 0; $bad = 0
     $rnd = [Random]::new(7)
     for ($k = 0; $k -lt $Saves; $k++) {
@@ -122,7 +144,7 @@ try {
         $txt = Get-Content (Join-Path $data 'progress.txt') -Raw -ErrorAction Ignore
         $b = Start-Game
         if ($b.fallback -eq 'True') { $used++ }
-        if ($b.modal -eq 'True' -or -not $b.cash) { $bad++; continue }
+        if ($b.modal -eq 'True' -or -not $b.cash -or $b.tutorial -eq 'True') { $bad++; continue }
         if ($txt) { $lost = [double]$txt - [double]$b.cash; if ($lost -gt $worst) { $worst = $lost } }
     }
     Check ($bad -eq 0 -and $worst -le 1) "$Saves kills in the middle of saving: $bad lost the game, at most $worst saves behind, a copy was needed $used times"

@@ -9,7 +9,7 @@ namespace DeviceForge.Core
         public void Tick()
         {
             Events.Clear();
-            if (S.Bankrupt) return;
+            if (S.Bankrupt || S.EraEnd == EraEndState.Closed) return;
             // Week0 is not cleared here: spending booked by verbs since the last tick (research, tooling,
             // launches, lab levels, facility moves) belongs to this week's ledger. Finance() folds it in.
             _carry.Clear(); AddTo(_carry, S.Week0);
@@ -26,6 +26,7 @@ namespace DeviceForge.Core
             Dilemmas();
             Calendar();
             Finance();
+            TutorialTick();
 
             S.Week++;
             SaveRng();
@@ -86,6 +87,12 @@ namespace DeviceForge.Core
             var active = new List<Bay>();
             foreach (var b in S.Bays) if (b.Track >= 0) active.Add(b);
             if (active.Count == 0) return;   // RP with no active bay is lost
+            // gifts of research (cards) go straight into the first project, and wait when there is none
+            if (S.RpBank > 0)
+            {
+                double room = Defs.Tier((TrackId)active[0].Track, active[0].Tier).Rp - active[0].RpDone, give = Math.Min(S.RpBank, Math.Max(0, room));
+                active[0].RpDone += give; S.RpBank -= give;
+            }
             double[] weights = { 0.2, 0.3, 0.5 };
             // up to three passes so excess from capped bays spills to the others
             for (int pass = 0; pass < 3 && pool > 1e-9; pass++)
@@ -186,7 +193,7 @@ namespace DeviceForge.Core
             Ticker("LAUNCH: the " + p.Name + " is on sale at " + Money(p.Price) + ". Reviews: " + p.Review.R.ToString("0.0"), 2);
             Emit(EventKind.Launched, "The " + p.Name + " is on sale", p.Id);
             AnswerLaunch(p);
-            if (p.DefectRate > 0.06) Spawn(DilemmaType.DefectStory, p.Id);
+            OpenWindow(p);
         }
 
         // ---------------------------------------------------------------- finance (§11.3)
@@ -213,7 +220,7 @@ namespace DeviceForge.Core
             S.CashHistory.Add(S.Cash);
             if (S.CashHistory.Count > 520) S.CashHistory.RemoveAt(0);
 
-            if (BelowFloor)
+            if (BelowFloor && !GentleStart)
             {
                 if (S.InsolvencyStart < 0)
                 {
@@ -279,7 +286,15 @@ namespace DeviceForge.Core
                 foreach (var p in S.Products) if (p.Owner >= 0 && OnSale(p)) p.A = Math.Min(1, p.A + 0.03);
             }
             if (w == 51) Awards();
-            if (w == 52) YearEnd();
+            if (w == 52)
+            {
+                YearEnd();
+                if (Year == FirstEraEnd && S.EraEnd == EraEndState.NotYet)
+                {
+                    S.EraEnd = EraEndState.Due;
+                    Emit(EventKind.EraEnd, "The garage years are over");
+                }
+            }
             if (S.Week >= S.CandidatesRefresh)
             {
                 RefreshCandidates();

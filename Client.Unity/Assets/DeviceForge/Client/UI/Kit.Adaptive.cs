@@ -119,7 +119,7 @@ namespace DeviceForge.Client.UI
                 _pressTimer?.Pause();
                 _pressTimer = target.schedule.Execute(() =>
                 {
-                    if (_press != target || _pressMoved) return;
+                    if (_press != target || _pressMoved || Tutorial.Lesson.Locked) return;   // in the lesson a long press stays a tap
                     _pressLong = true;
                     _swallow = target;
                     Haptic();
@@ -189,7 +189,7 @@ namespace DeviceForge.Client.UI
         private static void ShowTip(VisualElement target, bool popover)
         {
             Func<string> f;
-            if (!TipTexts.TryGetValue(target, out f)) return;
+            if (Tutorial.Lesson.Locked || !TipTexts.TryGetValue(target, out f)) return;
             var root = target.panel?.visualTree;
             if (root == null) return;
             string t = null;
@@ -215,9 +215,9 @@ namespace DeviceForge.Client.UI
             tip.AddToClassList("df-tip");
             tip.name = "tip";
             // the tip lives on the panel's visual tree, outside the document root and so outside Main.uss: style it inline
-            tip.style.backgroundColor = Theme.Raised2;
-            Border(tip, Theme.Hex(0x46505F));
-            Radius(tip, 8);
+            tip.style.backgroundColor = Theme.Frame;
+            Border(tip, Theme.W.Accent, 2);
+            Radius(tip, 14);
             tip.style.paddingLeft = tip.style.paddingRight = popover ? 12 : 12;
             tip.style.paddingTop = tip.style.paddingBottom = popover ? 12 : 10;
             tip.style.color = Theme.Text;
@@ -355,9 +355,8 @@ namespace DeviceForge.Client.UI
                 style.flexDirection = FlexDirection.Row;
                 style.alignItems = Align.Center;
                 style.flexShrink = 0;
-                style.backgroundColor = Theme.Panel;
+                style.backgroundColor = Theme.Well;
                 Radius(this, Theme.T.RadiusCtl);
-                Border(this, Theme.Hairline);
                 if (bigStep > 0) Add(Btn("−" + Short(bigStep), -bigStep));
                 Add(Btn("−", -step));
                 _valueBox = new VisualElement();
@@ -514,19 +513,20 @@ namespace DeviceForge.Client.UI
             private void Paint()
             {
                 float tw = _track.style.width.value.value, th = _track.style.height.value.value;
-                _track.style.backgroundColor = _on ? Theme.Lime : Theme.Hairline;
+                _track.style.backgroundColor = _on ? Theme.Lime : Theme.Well;
                 _knob.style.backgroundColor = _on ? Theme.Ink : Theme.TextDim;
                 _knob.style.left = _on ? tw - th + 3 : 3;
             }
         }
 
-        /// <summary>A settings row: label on the left, a switch on the right; the whole row (T.RowH tall) toggles it.</summary>
-        public static VisualElement ToggleRow(string label, bool value, Action<bool> set)
+        /// <summary>A settings row: an optional picture and the label on the left, a switch on the right; the whole row (T.RowH tall) toggles it.</summary>
+        public static VisualElement ToggleRow(string label, bool value, Action<bool> set, string pic = null)
         {
             var row = new VisualElement();
             row.AddToClassList("df-row");
             row.AddToClassList("df-hit");
             row.style.minHeight = Theme.T.RowH;
+            if (pic != null) { var p = Pic(pic, 32); p.style.marginRight = 12; row.Add(p); }
             var l = Text(label);
             l.style.flexShrink = 1;
             row.Add(l);

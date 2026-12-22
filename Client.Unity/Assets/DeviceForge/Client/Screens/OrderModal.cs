@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using DeviceForge.Client.App;
+using DeviceForge.Client.Tutorial;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
 using UnityEngine;
@@ -9,16 +10,16 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.Screens
 {
     /// <summary>
-    /// ORDER (GAME_DESIGN §9, §12.3 steps 5 and 9): the batch bet. Batch size and rush, the cost with
-    /// its 30% deposit and 70% on delivery, lead time and arrival date, and a 26-week forecast fan
-    /// (10/50/90%) against the stock line and the break-even line.
-    /// Entry point: Flows.OpenOrder(shell, productId).
+    /// ORDER (GAME_DESIGN §9; docs/VISUAL.md §3.5): how many boxes to make. Three crates with how long each lasts, a stepper
+    /// for exact numbers, a rush switch, a bar from safe to risky, and the 26-week forecast behind the chart button.
+    /// In the lesson only the crates show. Entry point: Flows.OpenOrder(shell, productId).
     /// </summary>
     public static class OrderModal
     {
         public const int MinUnits = 2000, MaxUnits = 60000;
         private const int Weeks = 26;
         private const double Z90 = 1.2816;
+        private const float SheetWidth = 1000;
 
         [AppInit(10)]
         private static void Install(Shell shell)
@@ -33,10 +34,10 @@ namespace DeviceForge.Client.Screens
             if (p == null || p.Owner >= 0) return;
             if (p.Stage == (int)ProductStage.Clearance || p.Stage == (int)ProductStage.Discontinued)
             {
-                shell.Toast("The " + p.Name + " is being retired: no more batches.", Theme.Warn, IconKind.Warn);
+                shell.Toast(p.Name + " is leaving the shops", Theme.Warn, "icons/state_warn");
                 return;
             }
-            new OrderView(shell, g, p).Show();
+            using (Theme.Use(World.Products)) new OrderView(shell, g, p).Show();
         }
 
         private sealed class OrderView
@@ -47,14 +48,19 @@ namespace DeviceForge.Client.Screens
             private readonly BenchResult _bench;
             private VisualElement _card;
             private int _units;
-            private bool _rush;
+            private bool _rush, _simple;
             private int _fanOffset = -1;
             private double[] _w10, _w50, _w90;
 
-            private Label _unitsLabel, _total, _perUnit, _deposit, _delivery, _lead, _arrival, _cashAfter, _verdict, _sellThrough, _breakEvenLine, _lowCase;
+            private readonly int[] _sizes = new int[3];
+            private readonly Kit.PicCard[] _crates = new Kit.PicCard[3];
+            private readonly Label[] _crateWeeks = new Label[3];
+            private Kit.Stepper _stepper;
+            private RiskBar _risk;
+            private VisualElement _verdict, _cratesPane, _chartPane;
+            private Kit.StatPill _lead, _payNow, _payLater;
             private ProductFanChart _fan;
             private Button _order;
-            private Label _blocked;
 
             public OrderView(Shell shell, Game g, Product p)
             {
@@ -65,223 +71,186 @@ namespace DeviceForge.Client.Screens
             private bool Selling { get { return _g.OnSale(_p) && _p.LaunchWeek >= 0; } }
             private double UnitCost { get { return _bench.UnitCost; } }
 
-            private bool _sheet, _cf;
-            private Kit.Stepper _stepper;
-            private Slider _slider;
-            private const string GuideText = "Too many is worse than too few. Unsold units cost 0.5% of their value every week and lose appeal as rivals launch; a short batch only means reordering sooner. Order what the median case sells before a restock could land, and no more than the 90% case can clear.";
-
-            /// <summary>
-            /// Wide: today's 1240 card. Compact and Regular: a full-screen sheet with the commit in the header
-            /// ("Order 5.0k · $102k"); controls 300 (Compact) / 420 beside the fan chart (LAYOUT §4.5, §4.11).
-            /// </summary>
             public void Show()
             {
-                _sheet = _shell.IsSheet(1240);
-                _cf = ProductsUi.TabbedSheet(_shell, 1240);
-                var root = Kit.Col(_sheet ? 16 : 18);
-                string title = Selling ? "Restock the " + _p.Name : "Order a batch of the " + _p.Name;
-                const string sub = "Contract maker: 4 weeks, plus 1 week for every 10k over its 15k-a-week capacity. You pay 30% now and 70% when the batch lands.";
-
-                if (!_sheet)
+                var t = Theme.T;
+                _simple = Lesson.Active;
+                if (_simple)
                 {
-                    var head = Kit.Row(14);
-                    head.Add(ProductThumb.Make(_p.Design, 44, 60));
-                    var ht = Kit.Col(2);
-                    ht.Add(Kit.Title(title));
-                    ht.Add(Kit.Dim(sub));
-                    ht.style.flexShrink = 1;
-                    head.Add(ht);
-                    root.Add(head);
-                }
-                else if (!_cf) root.Add(Kit.Dim(sub));
-
-                _blocked = Kit.Text("", Theme.FsSmall, Theme.Red);
-                if (_sheet) root.Add(_blocked);   // top of the sheet: visible without scrolling
-                var body = Kit.Row(_sheet ? 24 : 28, Align.FlexStart);
-                body.Add(Controls());
-                body.Add(Forecast());
-                root.Add(body);
-
-                if (!_cf)
-                {
-                    var guide = Kit.Row(12);
-                    guide.style.backgroundColor = Theme.Raised;
-                    Kit.Radius(guide, 10); Kit.Pad(guide, 12);
-                    guide.Add(new Icon(IconKind.Warn, 20, Theme.Amber));
-                    var gt = Kit.Text(GuideText, Theme.FsSmall, Theme.TextDim);
-                    gt.style.flexShrink = 1;
-                    guide.Add(gt);
-                    root.Add(guide);
-                }
-
-                _units = DefaultUnits();
-                if (!_sheet)
-                {
-                    var foot = Kit.Row(12);
-                    foot.Add(_blocked);
-                    foot.Add(Kit.Spacer());
-                    foot.Add(Kit.Button("Cancel", () => _shell.CloseModal(_card), Kit.BtnKind.Ghost));
-                    _order = Kit.Button("Order", Commit, Kit.BtnKind.Primary);
-                    _order.style.minWidth = 260;
-                    foot.Add(_order);
-                    root.Add(foot);
-                    _card = _shell.OpenModal(root, 1240);
+                    var c = Lesson.Crates(_g, _p.Id);
+                    for (int i = 0; i < 3; i++) _sizes[i] = c[i];
                 }
                 else
                 {
-                    _card = _shell.OpenSheet(Selling ? "Restock · " + _p.Name : "Order a batch · " + _p.Name, root, 1240, true,
-                        new SheetAction("Cancel", () => _shell.CloseModal(_card), Kit.BtnKind.Ghost),
-                        new SheetAction("Order", Commit, Kit.BtnKind.Primary));
-                    _order = ProductsUi.SheetButton(_card, "Order");
-                    if (_order != null) { _order.style.maxWidth = StyleKeyword.None; _order.style.flexShrink = 0; }
+                    int mid = DefaultUnits();
+                    _sizes[0] = Snap(mid * 0.5); _sizes[1] = mid; _sizes[2] = Snap(mid * 1.5);
+                    if (_sizes[0] >= mid) { _sizes[1] = Snap(_sizes[0] + 1000); _sizes[2] = Snap(_sizes[1] + 1000); }
+                    if (_sizes[2] <= _sizes[1]) { _sizes[1] = Snap(_sizes[2] - 5000); _sizes[0] = Snap(_sizes[1] - 5000); }
+                    _units = _sizes[1];
                 }
-                Update(true);
+                if (_units <= 0) _units = _sizes[1];
+
+                var root = new VisualElement();
+                var top = SellUi.Flex(true, Align.Stretch);
+                root.Add(top);
+                _cratesPane = SellUi.Flex(true, Align.Stretch);
+                _cratesPane.style.flexGrow = 1; _cratesPane.style.flexShrink = 1; _cratesPane.style.flexBasis = 0; _cratesPane.style.minWidth = 0;
+                top.Add(_cratesPane);
+                float pic = _simple ? (Layout.Compact ? 104 : 150) : t.CardPic;
+                for (int i = 0; i < 3; i++)
+                {
+                    int idx = i;
+                    var c = new Kit.PicCard(ArtKeys.Batch(i), Game.Units(_sizes[i]), null, () => Pick(idx), false, pic);
+                    c.name = "batch-" + i;
+                    c.Title.style.fontSize = t.FsTitle;
+                    c.style.flexGrow = 1; c.style.flexBasis = 0; c.style.minWidth = 0;
+                    if (i > 0) c.style.marginLeft = t.Gap;
+                    var chip = Kit.Chip("icons/calendar", "");
+                    _crateWeeks[i] = chip.Q<Label>("text");
+                    chip.style.marginTop = 2;
+                    c.Body.Add(chip);
+                    if (i == 1)
+                    {
+                        // the one Pip would take
+                        var pip = Kit.Portrait("people/pip_happy", Layout.Compact ? 34 : 44, Theme.Lime);
+                        pip.style.position = Position.Absolute; pip.style.right = 4; pip.style.top = 4;
+                        c.Add(pip);
+                    }
+                    _crates[i] = c;
+                    _cratesPane.Add(c);
+                }
+
+                if (!_simple)
+                {
+                    BuildChart(top);
+                    top.Add(Side());
+                    root.Add(RiskRow());
+                }
+
+                var go = new SheetAction("Order", Commit, Kit.BtnKind.Primary);
+                _card = _shell.OpenSheet("How many?", root, SheetWidth, true, go);
+                _order = go.Button;
+                SellUi.Name(go, "order-commit");
+                Update();
             }
 
-            private void SetUnits(int u, bool fromSlider)
+            private static int Snap(double u) { return (int)Math.Max(MinUnits, Math.Min(MaxUnits, Math.Round(u / 1000.0) * 1000)); }
+
+            private void Pick(int i)
+            {
+                _units = _sizes[i];
+                if (_simple) Lesson.ChosenBatch = _units;
+                _stepper?.SetValueWithoutNotify(_units);
+                Sfx.Tick(0.8f + 0.2f * i);
+                for (int k = 0; k < 3; k++) _crates[k].Selected = k == i;
+                Tween.Pulse(_crates[i].Pic, 0.1f, 0.25f);
+                Update();
+            }
+
+            private void SetUnits(int u)
             {
                 u = Math.Max(MinUnits, Math.Min(MaxUnits, u));
                 if (u == _units) return;
                 _units = u;
-                Sfx.Tick(0.8f + 0.4f * (u - MinUnits) / (float)(MaxUnits - MinUnits));
-                if (fromSlider) _stepper?.SetValueWithoutNotify(u);
-                else _slider?.SetValueWithoutNotify(u);
-                Update(false);
+                Update();
             }
 
-            // ---------------------------------------------------------------- left: size, rush, money
+            // ---------------------------------------------------------------- the right column and the risk bar
 
-            private VisualElement Controls()
+            private VisualElement Side()
             {
-                var c = Kit.Col(_cf ? 8 : 14);
-                c.style.width = _cf ? 300 : 420; c.style.flexShrink = 0;
-
-                var sizeRow = Kit.Row(8);
-                sizeRow.Add(Kit.Caps("Batch size"));
-                c.Add(sizeRow);
-                var big = Kit.Row(10, Align.FlexEnd);
-                _unitsLabel = Kit.Display("", Theme.FsHuge, Theme.Amber, true);
-                big.Add(_unitsLabel);
-                big.Add(Kit.Dim("units", Theme.Fs));
-                if (!_cf) c.Add(big);   // phone: the stepper right below shows the same number, and the costs must fit the screen
-                if (!Layout.Wide)
-                {
-                    // touch: a stepper (1k, big step 5k; tap the value to type it) above the coarse slider (LAYOUT §5.5)
-                    _stepper = new Kit.Stepper(DefaultUnits(), MinUnits, MaxUnits, 1000, v => Game.Units(v), v => SetUnits((int)v, false), 5000, _cf ? 56 : 72);
-                    _stepper.style.alignSelf = Align.FlexStart;
-                    c.Add(_stepper);
-                }
-                _slider = Kit.Slider(MinUnits, MaxUnits, DefaultUnits(), v => SetUnits((int)(Math.Round(v / 1000.0) * 1000), true));
-                c.Add(_slider);
-                var scale = Kit.Row(0);
-                scale.Add(Kit.Dim("2k", Theme.FsTiny)); scale.Add(Kit.Spacer()); scale.Add(Kit.Dim("15k a week capacity", Theme.FsTiny)); scale.Add(Kit.Spacer()); scale.Add(Kit.Dim("60k", Theme.FsTiny));
-                if (!_cf) c.Add(scale);
-
-                c.Add(ProductsUi.Toggle(_cf ? "Rush (+15%, half lead time)" : "Rush: +15% cost, half the lead time", false, v => { _rush = v; Update(false); },
-                    () => "Rush production costs 15% more on the whole batch and halves the lead time (rounded up). Worth it when the shelf is about to go empty."));
-
-                var money = Kit.Col(_cf ? 6 : 8);
-                money.style.backgroundColor = Theme.Raised;
-                Kit.Radius(money, 10); Kit.Pad(money, _cf ? 10 : 14);
-                _total = Line(money, "Batch cost", () => "Units × unit cost × volume factor max(0.80, (units ÷ 10k)^−0.06)" + (_rush ? " × 1.15 rush" : "") + ". Bigger batches are cheaper per unit, down to 80%.", true);
-                _perUnit = Line(money, "Per unit", () => "Unit cost today " + Game.Money(UnitCost) + " (parts, assembly and the contract maker's 12%), after the volume factor" + (_rush ? " and the rush premium" : "") + ".");
-                money.Add(Kit.Divider());
-                _deposit = Line(money, "Deposit now (30%)", () => "Paid today. Cash after: shown below. Lost if you cancel by clearing the product out.", true);
-                _delivery = Line(money, "On delivery (70%)", () => "Paid automatically the week the batch lands.");
-                _cashAfter = Line(money, "Cash after deposit", () => "Cash now " + Game.Money(_g.S.Cash) + ". Spending stops at the overdraft floor (" + Game.Money(_g.OverdraftFloor) + ").");
-                c.Add(money);
-
-                var time = Kit.Row(24);
-                _lead = ProductsUi.Num("", Theme.FsBig);
-                Func<string> leadTip = () => "4 weeks + 1 per 10k units over 15k" + (_g.LeadIn(1) != null ? ", −1 week from your Ops Lead" : "") + (_rush ? ", halved by rush" : "") + ".";
-                time.Add(ProductsUi.KV("Lead time", _lead, leadTip));
-                _arrival = ProductsUi.Num("", Theme.FsBig);
-                time.Add(ProductsUi.KV("Arrives", _arrival, () => _p.Stage == (int)ProductStage.Prototyping
-                    ? "A batch ordered during prototyping lands when the prototype is done (" + Game.DateString(_p.ReadyWeek) + ") at the earliest."
-                    : "Order week + lead time."));
-                if (!_cf) c.Add(time);
-                else
-                {
-                    // phone: the lead time sits above the stepper (it was below the fold); the money block has the date
-                    _lead = Kit.Strong("", Theme.FsSmall);
-                    sizeRow.Add(Kit.Spacer());
-                    sizeRow.Add(_lead);
-                    Kit.Tip(sizeRow, leadTip);
-                }
+                var t = Theme.T;
+                var c = SellUi.Flex(false, Align.Stretch);
+                c.style.flexShrink = 0;
+                c.style.marginLeft = t.Gap;
+                c.style.justifyContent = Justify.SpaceBetween;
+                _lead = new Kit.StatPill("icons/stat_delivery", "", LeadTip, true);
+                c.Add(_lead);
+                var rush = new VisualElement();
+                rush.style.flexDirection = FlexDirection.Row; rush.style.alignItems = Align.Center;
+                var sw = new Kit.Switch(false, v => { _rush = v; Update(); });
+                sw.name = "order-rush";
+                rush.Add(sw);
+                var rl = Kit.Display("Rush +15%", Theme.FsSmall, Theme.Text);
+                rl.style.marginLeft = 8;
+                rush.Add(rl);
+                rush.Add(Kit.Why("Rush costs 15% more for the whole order and halves the wait. Worth it when the shelf is about to go empty."));
+                c.Add(rush);
+                _stepper = new Kit.Stepper(_units, MinUnits, MaxUnits, 1000, v => Game.Units(v), v => SetUnits((int)v), 0, Layout.Compact ? 72 : 96);
+                _stepper.name = "order-stepper";
+                _stepper.style.alignSelf = Align.FlexStart;
+                c.Add(_stepper);
                 return c;
             }
 
-            private static Label Line(VisualElement host, string label, Func<string> tip, bool strong = false)
+            private VisualElement RiskRow()
             {
-                var r = Kit.Row(8);
-                r.Add(Kit.Text(label, Theme.FsSmall, Theme.TextDim));
-                r.Add(Kit.Spacer());
-                var v = ProductsUi.Num("", strong ? Theme.Fs : Theme.FsSmall, Theme.Text);
-                r.Add(v);
-                Kit.Tip(r, tip);
-                host.Add(r);
-                return v;
+                var t = Theme.T;
+                var well = Kit.Well(t.GapS + 2);
+                well.style.marginTop = t.Gap;
+                var r = SellUi.Flex();
+                well.Add(r);
+                r.Add(Kit.Pic("icons/state_ok", t.StatPic));
+                _risk = new RiskBar();
+                _risk.style.flexGrow = 1; _risk.style.marginLeft = 6; _risk.style.marginRight = 6;
+                r.Add(_risk);
+                r.Add(Kit.Pic("icons/state_warn", t.StatPic));
+                var chart = SellUi.RoundButton("icons/stat_profit", ToggleChart, "Chart: what the next half year may bring.");
+                chart.name = "order-chart";
+                chart.style.marginLeft = t.Gap;
+                r.Add(chart);
+                r.Add(Kit.Why(() => SellUi.OpenWhy(_shell, "Boxes", ArtKeys.Batch(1), WhyText())));
+
+                var r2 = SellUi.Flex();
+                r2.style.flexWrap = Wrap.Wrap;
+                _verdict = SellUi.Verdict("icons/state_ok", "");
+                _verdict.style.flexGrow = 1;
+                r2.Add(_verdict);
+                _payNow = new Kit.StatPill("icons/cash", "", () => "30% is paid today. It is lost if you sell the phone off before the boxes arrive. Money left after it: " + Game.Money(_g.S.Cash - Deposit) + ".");
+                _payLater = new Kit.StatPill("icons/stat_delivery", "", () => "70% is paid by itself in the week the boxes arrive.");
+                _payLater.style.marginLeft = t.Gap;
+                r2.Add(_payNow); r2.Add(_payLater);
+                well.Add(r2);
+                return well;
             }
 
-            // ---------------------------------------------------------------- right: the fan
-
-            private VisualElement Forecast()
+            private void BuildChart(VisualElement top)
             {
-                var c = Kit.Col(10);
-                c.style.flexGrow = 1; c.style.flexShrink = 1; c.style.minWidth = 0;
-                var h = Kit.Row(10);
-                h.style.flexWrap = Wrap.Wrap;
-                h.Add(Kit.Caps(_cf ? "Units sold, next 26 weeks" : "Units sold over the next 26 weeks"));
-                h.Add(Kit.Spacer());
-                h.Add(Legend(Theme.Teal, _cf ? "likely range" : "median and 10–90% range"));
-                h.Add(Legend(Theme.Amber, "your stock"));
-                h.Add(Legend(Theme.Red, "break-even"));
-                c.Add(h);
+                var t = Theme.T;
+                _chartPane = Kit.Well(t.Gap);
+                _chartPane.style.display = DisplayStyle.None;
+                _chartPane.style.flexGrow = 1; _chartPane.style.flexShrink = 1; _chartPane.style.flexBasis = 0; _chartPane.style.minWidth = 0;
+                var keys = SellUi.Flex();
+                keys.style.flexWrap = Wrap.Wrap;
+                foreach (var k in new[] { ProductsUi.Key(Theme.Teal, "sold (likely)"), ProductsUi.Key(Theme.Amber, "your boxes"), ProductsUi.Key(Theme.Red, "paid back") }) { k.style.marginRight = 12; keys.Add(k); }
+                _chartPane.Add(keys);
                 _fan = new ProductFanChart();
-                _fan.style.marginLeft = 0; _fan.style.marginBottom = 20;
-                if (_cf) _fan.style.height = Mathf.Clamp(Layout.Safe.height - 215, 130, 240);
-                else if (_sheet) _fan.style.height = Mathf.Clamp(Layout.Safe.height - 465, 300, 600);   // fill the sheet
+                _fan.style.height = Layout.Compact ? Mathf.Clamp(Layout.Safe.height - 250, 90, 180) : 260;
+                _fan.style.marginTop = t.FsTiny + 6; _fan.style.marginBottom = 20;
                 Kit.Tip(_fan, FanTip);
-                // the top unit label is drawn above the plot: pad it off the (wrapping) legend. A wrapper, because
-                // Kit.Col's gap rewrites its children's top margins
-                var fanBox = new VisualElement();
-                fanBox.style.paddingTop = Theme.T.FsTiny + 6;
-                fanBox.Add(_fan);
-                c.Add(fanBox);
-                var reads = Kit.Col(4);
-                _sellThrough = Kit.Strong("", Theme.Fs);
-                _breakEvenLine = Kit.Text("", Theme.FsSmall, Theme.TextDim);
-                _lowCase = Kit.Text("", Theme.FsSmall, Theme.TextDim);
-                _verdict = Kit.Strong("", Theme.FsSmall, Theme.Warn);
-                reads.Add(_sellThrough); reads.Add(_breakEvenLine); reads.Add(_lowCase); reads.Add(_verdict);
-                if (_cf)
-                {
-                    // the "too many / too few" guidance moves into a tip
-                    VisualElement why = null;
-                    why = Kit.LinkButton("Why this size?", () => Kit.OpenTip(why), Theme.Amber);
-                    why.style.alignSelf = Align.FlexStart;
-                    Kit.Tip(why, () => GuideText);
-                    reads.Add(why);
-                }
-                c.Add(reads);
-                return c;
+                _chartPane.Add(_fan);
+                top.Add(_chartPane);
             }
 
-            private static VisualElement Legend(Color c, string t)
+            private void ToggleChart()
             {
-                var r = Kit.Row(6);
-                var sw = new VisualElement();
-                sw.style.width = 14; sw.style.height = 3; sw.style.backgroundColor = c;
-                r.Add(sw);
-                r.Add(Kit.Dim(t, Theme.FsTiny));
-                return r;
+                bool chart = _chartPane.style.display == DisplayStyle.None;
+                _chartPane.style.display = chart ? DisplayStyle.Flex : DisplayStyle.None;
+                _cratesPane.style.display = chart ? DisplayStyle.None : DisplayStyle.Flex;
+                if (chart) _fan.Animate();
+            }
+
+            private string LeadTip()
+            {
+                int arrival = Arrival(_units, _rush);
+                return "Arrives " + Game.DateString(arrival) + ". Boxes take 4 weeks, plus 1 for every 10k over 15k" + (_g.LeadIn(1) != null ? ", and your Ops Lead saves 1" : "") + (_rush ? "; rush halves it" : "") + "."
+                    + (_p.Stage == (int)ProductStage.Prototyping ? " They cannot arrive before the phone itself is ready (" + Game.DateString(_p.ReadyWeek) + ")." : "");
             }
 
             private string FanTip()
             {
-                if (Selling) return "Cumulative units the share model expects from today, using the " + _p.Name + "'s awareness, shelf appeal and age, the season and today's rivals. The band is shelf appeal ±0.4 for rival moves you cannot see yet. Sales past your stock line are lost.";
-                var est = Estimate();
-                return "Cumulative units from launch (shaded: before the batch lands), with launch awareness " + ProductsMath.Pct(LaunchAwareness(), "0") + ", the venue push and marketing, the season and today's rivals. The 10% and 90% curves use the focus group's range: rating " + ProductsMath.Percentile(est.Key, est.Value, -Z90).ToString("0.0") + " and " + ProductsMath.Percentile(est.Key, est.Value, Z90).ToString("0.0") + ".";
+                return Selling ? "Phones sold from today, most likely (line) and between a weak and a strong case (band). Sales above your amber line are lost."
+                    : "Phones sold from launch, most likely (line) and between a weak and a strong case (band), from the test group's guess. The shaded part is before the boxes arrive.";
             }
 
             // ---------------------------------------------------------------- numbers
@@ -331,14 +300,15 @@ namespace DeviceForge.Client.Screens
                 else
                 {
                     var est = Estimate();
-                    int band = (int)Market.BandOf(_p.Price, _g.Year);
+                    double price = _simple && Lesson.ChosenPrice > 0 && !_p.LaunchCommitted ? Lesson.ChosenPrice : _p.Price;
+                    int band = (int)Market.BandOf(price, _g.Year);
                     double a0 = LaunchAwareness();
                     int venue = _p.LaunchCommitted ? _p.Venue : 1;
-                    double mkt = _p.LaunchCommitted ? _p.Marketing : 0;
+                    double mkt = _p.LaunchCommitted ? _p.Marketing : _simple ? 4000 : 0;
                     int start = _g.S.Week + offset;
-                    lo = ProductsMath.Weekly(_g, _p.Design, _bench, _p.Price, a0, ProductsMath.ShelfFromRating(_g, ProductsMath.Percentile(est.Key, est.Value, -Z90), band), venue, mkt, 0, start, n);
-                    mid = ProductsMath.Weekly(_g, _p.Design, _bench, _p.Price, a0, ProductsMath.ShelfFromRating(_g, est.Key, band), venue, mkt, 0, start, n);
-                    hi = ProductsMath.Weekly(_g, _p.Design, _bench, _p.Price, a0, ProductsMath.ShelfFromRating(_g, ProductsMath.Percentile(est.Key, est.Value, Z90), band), venue, mkt, 0, start, n);
+                    lo = ProductsMath.Weekly(_g, _p.Design, _bench, price, a0, ProductsMath.ShelfFromRating(_g, ProductsMath.Percentile(est.Key, est.Value, -Z90), band), venue, mkt, 0, start, n);
+                    mid = ProductsMath.Weekly(_g, _p.Design, _bench, price, a0, ProductsMath.ShelfFromRating(_g, est.Key, band), venue, mkt, 0, start, n);
+                    hi = ProductsMath.Weekly(_g, _p.Design, _bench, price, a0, ProductsMath.ShelfFromRating(_g, ProductsMath.Percentile(est.Key, est.Value, Z90), band), venue, mkt, 0, start, n);
                 }
                 _w10 = Pad(lo, offset); _w50 = Pad(mid, offset); _w90 = Pad(hi, offset);
             }
@@ -352,14 +322,15 @@ namespace DeviceForge.Client.Screens
 
             private int DefaultUnits()
             {
-                int arrival = Arrival(10000, false);
-                ComputeFan(SalesStart(arrival));
+                ComputeFan(SalesStart(Arrival(10000, false)));
                 // the median's sales over the 10 weeks after it lands, less what is already coming
-                double before = Before();
                 int off = Math.Min(Weeks - 1, _fanOffset);
                 double sold10 = _w50[Math.Min(Weeks - 1, off + 9)] - (off > 0 ? _w50[off - 1] : 0);
-                int u = (int)(Math.Round(Math.Max(0, sold10 - (Selling ? before : 0)) / 1000.0) * 1000);
-                return Math.Max(MinUnits, Math.Min(MaxUnits, u <= 0 ? 10000 : u));
+                int u = (int)(Math.Round(Math.Max(0, sold10 - (Selling ? Before() : 0)) / 1000.0) * 1000);
+                u = Math.Max(MinUnits, Math.Min(MaxUnits, u <= 0 ? 10000 : u));
+                // never suggest an order the cash cannot start
+                while (u > MinUnits && !_g.CanSpend(_g.BatchCost(u, UnitCost, false) * Defs.DepositShare)) u -= 1000;
+                return u;
             }
 
             private double Before()
@@ -369,66 +340,68 @@ namespace DeviceForge.Client.Screens
                 return s;
             }
 
-            private void Update(bool first)
+            private double Cost { get { return _g.BatchCost(_units, UnitCost, _rush); } }
+            private double Deposit { get { return Cost * Defs.DepositShare; } }
+
+            /// <summary>Weeks of sales (after the first sale) that a stock covers in the likely case; Weeks + 1 when it is not sold by then.</summary>
+            private int LastsWeeks(double stock, int offset)
             {
-                double cost = _g.BatchCost(_units, UnitCost, _rush);
-                double deposit = cost * Defs.DepositShare;
+                int i = Cross(_w50, stock);
+                return i < 0 ? Weeks + 1 : Math.Max(1, i + 1 - offset);
+            }
+
+            private static string WeeksText(int w) { return w > Weeks ? Weeks + "+ weeks" : SellUi.Weeks(w); }
+
+            private void Update()
+            {
                 int lead = _g.LeadTime(_units, _rush);
-                int arrival = Arrival(_units, _rush);
-                double scale = Math.Max(0.80, Math.Pow(_units / 10000.0, -0.06));
-
-                _unitsLabel.text = Game.Units(_units);
-                _total.text = Game.Money(cost);
-                _perUnit.text = "$" + (cost / _units).ToString("0.00") + (scale < 0.999 ? "  (−" + ((1 - scale) * 100).ToString("0") + "% volume)" : scale > 1.001 ? "  (+" + ((scale - 1) * 100).ToString("0") + "% small run)" : "");
-                _deposit.text = Game.Money(deposit);
-                _delivery.text = Game.Money(cost - deposit) + " on " + Game.DateString(arrival);
-                double after = _g.S.Cash - deposit;
-                _cashAfter.text = Game.Money(after);
-                _cashAfter.style.color = after < 0 ? Theme.Warn : Theme.Text;
-                _lead.text = (_cf ? "Lands in " : "") + lead + (lead == 1 ? " week" : " weeks");
-                _arrival.text = Game.DateString(arrival);
-
-                int offset = SalesStart(arrival);
+                int offset = SalesStart(Arrival(_units, _rush));
                 ComputeFan(offset);
-                double before = Before();
-                double stock = before + _units;
-                double price = _p.Price * (1 - Defs.ChannelCut);
-                double breakEven = before + (price > 0 ? cost / price : 0);
-                _fan.SetData(_w10, _w50, _w90, stock, breakEven, before, offset);
-                if (first) _fan.Animate();
-
-                int sellOut = Cross(_w50, stock), beWeek = Cross(_w50, breakEven), lowOut = Cross(_w10, stock);
-                double left50 = Math.Max(0, stock - _w50[Weeks - 1]), left10 = Math.Max(0, stock - _w10[Weeks - 1]);
-                _sellThrough.text = sellOut >= 0
-                    ? "Median case: sold out in " + (sellOut + 1) + " weeks (" + Game.DateString(_g.S.Week + sellOut) + ")."
-                    : "Median case: " + Game.Units(left50) + " units still unsold after 26 weeks.";
-                _sellThrough.style.color = sellOut >= 0 ? Theme.Text : Theme.Warn;
-                _breakEvenLine.text = price <= 0 ? "" : beWeek >= 0
-                    ? "This batch pays for itself after " + Game.Units(cost / price) + " of its units sell: week " + (beWeek + 1) + " in the median case."
-                    : "This batch needs " + Game.Units(cost / price) + " of its units sold to pay for itself; the median case does not get there in 26 weeks.";
-                _breakEvenLine.style.color = beWeek >= 0 ? Theme.TextDim : Theme.Red;
-                _lowCase.text = lowOut >= 0
-                    ? "Even the weak (10%) case sells it all in " + (lowOut + 1) + " weeks."
-                    : "Weak (10%) case: " + Game.Units(left10) + " unsold after 26 weeks, costing about " + Game.Money(left10 * UnitCost * Defs.HoldingPerWeek) + " a week to store.";
-
-                // verdict
-                int restockLands = _g.LeadTime(10000, false);
-                string verdict = "";
-                if (sellOut >= 0 && sellOut < offset + restockLands + 1 && Cross(_w90, stock) >= 0)
-                    verdict = "Short: the median case sells out before a follow-up order could land. Order more, or plan a restock right away.";
-                else if (left50 > 0 && left10 > _units * 0.5)
-                    verdict = "Heavy: half of this batch could still be in the warehouse in six months if the launch is weak.";
-                else if (sellOut >= 0) verdict = "";
-                _verdict.text = verdict;
-                _verdict.style.display = verdict.Length > 0 ? DisplayStyle.Flex : DisplayStyle.None;
-
-                bool canSpend = _g.CanSpend(deposit);
-                if (_order != null)
+                double before = Before(), stock = before + _units, cost = Cost, deposit = Deposit;
+                for (int i = 0; i < 3; i++)
                 {
-                    _order.text = "Order " + Game.Units(_units) + " · " + Game.Money(deposit) + (_cf ? "" : " now");
-                    _order.SetEnabled(canSpend);
+                    _crateWeeks[i].text = WeeksText(LastsWeeks(before + _sizes[i], offset));
+                    if (!_simple) _crates[i].Selected = _sizes[i] == _units;
                 }
-                _blocked.text = canSpend ? "" : "Not enough cash for the deposit: it would take you past the overdraft floor.";
+                if (!_simple)
+                {
+                    double back = _p.Price * (1 - Defs.ChannelCut);
+                    _fan.SetData(_w10, _w50, _w90, stock, before + (back > 0 ? cost / back : 0), before, offset);
+                    _lead.Set(SellUi.Weeks(lead));
+                    _payNow.Set(Game.Money(deposit) + " now");
+                    _payLater.Set(Game.Money(cost - deposit) + " later");
+
+                    int lasts = LastsWeeks(stock, offset);
+                    double left10 = Math.Max(0, stock - _w10[Weeks - 1]);
+                    int restock = _g.LeadTime(10000, false);
+                    // safe: gone within a season; risky: half of it may still be here in six months
+                    float risk = Mathf.Clamp01(lasts / (float)(Weeks + 1) * 0.7f + (float)(left10 / Math.Max(1, _units)) * 0.3f);
+                    _risk.Set(risk);
+                    if (_p.Price <= 0 || Cross(_w50, before + cost / Math.Max(1, back)) < 0) SellUi.SetVerdict(_verdict, "icons/state_bad", "May not pay back");
+                    else if (lasts <= restock + 1) SellUi.SetVerdict(_verdict, "icons/state_soldout", "Gone fast");
+                    else if (lasts > Weeks || left10 > _units * 0.5) SellUi.SetVerdict(_verdict, "icons/state_warn", "A lot of boxes");
+                    else SellUi.SetVerdict(_verdict, "icons/state_ok", "Good size");
+                }
+                bool can = _g.CanSpend(deposit);
+                _order.text = (_simple ? "Order · " : "Order " + Game.Units(_units) + " · ") + Game.Money(deposit);
+                _order.SetEnabled(can);
+                if (!can && _verdict != null) SellUi.SetVerdict(_verdict, "research/overdraft", "Not enough money");
+            }
+
+            private string[] WhyText()
+            {
+                int offset = SalesStart(Arrival(_units, _rush));
+                double cost = Cost, stock = Before() + _units, back = _p.Price * (1 - Defs.ChannelCut);
+                int sellOut = Cross(_w50, stock), be = Cross(_w50, Before() + (back > 0 ? cost / back : 0)), low = Cross(_w10, stock);
+                double left10 = Math.Max(0, stock - _w10[Weeks - 1]);
+                return new[]
+                {
+                    "Too many is worse than too few. Boxes that wait cost 0.5% of their value every week and slowly go out of fashion. With too few you simply order again sooner.",
+                    "This order costs " + Game.Money(cost) + ", or $" + (cost / _units).ToString("0.00") + " a phone. Bigger orders are cheaper per phone, down to 80%.",
+                    (sellOut >= 0 ? "Most likely all sold in " + SellUi.Weeks(Math.Max(1, sellOut + 1 - offset)) + " of sales." : "Most likely " + Game.Units(stock - _w50[Weeks - 1]) + " still unsold after half a year.")
+                        + (be >= 0 ? " It has paid for itself in week " + (be + 1) + "." : " It does not pay for itself within half a year.")
+                        + (low >= 0 ? " Even a weak start sells them all." : " With a weak start " + Game.Units(left10) + " are left, costing about " + Game.Money(left10 * UnitCost * Defs.HoldingPerWeek) + " a week to store."),
+                };
             }
 
             private static int Cross(double[] cum, double level)
@@ -443,8 +416,7 @@ namespace DeviceForge.Client.Screens
                 if (!_g.OrderBatch(_p.Id, _units, _rush, out err))
                 {
                     Sfx.Error();
-                    _blocked.text = err;
-                    if (_sheet) _shell.Toast(err, Theme.Red, IconKind.Warn);   // the line sits below the fold on a phone
+                    _shell.Toast(err, Theme.Red, "icons/state_bad");
                     if (_order != null) Tween.Shake(_order);
                     return;
                 }
@@ -452,9 +424,44 @@ namespace DeviceForge.Client.Screens
                 int arrival = _p.Batches.Count > 0 ? _p.Batches[_p.Batches.Count - 1].ArrivalWeek : Arrival(_units, _rush);
                 _shell.CloseModal(_card);
                 Session.Changed();
-                string tail = !_p.LaunchCommitted && !Selling ? " Plan the launch so it goes on sale when it lands." : "";
-                _shell.Toast("Ordered " + Game.Units(_units) + " " + _p.Name + ". Lands " + Game.DateString(arrival) + "." + tail, Theme.Amber, IconKind.Products,
+                _shell.Toast(Game.Units(_units) + " boxes in " + SellUi.Weeks(Math.Max(1, arrival - _g.S.Week)), Theme.Amber, "icons/stat_delivery",
                     () => Flows.OpenProduct?.Invoke(_shell, _p.Id));
+            }
+        }
+
+        /// <summary>A bar from green to red with a knob on it.</summary>
+        private sealed class RiskBar : Drawn
+        {
+            private float _v, _to = -1;
+
+            public RiskBar()
+            {
+                style.height = 26;
+                pickingMode = PickingMode.Ignore;
+            }
+
+            public void Set(float v)
+            {
+                if (_to < 0) { _to = _v = v; Redraw(); return; }
+                float from = _v;
+                _to = v;
+                Tween.To(0.25f, k => { _v = Mathf.Lerp(from, v, k); Redraw(); }, Tween.OutCubic, null, 0, this);
+            }
+
+            protected override void Draw(Painter2D p, Rect r)
+            {
+                var track = new Rect(r.xMin, r.center.y - 6, r.width, 12);
+                const int n = 40;
+                for (int i = 0; i < n; i++)
+                {
+                    float a = i / (float)n;
+                    var c = a < 0.5f ? Color.Lerp(Theme.Lime, Theme.Warn, a * 2) : Color.Lerp(Theme.Warn, Theme.Red, a * 2 - 1);
+                    var seg = new Rect(track.xMin + track.width * a, track.yMin, track.width / n + 0.6f, track.height);
+                    FillRoundRect(p, seg, i == 0 || i == n - 1 ? 4 : 0.1f, c);
+                }
+                var k = new Vector2(Mathf.Lerp(track.xMin + 11, track.xMax - 11, _v), r.center.y);
+                Circle(p, k, 12, Theme.Well);
+                Circle(p, k, 10, Theme.Text);
             }
         }
     }

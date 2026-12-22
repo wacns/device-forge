@@ -80,6 +80,7 @@ namespace DeviceForge.Client.UI
 
         public static void SlideIn(VisualElement e, float dx = 60, float duration = 0.32f, float delay = 0)
         {
+            if (ReduceMotion) { FadeIn(e, duration, delay); return; }
             e.style.opacity = 0;
             To(duration, k => { e.style.opacity = k; e.style.translate = new Translate(dx * (1 - k), 0); }, OutQuint, null, delay, e);
         }
@@ -94,12 +95,14 @@ namespace DeviceForge.Client.UI
 
         public static void PopIn(VisualElement e, float duration = 0.35f, float delay = 0)
         {
+            if (ReduceMotion) { FadeIn(e, duration, delay); return; }
             e.style.opacity = 0;
-            To(duration, k => { e.style.opacity = Mathf.Clamp01(k * 2); float s = Mathf.LerpUnclamped(0.85f, 1f, k); e.style.scale = new Scale(new Vector3(s, s, 1)); }, OutBack, null, delay, e);
+            To(duration, k => { e.style.opacity = Mathf.Clamp01(k * 2); float s = Mathf.LerpUnclamped(0.8f, 1f, k); e.style.scale = new Scale(new Vector3(s, s, 1)); }, OutBack, null, delay, e);
         }
 
         public static void Pulse(VisualElement e, float amount = 0.06f, float duration = 0.35f)
         {
+            if (ReduceMotion) return;
             To(duration, k => { float s = 1 + amount * Mathf.Sin(k * Mathf.PI); e.style.scale = new Scale(new Vector3(s, s, 1)); }, Linear, () => e.style.scale = new Scale(Vector3.one), 0, e);
         }
 

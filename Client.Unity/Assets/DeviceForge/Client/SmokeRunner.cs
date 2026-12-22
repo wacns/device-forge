@@ -12,9 +12,10 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client
 {
     /// <summary>
-    /// Scripted run of the built player (-smoke &lt;dir&gt;): plays the guided opening through the real
-    /// session and screenshots every screen at several points, then writes smoke_result.json and quits.
-    /// -only &lt;Screen&gt; limits the shots to one screen (faster iteration). Logged errors fail the run.
+    /// Scripted run of the built player (-smoke &lt;dir&gt;): plays the whole lesson with a shot of every step
+    /// (SmokeRunner.Round3.cs), then a company through the real session with every screen at several points, every set piece and
+    /// card, and the ending; then writes smoke_result.json and quits. -only &lt;part&gt; limits it: a screen name, lesson, extras,
+    /// cards or ending (faster iteration). Logged errors and missing pictures fail the run.
     /// Every shot also runs the mechanical layout checks (UI/LayoutAudit.cs, docs/LAYOUT.md §6): findings are written to
     /// smoke_result.json ("layoutCounts", "layoutViolations") and layout_report.json. They are warnings, except R5
     /// (something drawn outside the screen), which fails the run.
@@ -26,6 +27,7 @@ namespace DeviceForge.Client
         private readonly List<string> _checks = new List<string>();
         private readonly List<UI.LayoutViolation> _layout = new List<UI.LayoutViolation>();
         private int _shot;
+        private float _from;
 
         private void OnEnable() { Application.logMessageReceived += OnLog; }
         private void OnDisable() { Application.logMessageReceived -= OnLog; }
@@ -33,16 +35,75 @@ namespace DeviceForge.Client
         private void OnLog(string condition, string stack, LogType type)
         {
             if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert) _errors.Add(type + ": " + condition + "\n" + stack);
+            if (_loopState == 0 && condition.StartsWith("Layout update failed", StringComparison.Ordinal)) _loopState = 1;
         }
 
+        // A layout loop names no element: count which ones keep changing during the next frame and report them.
+        private int _loopState, _loopFrame, _loopFound;
+        private readonly Dictionary<VisualElement, int> _loopCount = new Dictionary<VisualElement, int>();
+        private readonly Dictionary<VisualElement, string> _loopRects = new Dictionary<VisualElement, string>();
+
+        private void LoopMoved(GeometryChangedEvent e)
+        {
+            var el = (VisualElement)e.target;
+            int n;
+            _loopCount.TryGetValue(el, out n);
+            _loopCount[el] = n + 1;
+            _loopRects[el] = e.oldRect + " -> " + e.newRect;
+        }
+
+        private void FindLoop()
+        {
+            var root = GameApp.I != null && GameApp.I.Shell != null ? GameApp.I.Shell.Root.panel?.visualTree : null;
+            if (root == null || _loopFound >= 6) return;
+            if (_loopState == 1)
+            {
+                _loopCount.Clear(); _loopRects.Clear();
+                root.Query<VisualElement>().ForEach(e => e.RegisterCallback<GeometryChangedEvent>(LoopMoved));
+                _loopState = 2; _loopFrame = Time.frameCount;
+            }
+            else if (_loopState == 2 && Time.frameCount > _loopFrame + 2)
+            {
+                root.Query<VisualElement>().ForEach(e => e.UnregisterCallback<GeometryChangedEvent>(LoopMoved));
+                var all = new List<KeyValuePair<VisualElement, int>>(_loopCount);
+                all.Sort((a, b) => b.Value.CompareTo(a.Value));
+                string s = "";
+                for (int i = 0; i < all.Count && i < 12; i++) s += "\n   " + all[i].Value + "x " + UI.LayoutAudit.Path(all[i].Key) + "  " + _loopRects[all[i].Key];
+                Debug.Log("[DeviceForge] layout loop after shot " + _shot + " on " + GameApp.I.Shell.Current + ":" + s);
+                _loopFound++;
+                _loopState = _loopFound < 6 ? 0 : 3;
+            }
+        }
+
+        private bool _finished;
+
         private IEnumerator Start()
+        {
+            yield return Guarded(Run());
+            if (!_finished) { _checks.Add("FAIL the run stopped half-way"); Finish(); }   // the result file is always written
+        }
+
+        private IEnumerator Run()
         {
             Directory.CreateDirectory(OutputDir);
             while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
             yield return Wait(0.8f);
+            _from = Time.realtimeSinceStartup;
             string only = GameApp.Arg("-only") ?? IntentExtra("only");
             var shell = GameApp.I.Shell;
+            CheckArt();
+            Func<string, bool> part = p0 => only == null || string.Equals(only, p0, StringComparison.OrdinalIgnoreCase);
+            if (part("lesson"))
+            {
+                yield return Guarded(LessonPart(shell));
+                Session.NewGame(42, "Pip & Co.", 0);
+                shell.Show(ScreenId.Home);
+                shell.RefreshAll();
+                yield return Wait(0.3f);
+                if (only != null) { Finish(); yield break; }
+            }
             var g = Session.G;
+            g.S.Seen.Add("first.sale");   // it would play over the next shots; it has a shot of its own
 
             // week 0: every screen
             yield return AllScreens(shell, "start", only);
@@ -63,7 +124,8 @@ namespace DeviceForge.Client
             }
 
             bool extras = only == null || string.Equals(only, "extras", StringComparison.OrdinalIgnoreCase);
-            if (only != null && extras) only = "-";   // -only extras: just the modals and set pieces
+            bool cards = part("cards") || extras, ending = part("ending") || extras;
+            if (only != null && (extras || cards || ending)) only = "-";   // no plain screens then
 
             if (extras)
             {
@@ -90,6 +152,10 @@ namespace DeviceForge.Client
                 Flows.OpenNewGame(shell, false);
                 yield return Wait(0.5f);
                 yield return Shot("sheet_newgame");
+                CloseAll(shell);
+                Flows.OpenRename(shell);
+                yield return Wait(0.5f);
+                yield return Shot("sheet_rename");
                 CloseAll(shell);
                 Flows.OpenBankrupt(shell);
                 yield return Wait(0.5f);
@@ -164,7 +230,7 @@ namespace DeviceForge.Client
                 if (p.Stage == (int)ProductStage.Ready && !p.LaunchCommitted)
                 {
                     if (extras && !_done.Contains("poweron"))
-                        yield return Piece(shell, "poweron", "setpiece_poweron", () => SetPieces.PowerOn.Play(shell, p.Id), 4.0f, false, 0, 0, () => ChimePart(shell));
+                        yield return Piece(shell, "poweron", "setpiece_poweron_ready", () => SetPieces.PowerOn.Play(shell, p.Id), 1.0f, false, 0, 0, () => PowerPart(shell));
                     g.CommitLaunch(p.Id, 149, 1, 4000, out err);
                 }
                 Restock(g, p);
@@ -183,7 +249,12 @@ namespace DeviceForge.Client
                 yield return Wait(0.6f);
                 yield return Shot("sheet_wire");
                 CloseAll(shell);
+                SetPieces.Firsts.Show(shell);
+                yield return Wait(0.9f);
+                yield return Shot("moment_first_sale");
+                yield return Wait(1.8f);
             }
+            if (cards) yield return Guarded(CardsPart(shell, p));
 
             // a year later
             for (int w = 0; w < 30; w++)
@@ -202,17 +273,26 @@ namespace DeviceForge.Client
                 if (g.S.Years.Count > 0)
                 {
                     // the report is paged by clicks: shoot all four pages
-                    yield return Piece(shell, "yearend", "setpiece_yearend_p1", () => { if (Flows.OpenYearEnd == null) return false; Flows.OpenYearEnd(shell); return SetPieces.SetPiece.IsOpen; }, 2.5f, false, 3);
+                    yield return Piece(shell, "yearend", "setpiece_yearend_p1", () => { if (Flows.OpenYearEnd == null) return false; Flows.OpenYearEnd(shell); return SetPieces.SetPiece.IsOpen; }, 2.4f, false, 3);
                 }
                 else _checks.Add("FAIL year-end report: no year closed by week 60");
                 if (g.LastAwards.Count > 0)
-                    yield return Piece(shell, "exponight", "setpiece_exponight", () => SetPieces.ExpoNight.Play(shell), 6.2f, false, 0, 0, ExpoRest);
-                yield return Piece(shell, "tierup", "setpiece_tierup", () => { SetPieces.TierUp.Play(shell, 1, 2, null); return SetPieces.SetPiece.IsOpen; }, 5.0f, false);
+                    yield return Piece(shell, "exponight", "setpiece_exponight", () => SetPieces.ExpoNight.Play(shell), 6.0f, false, 0, 0, () => ExpoRest("setpiece_exponight_finale"));
+                yield return Guarded(FirstTrophyPart(shell, p));
+                yield return Piece(shell, "tierup", "setpiece_tierup", () => { SetPieces.TierUp.Play(shell, 1, 2, null); return SetPieces.SetPiece.IsOpen; }, 1.0f, false, 0, 2.9f);
                 foreach (var need in new[] { "modal_launch", "modal_order", "poweron", "launch", "reviewreveal", "reviews", "dilemma", "offer" })
                     if (!_done.Contains(need)) _checks.Add("FAIL never reached: " + need);
             }
 
+            if (ending) Session.Save("smoke_late");
             if (extras) yield return Round2(shell, p.Id);
+            if (extras)
+            {
+                CloseAll(shell);
+                yield return Guarded(TitlePart(shell));
+            }
+            if (ending && Session.Load("smoke_late")) yield return Guarded(EndingPart(shell));
+            CloseAll(shell);
 
             // save and load round trip
             bool saved = Session.Save("smoke");
@@ -252,8 +332,19 @@ namespace DeviceForge.Client
         private static Button FindButton(VisualElement root, params string[] texts)
         {
             Button found = null;
-            root?.Query<Button>().ForEach(b => { if (found == null && b.worldBound.width > 1 && Array.IndexOf(texts, b.text) >= 0) found = b; });
+            root?.Query<Button>().ForEach(b => { if (found == null && b.worldBound.width > 1 && Array.IndexOf(texts, string.IsNullOrEmpty(b.text) ? b.Q<Label>("label")?.text ?? "" : b.text) >= 0) found = b; });
             return found;
+        }
+
+        /// <summary>Presses a control by name, shoots the sheet it opens and closes it again.</summary>
+        private IEnumerator Sheet(Shell shell, string name)
+        {
+            CloseAll(shell);
+            var b = shell.Content.Q(name);
+            if (b == null || b.worldBound.width < 1 || !Press(b)) yield break;
+            yield return Wait(0.5f);
+            if (shell.ModalOpen) yield return Shot("sheet_" + name.Replace('-', '_'));
+            CloseAll(shell);
         }
 
         /// <summary>Shoots the other tabs of the open sheet (its first tab bar); nothing happens on a sheet without one.</summary>
@@ -296,6 +387,15 @@ namespace DeviceForge.Client
                     if (st == "select") try { bench.DevState("clear"); } catch (Exception) { }
                 }
                 try { bench.DevState("clear"); } catch (Exception) { }
+                foreach (var st in new[] { "part", "why:0", "star", "build" })
+                {
+                    bool ok = false;
+                    try { ok = bench.DevState(st); } catch (Exception e) { _errors.Add("bench state " + st + ": " + e.Message); }
+                    if (!ok) continue;
+                    yield return Wait(0.45f);
+                    yield return Shot("state_bench_sheet_" + st.Replace(":", ""));
+                    CloseAll(shell);
+                }
             }
             foreach (var kv in keep)
                 foreach (var f in typeof(Design).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
@@ -307,9 +407,10 @@ namespace DeviceForge.Client
             var company = shell.CurrentScreen as CompanyScreen;
             if (company != null && UI.Layout.UseCompactFrame(shell.ContentSize))
             {
-                for (int i = 1; i < 4; i++) { company.SelectTab(i); yield return Wait(0.5f); yield return Shot("state_company_tab" + i); }
+                for (int i = 1; i < 3; i++) { company.SelectTab(i); yield return Wait(0.5f); yield return Shot("state_company_tab" + i); }
                 company.SelectTab(0);
             }
+            yield return Sheet(shell, "company-why");
             CloseAll(shell);
             shell.Show(ScreenId.Finance);
             yield return Wait(0.5f);
@@ -319,16 +420,14 @@ namespace DeviceForge.Client
                 for (int i = 1; i < 4; i++) { finance.SelectTab(i); yield return Wait(1.2f); yield return Shot("state_finance_tab" + i); }
                 finance.SelectTab(0);
             }
+            foreach (var n in new[] { "finance-table", "money-pig" }) yield return Sheet(shell, n);
             CloseAll(shell);
             shell.Show(ScreenId.Market);
             yield return Wait(0.5f);
             var market = shell.CurrentScreen as MarketScreen;
-            if (market != null && !UI.Layout.Wide)
+            if (market != null)
             {
-                int panes = UI.Layout.UseCompactFrame(shell.ContentSize) ? 5 : 3;
-                for (int i = 1; i < panes; i++) { market.SelectTab(i); yield return Wait(0.6f); yield return Shot("state_market_tab" + i); }
-                market.SelectTab(0);
-                yield return Wait(0.4f);
+                for (int i = 1; i < 5; i++) { market.SelectTab(i); yield return Wait(0.6f); yield return Shot("state_market_tab" + i); }
                 if (UI.Layout.Touch)
                 {
                     // the callout behind a tap on a shelf dot
@@ -341,6 +440,8 @@ namespace DeviceForge.Client
                         market.CancelGesture();
                     }
                 }
+                market.SelectTab(0);
+                yield return Wait(0.3f);
             }
 
             // Research: a selected tile (its drawer on Compact, the preview on Regular) and the sheets behind the strip
@@ -375,9 +476,10 @@ namespace DeviceForge.Client
             // Products: the card's secondary actions and the price sheet (or the inline drawer on Wide)
             shell.Show(ScreenId.Products);
             yield return Wait(0.5f);
+            yield return Sheet(shell, "product-why");
             var more = shell.Content.Q("card-more");
             if (Press(more)) { yield return Wait(0.5f); yield return Shot("state_products_more"); CloseAll(shell); }
-            if (Press(FindButton(shell.Content, "Price", "Change price"))) 
+            if (Press(shell.Content.Q("product-price"))) 
             {
                 yield return Wait(0.6f);
                 yield return Shot("state_products_price");
@@ -441,7 +543,7 @@ namespace DeviceForge.Client
                 CloseAll(shell);
                 shell.Show(id);
                 shell.RefreshAll();
-                yield return Wait(id == ScreenId.Finance ? 1.2f : 0.75f);   // its figures count up and its chart draws in for up to 0.9 s
+                yield return Wait(id == ScreenId.Finance ? 1.1f : 0.65f);   // its figures count up and its chart draws in for up to 0.9 s
                 yield return Shot(tag + "_" + id.ToString().ToLowerInvariant());
             }
         }
@@ -460,8 +562,8 @@ namespace DeviceForge.Client
         {
             if (!_done.Contains("launch") && p.Review != null && p.LaunchWeek >= 0)
             {
-                yield return Piece(shell, "launch", "setpiece_launch", () => SetPieces.LaunchShow.PlayNow(shell, p.Id), 3.6f, false, 0, 4.2f);
-                yield return Piece(shell, "reviewreveal", "setpiece_review_reveal", () => SetPieces.ReviewReveal.Play(shell, p.Id), 8.5f, false);
+                yield return Piece(shell, "launch", "setpiece_launch", () => SetPieces.LaunchShow.PlayNow(shell, p.Id), 0.8f, false, 0, 4.1f);
+                yield return Piece(shell, "reviewreveal", "setpiece_review_cards", () => SetPieces.ReviewReveal.Play(shell, p.Id), 0.9f, false, 0, 0, () => CardsTurned(shell));
                 yield return Modal(shell, "reviews", Flows.OpenReview, p.Id, 1.6f, UI.Layout.Compact);
             }
             if (!_done.Contains("dilemma") && g.S.Dilemmas.Count > 0)
@@ -559,33 +661,32 @@ namespace DeviceForge.Client
                 if (st == null || st.Root.childCount == 0) { _checks.Add("FAIL set piece " + key + " closed before page " + (pg + 2)); break; }
                 var target = st.Root[0];
                 using (var e = ClickEvent.GetPooled()) { e.target = target; target.SendEvent(e); }
-                yield return Wait(1.8f);
+                yield return Wait(1.5f);
                 yield return Shot(shot.Replace("_p1", "_p" + (pg + 2)));
+                if (Press(st.Root.Q("yearend-all"))) { yield return Wait(0.6f); yield return Shot(shot.Replace("_p1", "_all")); shell.CloseTopModal(); yield return Wait(0.5f); }
             }
             _checks.Add("PASS set piece " + key);
             CloseAll(shell);
             yield return Wait(0.3f);
         }
 
-        /// <summary>Expo night after its first shot: the end of the next award (with its "why you lost" line), then the finale.</summary>
-        private IEnumerator ExpoRest()
+        /// <summary>Expo night after its first shot: on through the awards to the last page.</summary>
+        private IEnumerator ExpoRest(string finale)
         {
-            bool ended = false;
             for (int i = 0; i < 30; i++)
             {
                 var st = SetPieces.SetPiece.Current;
                 if (st == null) break;
-                if (FindButton(st.Root, "Back to the lab") != null)
+                if (st.Root.Q("expo-done") != null)
                 {
-                    yield return Wait(0.6f);
-                    yield return Shot("setpiece_exponight_finale");
+                    yield return Wait(1.1f);
+                    yield return Shot(finale);
                     yield break;
                 }
                 st.Advance();
                 yield return Wait(0.3f);
-                if (!ended && i > 0 && st.Finished && FindButton(st.Root, "Back to the lab") == null) { ended = true; yield return Shot("setpiece_exponight_end"); }
             }
-            _checks.Add("FAIL Expo night never reached its finale");
+            _checks.Add("FAIL Expo night never reached its last page");
         }
 
         private static IEnumerator Wait(float s) { float t = Time.realtimeSinceStartup + s; while (Time.realtimeSinceStartup < t) yield return null; }
@@ -632,7 +733,11 @@ namespace DeviceForge.Client
                 // tips live on the panel's visual tree, above the document root
                 var tip = root.panel?.visualTree.Q("tip");
                 if (tip != null) scopes.Add(tip);
-                _layout.AddRange(UI.LayoutAudit.Run(shot, scopes));
+                var found = UI.LayoutAudit.Run(shot, scopes);
+                // the lesson lies over the screen on purpose: Pip and Skip may touch what they dim
+                if (Tutorial.Lesson.Active) found.RemoveAll(v => v.Rule.StartsWith("R6", StringComparison.Ordinal));
+                _layout.AddRange(found);
+                CountWords(shot, scopes, top != null);
                 // R7: the parts on the Bench's board are drawn, not elements: their finger rects come from the board itself
                 var bench = shell.CurrentScreen as BenchScreen;
                 float pitch; bool zoom; List<Rect> parts;
@@ -646,11 +751,14 @@ namespace DeviceForge.Client
 
         private void Finish()
         {
+            _finished = true;
             var counts = new SortedDictionary<string, int>();
             foreach (var v in _layout) { int n; counts.TryGetValue(v.Rule, out n); counts[v.Rule] = n + 1; }
             int offScreen;
             counts.TryGetValue("R5", out offScreen);
             _checks.Add((offScreen == 0 ? "PASS" : "FAIL") + " layout: nothing drawn outside the screen (" + offScreen + " R5)");
+            _checks.Add((UI.Art.MissingCount == 0 ? "PASS" : "FAIL") + " art: no picture was asked for that is not there (" + UI.Art.MissingCount + ")");
+            _checks.Add("PASS the run took " + (Time.realtimeSinceStartup - _from).ToString("0") + " s, " + _shot + " shots");
             bool passed = _errors.Count == 0;
             foreach (var c in _checks) if (c.StartsWith("FAIL")) passed = false;
 
@@ -663,6 +771,7 @@ namespace DeviceForge.Client
             var sb = new StringBuilder();
             sb.Append("{\n  \"passed\": ").Append(passed ? "true" : "false").Append(",\n  \"headless\": ").Append(HeadlessTexture != null ? "true" : "false");
             sb.Append(",\n  \"layout\": ").Append(UI.LayoutAudit.LayoutJson());
+            sb.Append(",\n  \"missingArt\": [").Append(MissingJson()).Append("],\n  \"tooManyWords\": [").Append(WordsJson()).Append("]");
             sb.Append(",\n  \"benchEditMs\": {\"last\": ").Append(BenchScreen.LastEditMs.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append(", \"max\": ").Append(BenchScreen.MaxEditMs.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).Append("}");
             sb.Append(",\n  \"layoutCounts\": {");
             int k = 0;
@@ -739,6 +848,7 @@ namespace DeviceForge.Client
         /// <summary>The headless texture follows the window size (a resize, or a window Windows shrank to fit the desktop).</summary>
         private void Update()
         {
+            FindLoop();
             if (HeadlessTexture == null || _headlessPanel == null) return;
             int w = Mathf.Max(64, Screen.width), h = Mathf.Max(64, Screen.height);
             if (HeadlessTexture.width == w && HeadlessTexture.height == h) return;

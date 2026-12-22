@@ -12,7 +12,11 @@ namespace DeviceForge.Core
         public double FracYear;
         public double[] Medians = new double[5]; // Med_k,s
         public double ValueMedian;               // median(qx / P) in the band
-        public int MissingMustHaves;
+        public double[] Omega;                   // axis weights at this price; null: the band's own weights
+        public int OtherBand;                    // the neighbour band that counts too (OtherShare 0: none)
+        public double OtherShare;
+        public double Volume, PocketCm3;         // body size and what a pocket takes at this price (0: not judged)
+        public double MissingMustHaves;          // between two bands this can be a fraction
         public List<string> MissingNames = new List<string>();
         // Innovation parts
         public int CompanyLaunchIndex;           // 1 for the company's first device in the category
@@ -25,6 +29,7 @@ namespace DeviceForge.Core
         public double ThrottleContext;           // 0, -0.25, -0.5
         public bool DefectReputation;
         public bool NoRealUpgrade;
+        public double NoUpgradeShare = 1;        // 0..1: how much of the "no real upgrade" mark applies (it fades in under +10%)
         public double Brand;                     // loyalty in the segment (0..0.5)
         public double Hype;                      // 0 when not announced
         public bool Scandal;                     // a denied defect story blew up: -0.5 on the next launch
@@ -34,13 +39,32 @@ namespace DeviceForge.Core
     {
         public static double Clamp(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-        /// <summary>qx = Σ ω_k × min(2, a_k / Med_k) (§5.1).</summary>
+        /// <summary>
+        /// How much a buyer values hours of stamina against the median: in full up to the median, then less and less
+        /// (a phone that lasts three days is not three times as good as one that lasts a day).
+        /// </summary>
+        public static double StaminaRatio(double r)
+        {
+            if (r <= 1) return r;
+            double c = Defs.StaminaCap - 1;
+            return 1 + c * Math.Tanh((r - 1) / c);
+        }
+
+        /// <summary>The mark for a body too big for a pocket: 0 up to the pocket size, then down in a straight line.</summary>
+        public static double BulkPenalty(double cm3, double pocketCm3)
+        {
+            if (pocketCm3 <= 0 || cm3 <= pocketCm3) return 0;
+            return -Math.Min(Defs.BulkMax, Defs.BulkPerCm3 * (cm3 - pocketCm3));
+        }
+
+        /// <summary>qx = Σ ω_k × min(2, a_k / Med_k), with stamina levelling off above the median (§5.1).</summary>
         public static double Qx(double[] axis, double[] med, double[] omega, double[] rOut = null)
         {
             double qx = 0;
             for (int k = 0; k < 5; k++)
             {
                 double r = med[k] > 0 ? Math.Min(2.0, axis[k] / med[k]) : 1;
+                if (k == (int)Axis.Stamina) r = StaminaRatio(r);
                 if (rOut != null) rOut[k] = r;
                 qx += omega[k] * r;
             }
@@ -50,7 +74,10 @@ namespace DeviceForge.Core
         public static Review Compute(RatingInput inp)
         {
             var rv = new Review();
-            var omega = Market.Omega(inp.Band, inp.FracYear);
+            var omega = inp.Omega ?? Market.Omega(inp.Band, inp.FracYear);
+            rv.Omega = (double[])omega.Clone();
+            rv.OtherBand = inp.OtherShare > 0 ? inp.OtherBand : (int)inp.Band;
+            rv.OtherShare = inp.OtherShare;
             double qx = Qx(inp.Axis, inp.Medians, omega, rv.R_k);
             rv.Qx = qx;
             Array.Copy(inp.Medians, rv.Med, 5);
@@ -78,10 +105,12 @@ namespace DeviceForge.Core
             rv.Obsolete = Math.Max(-0.75, -0.25 * inp.ObsoleteParts);
             rv.Throttle = inp.ThrottleContext;
             rv.DefectRep = inp.DefectReputation ? -0.3 : 0;
-            rv.NoUpgrade = inp.NoRealUpgrade ? -0.3 : 0;
+            rv.NoUpgrade = inp.NoRealUpgrade ? -0.3 * Clamp(inp.NoUpgradeShare, 0, 1) : 0;
             rv.Brand = Clamp(inp.Brand, 0, 0.5);
             if (inp.Scandal) rv.DefectRep -= 0.5;
-            rv.C = Clamp(rv.Cooldown + rv.Expectation + rv.Obsolete + rv.Throttle + rv.DefectRep + rv.NoUpgrade + rv.Brand, -2, 0.9);
+            rv.Volume = inp.Volume;
+            rv.Bulk = BulkPenalty(inp.Volume, inp.PocketCm3);
+            rv.C = Clamp(rv.Cooldown + rv.Expectation + rv.Obsolete + rv.Throttle + rv.DefectRep + rv.NoUpgrade + rv.Bulk + rv.Brand, -2, 0.9);
 
             double pre = Defs.RatingBase + rv.Q + rv.V + rv.F + rv.M + rv.I + rv.C;
             rv.Hy = inp.Hype > 0 ? Clamp(-0.25 * Math.Max(0, inp.Hype - pre - 1), -0.5, 0) : 0;
@@ -99,9 +128,9 @@ namespace DeviceForge.Core
         }
 
         /// <summary>Live shelf appeal (§7.3): Q, V and M recomputed against today's market, everything else frozen; loyalty left out.</summary>
-        public static double ShelfAppeal(Review launch, double[] axis, double price, Band band, double fy, double[] medians, double valueMedian, int missingMustHaves)
+        public static double ShelfAppeal(Review launch, double[] axis, double price, Band band, double fy, double[] medians, double valueMedian, double missingMustHaves, double[] omega = null)
         {
-            var omega = Market.Omega(band, fy);
+            if (omega == null) omega = Market.Omega(band, fy);
             double qx = Qx(axis, medians, omega);
             double q = Clamp(1.5 * Math.Log(Math.Max(1e-6, qx), 2), -2, 1.5);
             double x = valueMedian > 0 && price > 0 ? (qx / price) / valueMedian : 1;

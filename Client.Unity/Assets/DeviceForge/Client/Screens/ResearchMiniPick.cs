@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using DeviceForge.Client.App;
 using DeviceForge.Client.UI;
@@ -9,12 +8,14 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.Screens
 {
     /// <summary>
-    /// The MINIATURISE PICK modal (§6.3): Assembly t2 and t4 each let the player shrink one part
-    /// family for good. Installs Flows.OpenMiniPick and opens itself when the pick is due.
+    /// The shrink pick (§6.3): Slim body and Tight body each let the player make one kind of part smaller for good. Three
+    /// picture cards: the part, its old and new footprint, and what it gives the player's own phone. Installs
+    /// Flows.OpenMiniPick and opens itself when the pick is due.
     /// </summary>
     public static class ResearchMiniPick
     {
         private static readonly PartKind[] Choices = { PartKind.Soc, PartKind.Radio, PartKind.Audio };
+        private static readonly string[] Names = { "Chip", "Radio", "Speaker" };
         private static VisualElement _card;
         private static bool _snoozed;
         private static Shell _shell;
@@ -31,10 +32,10 @@ namespace DeviceForge.Client.Screens
 
         public static bool Due { get { return G != null && (G.S.Flags & Game.FlagMiniPickDue) != 0; } }
 
-        /// <summary>Opens the pick when it is due, unless the player put it off or another modal is up.</summary>
+        /// <summary>Opens the pick when it is due, unless the player put it off, a lesson runs or another sheet is up.</summary>
         public static void AutoOpen(Shell shell)
         {
-            if (shell == null || !Due || _snoozed || IsOpen || shell.ModalOpen) return;
+            if (shell == null || !Due || _snoozed || IsOpen || shell.ModalOpen || Tutorial.Lesson.Active) return;
             Open(shell);
         }
 
@@ -45,59 +46,34 @@ namespace DeviceForge.Client.Screens
 
         public static void Open(Shell shell)
         {
-            if (shell == null || G == null) return;
-            if (IsOpen) return;
-            if (!Due) { shell.Toast("No miniaturise pick is waiting. Assembly tiers 2 and 4 each grant one.", Theme.TextDim, IconKind.Bench); return; }
-
-            // On Compact and Regular this is a full-screen sheet with "Decide later" in its header (it has no ✕: the
-            // choice is permanent and the pick waits). On Wide it is today's centred card.
-            bool sheet = shell.IsSheet(1040);
-            var col = Kit.Col(0);
-            if (!sheet)
+            if (shell == null || G == null || IsOpen) return;
+            if (!Due) { shell.Toast("Nothing to shrink right now", Theme.Text, "research/assembly_t2"); return; }
+            using (Theme.Use(World.Research))
             {
-                var head = new VisualElement();
-                head.style.flexDirection = FlexDirection.Row;
-                head.style.alignItems = Align.Center;
-                head.Add(new Icon(IconKind.Bench, 28, Theme.Violet));
-                var ht = new VisualElement();
-                ht.style.marginLeft = 12;
-                ht.Add(Kit.Caps("Assembly · miniaturise pick #" + (G.S.MiniPicks.Count + 1), Theme.Violet));
-                ht.Add(Kit.Title("Shrink one part family"));
-                head.Add(ht);
-                col.Add(head);
+                var t = Theme.T;
+                var body = new VisualElement();
+                body.Add(Kit.Text("Make one part smaller, for good.", Theme.Fs));
+                var d = ResearchModel.PreviewDesign(G);
+                int best = -1, bestCells = 0;
+                for (int i = 0; i < Choices.Length; i++)
+                {
+                    int cells; double hours; int hot; bool used;
+                    Effect(Choices[i], d, out cells, out hours, out hot, out used);
+                    if (!G.S.MiniPicks.Contains((int)Choices[i]) && (best < 0 || cells > bestCells)) { best = i; bestCells = cells; }
+                }
+                var row = new VisualElement();
+                row.style.flexDirection = FlexDirection.Row;
+                row.style.alignItems = Align.Stretch;
+                row.style.marginTop = t.Gap;
+                for (int i = 0; i < Choices.Length; i++)
+                {
+                    var c = ChoiceCard(shell, i, d, i == best);
+                    if (i < Choices.Length - 1) c.style.marginRight = t.Gap;
+                    row.Add(c);
+                }
+                body.Add(row);
+                _card = shell.OpenSheet("Shrink a part", body, 900, false, new SheetAction("Later", () => { _snoozed = true; Close(shell); }, Kit.BtnKind.Ghost));
             }
-            else col.Add(Kit.Caps("Assembly · miniaturise pick #" + (G.S.MiniPicks.Count + 1), Theme.Violet));
-            var intro = Kit.Text("Your line can now build one kind of part smaller, for every design from now on. The choice is permanent. Pick the part whose space you want back.", Theme.Fs, Theme.TextDim);
-            intro.style.marginTop = Theme.Sp(10);
-            col.Add(intro);
-
-            var d = ResearchModel.PreviewDesign(G);
-            var row = new VisualElement();
-            row.style.flexDirection = FlexDirection.Row;
-            row.style.alignItems = Align.Stretch;
-            row.style.marginTop = Theme.Sp(18);
-            for (int i = 0; i < Choices.Length; i++)
-            {
-                var c = ChoiceCard(shell, Choices[i], d);
-                if (i < Choices.Length - 1) c.style.marginRight = Theme.T.Gap;
-                row.Add(c);
-                Tween.SlideIn(c, 0, 0.3f, 0.06f * i);
-            }
-            col.Add(row);
-
-            var foot = new VisualElement();
-            foot.style.flexDirection = FlexDirection.Row;
-            foot.style.alignItems = Align.Center;
-            foot.style.marginTop = Theme.Sp(18);
-            var fl = Kit.Text(d != null ? "Previews use the " + d.Name + " as it stands, with the shrunk part kept in place." : "Design a device on the Bench to see what each choice frees on it.", Theme.FsTiny, Theme.TextDim);
-            fl.style.flexShrink = 1;
-            foot.Add(fl);
-            foot.Add(Kit.Spacer());
-            if (!sheet) foot.Add(Kit.Button("Decide later", () => { _snoozed = true; Close(shell); }, Kit.BtnKind.Ghost));
-            col.Add(foot);
-
-            if (sheet) _card = shell.OpenSheet("Shrink one part family", col, 1040, false, new SheetAction("Decide later", () => { _snoozed = true; Close(shell); }, Kit.BtnKind.Ghost));
-            else _card = shell.OpenModal(col, 1040, false);
             Sfx.Whoosh();
         }
 
@@ -107,83 +83,65 @@ namespace DeviceForge.Client.Screens
             _card = null;
         }
 
-        // ---------------------------------------------------------------- a choice
-
         private static void Sizes(PartKind k, out int ow, out int oh, out int nw, out int nh)
         {
             var def = Defs.Part(k);
             ow = def.FootW; oh = def.FootH;
-            var one = new List<int> { (int)k };
-            Bench.Footprint(k, one, out nw, out nh);
+            Bench.Footprint(k, new List<int> { (int)k }, out nw, out nh);
         }
 
         private static string Explain(PartKind k)
         {
             switch (k)
             {
-                case PartKind.Soc: return "The SoC drops from 2×2 to 2×1. Two cells come back for the battery, and a smaller SoC is easier to keep clear of the radio and the battery, so fewer hot spots.";
-                case PartKind.Radio: return "The radio drops from 2×2 to 1×2 and still sits on the top or bottom edge. Two cells come back along that edge, where space is tightest.";
-                default: return "The speaker drops from 1×2 to 1×1. One edge cell comes back, which leaves room on the rim for the IR port or a wider battery.";
+                case PartKind.Soc: return "The chip goes from 2×2 to 2×1 squares. A smaller chip is also easier to keep away from other hot parts.";
+                case PartKind.Radio: return "The radio goes from 2×2 to 1×2 squares and still sits at the top or bottom edge, where room is tight.";
+                default: return "The speaker goes from 1×2 to 1×1 squares. That leaves room at the edge for infrared or a wider battery.";
             }
         }
 
-        private static VisualElement ChoiceCard(Shell shell, PartKind k, Design d)
+        private static VisualElement ChoiceCard(Shell shell, int i, Design d, bool best)
         {
+            var k = Choices[i];
             bool taken = G.S.MiniPicks.Contains((int)k);
             int ow, oh, nw, nh;
             Sizes(k, out ow, out oh, out nw, out nh);
-            int freed = ow * oh - nw * nh;
+            int cells; double hours; int hot; bool used;
+            Effect(k, d, out cells, out hours, out hot, out used);
 
-            var card = Kit.Card(18);
-            card.style.flexGrow = 1;
-            card.style.flexBasis = 0;
-            card.style.minWidth = 0;
-            card.style.backgroundColor = Theme.Raised;
-            if (!taken) card.AddToClassList("df-card--hover");
-            else card.style.opacity = 0.5f;
-
-            var top = new VisualElement();
-            top.style.flexDirection = FlexDirection.Row;
-            top.style.alignItems = Align.Center;
-            var glyph = new FootprintGlyph(ow, oh, nw, nh);
-            top.Add(glyph);
-            var tcol = new VisualElement();
-            tcol.style.marginLeft = Theme.Sp(14);
-            tcol.style.flexShrink = 1;
-            tcol.Add(Kit.Display(Defs.Part(k).Name, Theme.FsBig, Theme.Text, true));
-            tcol.Add(Kit.Display(ow + "×" + oh + "  →  " + nw + "×" + nh, Theme.Fs, Theme.Violet));
-            var fr = Kit.Chip("Frees " + freed + (freed == 1 ? " cell" : " cells"), Theme.Lime);
-            fr.style.marginTop = 6;
-            fr.style.alignSelf = Align.FlexStart;
-            Kit.Tip(fr, () => "Board cells are 8 mm squares. Every free cell can join the battery rectangle or hold another part.");
-            tcol.Add(fr);
-            top.Add(tcol);
-            card.Add(top);
-
-            var ex = Kit.Text(Explain(k), Theme.FsSmall, Theme.Text);
-            ex.style.marginTop = Theme.Sp(14);
-            card.Add(ex);
-
-            var onDesign = Kit.Text(OnDesign(k, d), Theme.FsSmall, Theme.Lime);
-            onDesign.style.marginTop = Theme.Sp(10);
-            Kit.Tip(onDesign, () => "Bench model run on a copy of the design: the " + Defs.Part(k).Name + " shrunk in place, everything else untouched. Moving parts on the Bench can free more.");
-            card.Add(onDesign);
-
-            card.Add(Kit.Spacer());
-            var btn = Kit.Button(taken ? "Already shrunk" : "Shrink the " + Defs.Part(k).Name, () => Pick(shell, k), Kit.BtnKind.Primary);
-            btn.style.marginTop = Theme.Sp(16);
-            btn.SetEnabled(!taken);
-            card.Add(btn);
+            var card = new Kit.PicCard(ArtKeys.Part(k, d != null && k == PartKind.Soc ? d.SocTier : d != null && k == PartKind.Radio ? d.RadioTier : 1), Names[i], null, null, false, -1, k == PartKind.Radio ? ArtKeys.RadioC : k == PartKind.Soc ? ArtKeys.Silicon : ArtKeys.Extras);
+            card.style.flexGrow = 1; card.style.flexBasis = 0; card.style.minWidth = 0;
+            card.Body.pickingMode = PickingMode.Position;
+            card.Body.Add(new FootprintGlyph(ow, oh, nw, nh));
+            var chips = new VisualElement();
+            chips.style.flexDirection = FlexDirection.Row;
+            chips.style.flexWrap = Wrap.Wrap;
+            chips.style.justifyContent = Justify.Center;
+            if (cells > 0)
+            {
+                chips.Add(Kit.Chip("icons/stat_space", "+" + cells, Theme.Lime));
+                chips.Add(Kit.Chip("icons/axis_stamina", Kit.Signed(hours, "0.0") + " h", hours >= 0 ? Theme.Lime : Theme.Red));
+            }
+            else if (hot > 0) chips.Add(Kit.Chip("icons/stat_heat", "cooler", Theme.Lime));
+            else chips.Add(Kit.Chip("icons/stat_space", "+" + (ow * oh - nw * nh)));
+            foreach (var c in chips.Children()) c.style.marginRight = c.style.marginTop = 4;
+            Kit.Tip(card, () => Explain(k) + (d == null ? "" : !used ? " The " + d.Name + " has none, so nothing changes on it." : cells > 0 ? " Measured on the " + d.Name + " with the part left in place." : " On the " + d.Name + " the free squares do not touch the battery: move parts on the bench to use them."));
+            card.Body.Add(chips);
+            if (taken) { card.SetTick(true); return card; }
+            var b = Kit.ActionButton("Shrink", null, () => Pick(shell, i), best ? Kit.BtnKind.Primary : Kit.BtnKind.Normal);
+            b.name = "shrink-" + i;
+            b.style.marginTop = Theme.T.Gap;
+            card.Body.Add(b);
             return card;
         }
 
-        /// <summary>What the pick frees on the given design, measured with Bench.Evaluate.</summary>
-        private static string OnDesign(PartKind k, Design d)
+        /// <summary>What the pick does to a design, measured with Bench.Evaluate: battery squares, hours, hot spots cleared.</summary>
+        private static void Effect(PartKind k, Design d, out int cells, out double hours, out int hot, out bool used)
         {
-            if (d == null) return "";
-            bool used = false;
+            cells = 0; hours = 0; hot = 0; used = false;
+            if (d == null) return;
             foreach (var p in d.Parts) if (p.Kind == (int)k) used = true;
-            if (!used) return "The " + d.Name + " has no " + Defs.Part(k).Name.ToLowerInvariant() + ", so nothing changes on it.";
+            if (!used) return;
             var tc = G.Tech();
             var before = Bench.Evaluate(d, tc);
             var tc2 = tc;
@@ -192,44 +150,35 @@ namespace DeviceForge.Client.Screens
             var d2 = d.Clone();
             Bench.Miniaturise(d2, k);   // the same resize Core applies on the pick (keeps edge contact)
             var after = Bench.Evaluate(d2, tc2);
-            int dc = after.BatteryCells - before.BatteryCells;
-            double dh = after.Hours - before.Hours;
-            if (dc > 0) return "On the " + d.Name + ": battery +" + dc + (dc == 1 ? " cell" : " cells") + ", " + Kit.Signed(dh, "0.0") + " h stamina.";
-            int hot = before.HotSpots - after.HotSpots;
-            if (hot > 0) return "On the " + d.Name + ": clears " + (hot == 1 ? "a hot spot" : hot + " hot spots") + " (" + Kit.Signed(after.Heat - before.Heat, "0.00") + " W).";
-            return "On the " + d.Name + " the freed cells sit apart from the battery: move parts on the Bench to use them.";
+            cells = after.BatteryCells - before.BatteryCells;
+            hours = after.Hours - before.Hours;
+            hot = before.HotSpots - after.HotSpots;
         }
 
-        private static void Pick(Shell shell, PartKind k)
+        private static void Pick(Shell shell, int i)
         {
             if (G == null || !Due) { Close(shell); return; }
-            G.PickMiniaturise(k);
-            // Core resizes every open design in place (Bench.Miniaturise); count them for the toast.
-            int resized = 0;
-            foreach (var d in G.S.Designs)
-            {
-                if (d.Owner >= 0 || d.Locked) continue;
-                foreach (var p in d.Parts) if (p.Kind == (int)k) { resized++; break; }
-            }
+            G.PickMiniaturise(Choices[i]);
             Close(shell);
             Sfx.Stamp();
-            int nw, nh, ow, oh;
-            Sizes(k, out ow, out oh, out nw, out nh);
-            shell.Toast("Miniaturised: the " + Defs.Part(k).Name + " is now " + nw + "×" + nh + "." + (resized > 0 ? " " + resized + (resized == 1 ? " open design was" : " open designs were") + " updated in place." : ""), Theme.Violet, IconKind.Bench, () => shell.Show(ScreenId.Bench));
+            shell.Toast(Names[i] + " is smaller now", Theme.Lime, "research/assembly_t2", () => shell.Show(ScreenId.Bench));
             Session.Changed();
         }
 
-        /// <summary>Old footprint as a faint outline, the new one filled in on top.</summary>
+        /// <summary>The old footprint as an outline, the new one filled in on top.</summary>
         private sealed class FootprintGlyph : Drawn
         {
             private readonly int _ow, _oh, _nw, _nh;
-            private const float Cell = 22;
+            private const float Cell = 18;
 
             public FootprintGlyph(int ow, int oh, int nw, int nh)
             {
                 _ow = ow; _oh = oh; _nw = nw; _nh = nh;
                 style.width = Cell * 2 + 8; style.height = Cell * 2 + 8;
+                style.marginTop = 4;
                 style.flexShrink = 0;
+                style.backgroundColor = Theme.Well;
+                Kit.Radius(this, 8);
                 pickingMode = PickingMode.Ignore;
             }
 
@@ -240,10 +189,8 @@ namespace DeviceForge.Client.Screens
                     for (int x = 0; x < 2; x++)
                     {
                         var cell = new Rect(o.x + x * Cell + 1, o.y + y * Cell + 1, Cell - 2, Cell - 2);
-                        bool inOld = x < _ow && y < _oh, inNew = x < _nw && y < _nh;
-                        if (inNew) FillRoundRect(p, cell, 4, Theme.Violet);
-                        else if (inOld) { FillRoundRect(p, cell, 4, new Color(Theme.Lime.r, Theme.Lime.g, Theme.Lime.b, 0.16f)); StrokeRoundRect(p, cell, 4, new Color(Theme.Lime.r, Theme.Lime.g, Theme.Lime.b, 0.7f), 1.5f); }
-                        else StrokeRoundRect(p, cell, 4, Theme.Hairline, 1);
+                        if (x < _nw && y < _nh) FillRoundRect(p, cell, 4, Theme.Violet);
+                        else if (x < _ow && y < _oh) StrokeRoundRect(p, cell, 4, Theme.Lime, 2);
                     }
             }
         }

@@ -28,7 +28,8 @@ namespace DeviceForge.Client.Screens
         private readonly VisualElement _axis;
         private double _lo, _hi;
         private int _shown;
-        private const float AxisW = 40, LabelH = 44;
+        private const float AxisW = 30, LabelH = 46;
+        private static readonly string[] TermPics = { "icons/stat_score", "icons/stat_price", "icons/state_warn", "icons/goal", "icons/state_new", "icons/calendar", "icons/stat_reach" };
 
         public int Count { get { return _cols.Count; } }
 
@@ -36,6 +37,8 @@ namespace DeviceForge.Client.Screens
         {
             style.height = height;
             style.flexShrink = 0;
+            style.backgroundColor = Theme.Well;
+            Kit.Radius(this, 8);
 
             var rv = f.Rv;
             var steps = new List<KeyValuePair<string, double>>();
@@ -57,9 +60,9 @@ namespace DeviceForge.Client.Screens
             Add(_axis);
             for (int v = (int)Math.Ceiling(_lo); v <= (int)Math.Floor(_hi); v++)
             {
-                var l = Kit.Display(v.ToString(), Theme.FsTiny, v == 5 ? Theme.TextDim : Theme.TextFaint);
+                var l = Kit.Display(v.ToString(), Theme.FsTiny, v == 5 ? Theme.TextDim : Theme.TextDim);
                 l.style.position = Position.Absolute;
-                l.style.right = 10;
+                l.style.right = 8;
                 l.style.top = Length.Percent((float)((_hi - v) / (_hi - _lo) * 100));
                 l.style.translate = new Translate(0, Length.Percent(-50));
                 _axis.Add(l);
@@ -77,25 +80,25 @@ namespace DeviceForge.Client.Screens
             _plot.style.flexDirection = FlexDirection.Row;
             Add(_plot);
 
-            AddCol("5.5", "START", 0, Defs.RatingBase, Theme.Raised2, "Every device starts at 5.5, the middle of the market. The terms move it from there.");
+            AddCol("5.5", "Start", "icons/star", 0, Defs.RatingBase, Theme.TextDim, "Every phone starts at 5.5, the middle of the market. The terms move it from there.");
             run = Defs.RatingBase;
             for (int t = 0; t < steps.Count; t++)
             {
                 double v = steps[t].Value;
-                var c = Math.Abs(v) < 0.005 ? Theme.Hairline : v > 0 ? Theme.Teal : Theme.Red;
+                var c = Math.Abs(v) < 0.005 ? Theme.TextDim : v > 0 ? Theme.Lime : Theme.Red;
                 int term = t;
-                AddCol(ReviewFacts.Sg(v), steps[t].Key, run, run + v, c, null, () => f.TermTip(term));
+                AddCol(ReviewFacts.Sg(v), steps[t].Key, TermPics[t], run, run + v, c, null, () => f.TermTip(term));
                 run += v;
             }
             if (Math.Abs(clamp) > 0.005)
             {
-                AddCol(ReviewFacts.Sg(clamp), "CLAMP", run, rv.R, Theme.TextFaint, "Ratings are held between 1.0 and 10.0: " + f.Raw.ToString("0.00") + " shows as " + rv.R.ToString("0.0") + ".");
+                AddCol(ReviewFacts.Sg(clamp), "Limit", "icons/state_lock", run, rv.R, Theme.TextDim, "Ratings are held between 1.0 and 10.0: " + f.Raw.ToString("0.00") + " shows as " + rv.R.ToString("0.0") + ".");
             }
-            AddCol(rv.R.ToString("0.0"), "REVIEW", 0, rv.R, Theme.RatingColor(rv.R), "The launch review: " + rv.R.ToString("0.0") + ". It is frozen; shelf appeal (Q, V and M against today's market) moves weekly.");
+            AddCol(rv.R.ToString("0.0"), "Score", "icons/star", 0, rv.R, Theme.RatingColor(rv.R), "The launch review: " + rv.R.ToString("0.0") + ". It is frozen; shelf appeal (Q, V and M against today's market) moves weekly.");
             Reveal(_cols.Count, false);
         }
 
-        private void AddCol(string value, string name, double from, double to, Color color, string tip, Func<string> tipFn = null)
+        private void AddCol(string value, string name, string pic, double from, double to, Color color, string tip, Func<string> tipFn = null)
         {
             var c = new Col { From = from, To = to };
             c.Root = new VisualElement();
@@ -132,13 +135,14 @@ namespace DeviceForge.Client.Screens
             c.Value.style.translate = new Translate(0, down ? 4 : -24);
             c.Value.pickingMode = PickingMode.Ignore;
             area.Add(c.Value);
-            var lab = Kit.Caps(name);
+            var lab = SellUi.Flex(false);
             lab.style.height = LabelH;
-            lab.style.unityTextAlign = TextAnchor.MiddleCenter;
-            lab.style.whiteSpace = WhiteSpace.NoWrap;
-            lab.style.letterSpacing = 0;   // the words fit bars of about 64 u
-
             lab.pickingMode = PickingMode.Ignore;
+            lab.Add(Kit.Pic(pic, Theme.T.StatPic));
+            var word = Kit.Display(name, Theme.FsTiny, Theme.TextDim);
+            word.style.whiteSpace = WhiteSpace.NoWrap;
+            word.pickingMode = PickingMode.Ignore;
+            lab.Add(word);
             c.Root.Add(lab);
             if (tipFn != null) Kit.Tip(c.Root, tipFn);
             else if (tip != null) Kit.Tip(c.Root, () => tip);
@@ -179,7 +183,7 @@ namespace DeviceForge.Client.Screens
                 for (int v = (int)Math.Ceiling(o._lo); v <= (int)Math.Floor(o._hi); v++)
                 {
                     float y = r.yMin + r.height * (float)((o._hi - v) / (o._hi - o._lo));
-                    Color c = v == 5 ? Theme.Hex(0x3A4452) : Theme.Hex(0x252B35);
+                    Color c = new Color(1, 1, 1, v == 5 ? 0.22f : 0.08f);
                     Line(p, new Vector2(r.xMin, y), new Vector2(r.xMax, y), c, 1);
                 }
                 int n = o._cols.Count;
@@ -190,7 +194,7 @@ namespace DeviceForge.Client.Screens
                     double end = c.To;
                     float y = r.yMin + r.height * (float)((o._hi - end) / (o._hi - o._lo));
                     float x0 = r.xMin + r.width * (i + 0.82f) / n, x1 = r.xMin + r.width * (i + 1.18f) / n;
-                    for (float x = x0; x < x1; x += 6) Line(p, new Vector2(x, y), new Vector2(Mathf.Min(x + 3, x1), y), Theme.TextFaint, 1);
+                    for (float x = x0; x < x1; x += 6) Line(p, new Vector2(x, y), new Vector2(Mathf.Min(x + 3, x1), y), Theme.TextDim, 1);
                 }
             }
         }
@@ -204,13 +208,13 @@ namespace DeviceForge.Client.Screens
         public readonly Label Caption;
         private double _value;
 
-        public ReviewRing(float size, string caption = "REVIEW")
+        public ReviewRing(float size, string caption = "")
         {
             style.width = size; style.height = size;
             style.flexShrink = 0;
             style.alignItems = Align.Center;
             style.justifyContent = Justify.Center;
-            Ring = new Ring { Width = Mathf.Max(8, size * 0.075f), Track = Theme.Hex(0x2A313C) };
+            Ring = new Ring { Width = Mathf.Max(8, size * 0.075f), Track = Theme.Well };
             Ring.style.position = Position.Absolute;
             Ring.style.left = 0; Ring.style.right = 0; Ring.style.top = 0; Ring.style.bottom = 0;
             Ring.pickingMode = PickingMode.Ignore;
@@ -219,7 +223,11 @@ namespace DeviceForge.Client.Screens
             Number.style.unityTextAlign = TextAnchor.MiddleCenter;
             Number.pickingMode = PickingMode.Ignore;
             Add(Number);
-            Caption = Kit.Caps(caption);
+            // a star says what the number is; the caption is for places that want the word too
+            var star = Kit.Pic("icons/star", Mathf.Round(size * 0.2f));
+            Insert(1, star);
+            Caption = Kit.Display(caption, Theme.FsTiny, Theme.TextDim);
+            Caption.style.display = string.IsNullOrEmpty(caption) ? DisplayStyle.None : DisplayStyle.Flex;
             Caption.style.unityTextAlign = TextAnchor.MiddleCenter;
             Caption.pickingMode = PickingMode.Ignore;
             Add(Caption);
@@ -259,27 +267,31 @@ namespace DeviceForge.Client.Screens
         /// <summary>Under 4 the ring greys out (§13.3).</summary>
         public void Grey()
         {
-            Ring.Color = Theme.TextFaint;
+            Ring.Color = Theme.TextDim;
             Number.style.color = Theme.TextDim;
             Ring.Redraw();
         }
     }
 
     /// <summary>
-    /// A reviewer's card on paper (#F3EEE4, the one light surface): outlet, voice, the score stamp and the
-    /// three lines. It can start face down and Flip() over (350 ms, ease-out back) in the reveal.
+    /// A reviewer's card: a portrait whose face shows the verdict, a star with the score, and the good and the bad point as a
+    /// picture and a few words. On paper, the one light surface. It can start face down and Flip() over in the reveal.
+    /// The full three lines are in <see cref="Lines"/> (the Reviews sheet shows them on a tap).
     /// </summary>
     public sealed class ReviewPersonaCard : VisualElement
     {
         public readonly VisualElement Face, Back;
+        /// <summary>Quote: the good point. ButLine: the bad one. Closer: the verdict in one line, for tall cards only.</summary>
         public readonly Label Score, Quote, ButLine, Closer;
         public readonly VisualElement Stamp;
+        public readonly VisualElement Portrait;
         public readonly ReviewLines.Lines Lines;
         public readonly double Value;
         public bool FaceUp { get; private set; }
 
-        private static readonly Color PaperDim = Theme.Hex(0x6B665C);
+        private static readonly Color PaperDim = Theme.Hex(0x5A5346);
         private static readonly Color PaperLine = Theme.Hex(0xD8D0C0);
+        private static readonly Color[] Tiles = { Theme.Hex(0x4C6FD8), Theme.Hex(0xD98A2B), Theme.Hex(0x4B9A4E) };
 
         public ReviewPersonaCard(ReviewFacts f, int persona, float width, bool faceUp = true)
         {
@@ -288,85 +300,119 @@ namespace DeviceForge.Client.Screens
             Value = Math.Max(1, Math.Min(10, Lines.Score));
             style.width = width;
             style.flexShrink = 0;
-            style.minHeight = Layout.Wide ? 300 : 0;
 
             Face = new VisualElement();
             Face.style.flexGrow = 1;
             Face.style.backgroundColor = Theme.Paper;
-            Kit.Radius(Face, 10);
-            Kit.Border(Face, PaperLine);
-            Kit.Pad(Face, Theme.Sp(20));
+            Kit.Radius(Face, 16);
+            Kit.Pad(Face, Layout.Compact ? 8 : 12);
             Add(Face);
 
-            var top = Kit.Row(10, Align.FlexStart);
-            var names = Kit.Col(3);
-            names.style.flexShrink = 1; names.style.flexGrow = 1;
-            var outlet = Kit.Display(pd.Name.ToUpperInvariant(), Theme.FsSmall, Theme.PaperInk, true);
-            outlet.style.letterSpacing = 1.2f;
-            names.Add(outlet);
-            names.Add(Kit.Text(pd.Voice, Theme.FsTiny, PaperDim));
-            top.Add(names);
+            Portrait = PortraitTile(ArtKeys.Persona(persona, Value), persona);
+            Face.Add(Portrait);
+            // the star stamp sits on the portrait's corner
             Stamp = new VisualElement();
-            float stamp = Layout.Compact ? 48 : 70;
+            float stamp = Layout.Compact ? 48 : 64;
+            Stamp.style.position = Position.Absolute;
+            Stamp.style.right = -2; Stamp.style.bottom = -8;
             Stamp.style.width = stamp; Stamp.style.height = stamp;
-            Stamp.style.flexShrink = 0;
+            Stamp.style.backgroundColor = Theme.Well;
             Kit.Radius(Stamp, stamp / 2);
-            var rc = Ink(Theme.RatingColor(Value));
-            Kit.Border(Stamp, rc, 3);
+            Kit.Border(Stamp, Theme.RatingColor(Value), 3);
             Stamp.style.alignItems = Align.Center; Stamp.style.justifyContent = Justify.Center;
-            Stamp.style.rotate = new Rotate(new Angle(-8));
-            Score = Kit.Display(Value.ToString("0.0"), 28, rc, true);
+            Stamp.style.rotate = new Rotate(new Angle(-6));
+            Score = Kit.Display(Value.ToString("0.0"), Layout.Compact ? Theme.FsBig : 26, Theme.RatingColor(Value), true);
             Stamp.Add(Score);
-            top.Add(Stamp);
-            Face.Add(top);
-            var rule = new VisualElement();
-            rule.style.height = 1; rule.style.backgroundColor = PaperLine; rule.style.marginTop = Theme.Sp(12); rule.style.marginBottom = Theme.Sp(12);
-            Face.Add(rule);
+            Portrait.Add(Stamp);
 
-            Quote = Kit.Strong("\u201C" + Lines.Headline + "\u201D", 17, Theme.PaperInk);
-            Face.Add(Quote);
-            ButLine = Kit.Text(Lines.But, Theme.FsSmall, Theme.PaperInk);
-            ButLine.style.marginTop = Theme.Sp(10);
-            Face.Add(ButLine);
-            Closer = Kit.Strong(Lines.Closer, Theme.FsSmall, PaperDim);
+            var outlet = Kit.Display(pd.Name, Theme.Fs, Theme.PaperInk, true);
+            outlet.style.marginTop = 6;
+            outlet.style.whiteSpace = WhiteSpace.NoWrap; outlet.style.overflow = Overflow.Hidden;
+            Face.Add(outlet);
+            Quote = Point(Lines.GoodPic, Lines.Good, "icons/state_ok");
+            ButLine = Point(Lines.BadPic, Lines.Bad, Lines.NoBad ? "icons/state_ok" : "icons/state_bad");
+            Closer = Kit.Text(Lines.Closer, Theme.FsSmall, PaperDim);
             Closer.style.marginTop = Theme.Sp(10);
+            Closer.style.display = Layout.Compact ? DisplayStyle.None : DisplayStyle.Flex;
             Face.Add(Closer);
-
-            double exact = Lines.Score;
-            Kit.Tip(Stamp, () =>
-            {
-                var sb = new System.Text.StringBuilder();
-                sb.Append(pd.Name).Append(": 5.5");
-                for (int t = 0; t < ReviewFacts.Terms.Length; t++)
-                {
-                    double w = ReviewFacts.Weight(persona, t), v = f.Term(t);
-                    if (Math.Abs(v) < 0.005) continue;
-                    sb.Append("\n").Append(ReviewFacts.Terms[t]).Append(" ").Append(ReviewFacts.Sg(v)).Append(" \u00d7 ").Append(w.ToString("0.0")).Append(" = ").Append(ReviewFacts.Sg(w * v));
-                }
-                sb.Append("\nScore ").Append(exact.ToString("0.00")).Append(exact < 1 || exact > 10 ? " (shown clamped)" : "");
-                sb.Append("\nThe three outlets' weights average 1 per term, so their mean is the review.");
-                return sb.ToString();
-            });
 
             Back = new VisualElement();
             Back.style.position = Position.Absolute;
             Back.style.left = 0; Back.style.right = 0; Back.style.top = 0; Back.style.bottom = 0;
-            Back.style.backgroundColor = Theme.Hex(0xE7DFCF);
-            Kit.Radius(Back, 10);
-            Kit.Border(Back, PaperLine);
+            Kit.PaintGradient(Back, Color.Lerp(Tiles[persona % Tiles.Length], Color.white, 0.1f), Color.Lerp(Tiles[persona % Tiles.Length], Theme.Well, 0.35f));
+            Back.style.backgroundColor = Tiles[persona % Tiles.Length];
+            Kit.Radius(Back, 16);
             Back.style.alignItems = Align.Center; Back.style.justifyContent = Justify.Center;
             var hatch = new BackPattern();
             hatch.style.position = Position.Absolute;
             hatch.style.left = 10; hatch.style.right = 10; hatch.style.top = 10; hatch.style.bottom = 10;
             Back.Add(hatch);
-            var mono = Kit.Display(pd.Name.ToUpperInvariant(), Theme.FsBig, Theme.PaperInk, true);
-            mono.style.letterSpacing = 2;
-            mono.style.backgroundColor = Theme.Hex(0xE7DFCF);
-            mono.style.paddingLeft = mono.style.paddingRight = 14;
-            Back.Add(mono);
+            float size = Mathf.Clamp(width * 0.5f, 72, 150);
+            Back.Add(Kit.Portrait(ArtKeys.Persona(persona), size, Theme.Paper, "icons/act_ask"));
             Back.pickingMode = PickingMode.Ignore;
             Add(Back);
             SetFace(faceUp);
+        }
+
+        /// <summary>A reviewer on a tile in their own colour, standing on its bottom edge.</summary>
+        public static VisualElement PortraitTile(string key, int persona)
+        {
+            var c = Tiles[persona % Tiles.Length];
+            var outer = new VisualElement();
+            outer.pickingMode = PickingMode.Ignore;
+            outer.style.flexGrow = 1; outer.style.flexShrink = 1;
+            outer.style.minHeight = 56;
+            var tile = new VisualElement();
+            tile.pickingMode = PickingMode.Ignore;
+            tile.style.position = Position.Absolute;
+            tile.style.left = 0; tile.style.right = 0; tile.style.top = 0; tile.style.bottom = 0;
+            tile.style.overflow = Overflow.Hidden;
+            Kit.Radius(tile, 12);
+            Kit.PaintGradient(tile, Color.Lerp(c, Color.white, 0.12f), Color.Lerp(c, Theme.Well, 0.3f));
+            var p = new Picture(key);
+            p.style.position = Position.Absolute;
+            p.style.left = 0; p.style.right = 0; p.style.top = 4; p.style.bottom = 0;
+            p.Anchor(BackgroundPositionKeyword.Center, BackgroundPositionKeyword.Bottom);
+            tile.Add(p);
+            outer.Add(tile);
+            return outer;
+        }
+
+        private Label Point(string key, string words, string mark)
+        {
+            var r = SellUi.Flex();
+            r.pickingMode = PickingMode.Ignore;
+            r.style.marginTop = 4;
+            var pic = Kit.Pic(key, Theme.T.StatPic);
+            r.Add(pic);
+            if (mark != key)
+            {
+                var m = Kit.Pic(mark, 14);
+                m.style.position = Position.Absolute; m.style.left = Theme.T.StatPic - 10; m.style.bottom = -2;
+                r.Add(m);
+            }
+            var l = Kit.Text(words, Theme.FsSmall, Theme.PaperInk);
+            Fonts.ApplyBodySemi(l);
+            l.style.marginLeft = 8; l.style.flexShrink = 1;
+            r.Add(l);
+            Face.Add(r);
+            return l;
+        }
+
+        /// <summary>How a score of 5.5 became this reviewer's: each term times what the outlet cares about.</summary>
+        public static string Sum(ReviewFacts f, int persona)
+        {
+            var sb = new System.Text.StringBuilder("From 5.5: ");
+            bool any = false;
+            for (int t = 0; t < ReviewFacts.Terms.Length; t++)
+            {
+                double c = ReviewFacts.Weight(persona, t) * f.Term(t);
+                if (Math.Abs(c) < 0.005) continue;
+                if (any) sb.Append(", ");
+                sb.Append(ReviewFacts.TermNames[t].ToLowerInvariant()).Append(' ').Append(ReviewFacts.Sg(c));
+                any = true;
+            }
+            return sb.Append(". Each outlet cares more about some things; the three scores together make the review.").ToString();
         }
 
         /// <summary>A darker version of a data colour that reads on paper.</summary>
@@ -394,18 +440,7 @@ namespace DeviceForge.Client.Screens
         {
             public BackPattern() { pickingMode = PickingMode.Ignore; }
 
-            protected override void Draw(Painter2D p, Rect r)
-            {
-                StrokeRoundRect(p, r, 6, Theme.Hex(0xC9BFAA), 1.5f);
-                var c = Theme.Hex(0xD6CCB8);
-                for (float x = r.xMin - r.height; x < r.xMax; x += 12)
-                {
-                    var a = new Vector2(Mathf.Max(r.xMin, x), x < r.xMin ? r.yMin + (r.xMin - x) : r.yMin);
-                    float x2 = x + r.height;
-                    var b = new Vector2(Mathf.Min(r.xMax, x2), x2 > r.xMax ? r.yMax - (x2 - r.xMax) : r.yMax);
-                    if (b.x > a.x) Line(p, a, b, c, 1);
-                }
-            }
+            protected override void Draw(Painter2D p, Rect r) { StrokeRoundRect(p, r, 10, new Color(1, 1, 1, 0.35f), 2); }
         }
     }
 
@@ -450,14 +485,14 @@ namespace DeviceForge.Client.Screens
             for (int i = 0; i <= 4; i++)
             {
                 double v = lo + (hi - lo) * i / 4;
-                var l = Kit.Display(Game.Money(v), Theme.FsTiny, Theme.TextFaint);
+                var l = Kit.Display(Game.Money(v), Theme.FsTiny, Theme.TextDim);
                 l.style.position = Position.Absolute;
                 l.style.left = Length.Percent(i * 25f);
                 l.style.bottom = -26;
                 l.style.translate = new Translate(Length.Percent(i == 0 ? 0 : i == 4 ? -100 : -50), 0);
                 plot.Add(l);
                 double yv = yLo + (yHi - yLo) * i / 4;
-                var ly = Kit.Display(yv.ToString("0"), Theme.FsTiny, Theme.TextFaint);
+                var ly = Kit.Display(yv.ToString("0"), Theme.FsTiny, Theme.TextDim);
                 ly.style.position = Position.Absolute;
                 ly.style.left = -40; ly.style.width = 32;
                 ly.style.unityTextAlign = TextAnchor.MiddleRight;
@@ -465,10 +500,10 @@ namespace DeviceForge.Client.Screens
                 ly.style.translate = new Translate(0, Length.Percent(-50));
                 plot.Add(ly);
             }
-            var xl = Kit.Caps("Price");
+            var xl = Kit.Dim("Price", Theme.FsTiny);
             xl.style.position = Position.Absolute; xl.style.right = 0; xl.style.bottom = -26 - 16;
             plot.Add(xl);
-            var yl = Kit.Caps("Score index");
+            var yl = Kit.Dim("Quality", Theme.FsTiny);
             yl.style.position = Position.Absolute; yl.style.left = 6; yl.style.top = 4;
             plot.Add(yl);
 
@@ -476,7 +511,7 @@ namespace DeviceForge.Client.Screens
             double yAtHi = slope * hi;
             if (slope > 0)
             {
-                var vl = Kit.Caps("Median value");
+                var vl = Kit.Dim("fair price line", Theme.FsTiny);
                 vl.style.position = Position.Absolute;
                 double yCap = yHi - (yHi - yLo) * 0.04;
                 double yy = Math.Min(yAtHi, yCap);
@@ -515,7 +550,7 @@ namespace DeviceForge.Client.Screens
                 name.style.left = Length.Percent(px); name.style.top = Length.Percent(py);
                 name.style.translate = new Translate(d.Subject ? 16 : 11, -9);
                 name.style.whiteSpace = WhiteSpace.NoWrap;
-                name.style.backgroundColor = new Color(0.086f, 0.102f, 0.125f, 0.8f);   // the panel colour: lines pass behind the name
+                name.style.backgroundColor = new Color(Theme.Well.r, Theme.Well.g, Theme.Well.b, 0.8f);   // the panel colour: lines pass behind the name
                 name.pickingMode = PickingMode.Ignore;
                 plot.Add(name);
                 names.Add(new KeyValuePair<Label, Vector2>(name, new Vector2(px / 100f, py / 100f)));
@@ -568,141 +603,113 @@ namespace DeviceForge.Client.Screens
     /// <summary>Small builders shared by the Reviews view and the reveal.</summary>
     public static class ReviewKit
     {
-        /// <summary>One suggestion: what, what it costs, the score this phone would have had. extra: a second line; action: a button at the end.</summary>
-        public static VisualElement CounterfactualRow(ReviewFacts.Counterfactual c, string extra = null, Button action = null)
+        /// <summary>One suggestion on a line: its picture, two or three words, and the score this phone would have had.</summary>
+        public static VisualElement CounterfactualRow(ReviewFacts.Counterfactual c)
         {
-            var row = new VisualElement();
-            ReadOnlyRow(row);
-            row.style.paddingLeft = 12; row.style.paddingRight = 12;
-            var ic = new Icon(IconKind.Arrow, 18, Theme.Teal);
-            row.Add(ic);
-            var col = Kit.Col(2);
-            col.style.marginLeft = 12; col.style.flexGrow = 1; col.style.flexShrink = 1;
-            col.Add(Kit.Strong(c.Label, Theme.FsSmall));
-            col.Add(Kit.Dim(c.Detail, Theme.FsTiny));
-            if (extra != null)
-            {
-                col.Add(Kit.Text(extra, Theme.FsTiny));
-                row.style.paddingTop = row.style.paddingBottom = 6;
-            }
-            row.Add(col);
-            var r = Kit.Display(c.NewR.ToString("0.0"), Theme.FsBig, Theme.RatingColor(c.NewR), true);
-            r.style.marginLeft = 10;
-            row.Add(r);
-            if (action != null)
-            {
-                action.style.flexShrink = 0; action.style.marginLeft = 12;
-                row.Add(action);
-            }
-            // beside a button only the words carry the tip: a tap on the button must not open it too
-            Kit.Tip(action != null ? col : row, () => c.Why + "\nRe-run of the rating formula with only this change, against the market at launch.");
+            var row = SellUi.Flex();
+            row.style.minHeight = 44;
+            row.Add(Kit.Pic(c.Picture ?? "icons/stat_score", 40));
+            var l = Kit.Display(c.Short ?? c.Label, Theme.Fs, Theme.Text, true);
+            l.style.marginLeft = 8; l.style.flexGrow = 1; l.style.flexShrink = 1;
+            row.Add(l);
+            row.Add(ScoreTo(c.NewR - c.Delta, c.NewR));
+            Kit.Tip(row, () => c.Label + ": " + c.Detail + ". " + c.Why);
             return row;
         }
 
+        /// <summary>"5.9 → 6.8" on a dark pill.</summary>
+        public static VisualElement ScoreTo(double from, double to)
+        {
+            var w = Kit.Well(4);
+            w.style.flexDirection = FlexDirection.Row; w.style.alignItems = Align.Center;
+            w.style.paddingLeft = 6; w.style.paddingRight = 8;
+            w.style.flexShrink = 0;
+            w.Add(Kit.Pic("icons/star", Theme.T.ChipPic));
+            var a = Kit.Display(from.ToString("0.0"), Theme.FsSmall, Theme.TextDim);
+            a.style.marginLeft = 4;
+            w.Add(a);
+            var arrow = new Icon(IconKind.Arrow, 14, Theme.Lime);
+            arrow.style.marginLeft = 4; arrow.style.marginRight = 4;
+            w.Add(arrow);
+            w.Add(Kit.Display(to.ToString("0.0"), Theme.Fs, Theme.RatingColor(to), true));
+            return w;
+        }
+
         /// <summary>
-        /// Under the first fix, when the player can make it today: what this phone would have scored, what the same change would
-        /// score as the next phone (now, and once the same-band markdown is over, with its date), and the button that starts it.
-        /// Only the tap creates a design. beside: the button sits to the right of the text instead of under it.
+        /// A fix as a picture card: what to change, the score this phone would have had, what the next phone would get with
+        /// it, and a button that opens it on the bench when it can be made today. Only the tap creates a design.
         /// </summary>
-        public static VisualElement TryRow(ReviewFacts f, ReviewFacts.Counterfactual c, Action close, bool beside)
+        public static VisualElement TryCard(Shell shell, ReviewFacts f, ReviewFacts.Counterfactual c, Action close, bool lead)
         {
             var p = f.P;
-            var box = new VisualElement();
-            box.name = "cf-try-box";
-            box.style.flexDirection = beside ? FlexDirection.Row : FlexDirection.Column;
-            box.style.alignItems = beside ? Align.Center : Align.Stretch;
-            box.style.paddingLeft = 42; box.style.paddingRight = 12;   // under the row's title, past its arrow
-            box.style.paddingBottom = Theme.T.GapS; box.style.marginBottom = Theme.T.GapS;
-            box.style.borderBottomWidth = 1; box.style.borderBottomColor = Theme.Hairline;
-
+            var card = new Kit.PicCard(c.Picture ?? "icons/stat_score", c.Short ?? c.Label, null);
+            card.name = lead ? "cf-card" : "cf-card-more";
+            var to = ScoreTo(f.Rv.R, c.NewR);
+            to.style.marginTop = 4;
+            card.Body.Add(to);
             var draft = SuccessorFlow.Draft(f.G, p);
-            var text = Kit.Col(4);
-            text.style.flexGrow = beside ? 1 : 0; text.style.flexShrink = 1; text.style.minWidth = 0;
-            BenchScreen.DraftFix fit;
-            var est = SuccessorFlow.Estimate(f.G, p, c, out fit);
-            string price = Game.Money(draft != null ? draft.PlannedPrice : p.Design.PlannedPrice);
-            string now = est.Now.ToString("0.0");
-            string scores = est.Waits
-                ? "about " + now + " now, " + est.Later.ToString("0.0") + " from " + SuccessorFlow.Month(est.LaterWeek) + ", when buyers are ready for another " + Defs.BandNames[(int)est.Band] + " phone. Both against today's rivals."
-                : "about " + now + ", against today's rivals.";
-            bool same = draft == null && !est.Waits && now == c.NewR.ToString("0.0");
-            if (!same) text.Add(Kit.Text("This phone would have scored " + c.NewR.ToString("0.0") + ".", Theme.FsSmall));
-            string next = same ? "Your next phone at " + price + " would score about " + now + " too, against today's rivals."
-                : draft == null ? "As your next phone at " + price + ": " + scores
-                : fit == BenchScreen.DraftFix.Has ? "Your " + draft.Name + " at " + price + " has this already: " + scores
-                : fit == BenchScreen.DraftFix.NoGain ? "It would not lift your " + draft.Name + " at " + price + ": " + scores
-                : "Your " + draft.Name + " at " + price + " with this change: " + scores;
-            var nl = Kit.Text(next, Theme.FsSmall);
-            nl.name = "cf-next";
-            text.Add(nl);
-            if (draft != null && fit == BenchScreen.DraftFix.Marked) text.Add(Kit.Dim("It opens as you left it. The change is only marked.", Theme.FsSmall));
-            Kit.Tip(text, () => NextTip(est));
-            box.Add(text);
-
-            var b = TryButton(p, c, close, draft != null ? "Open " + draft.Name : "Try it on the bench", Kit.BtnKind.Primary);
-            b.name = "cf-try";
-            b.style.flexShrink = 0;
-            if (beside) b.style.marginLeft = Theme.T.Gap;
-            else { b.style.marginTop = Theme.T.GapS; b.style.alignSelf = Align.FlexStart; }
-            box.Add(b);
-            return box;
-        }
-
-        private static Button TryButton(Product p, ReviewFacts.Counterfactual c, Action close, string text, Kit.BtnKind kind)
-        {
-            int id = p.Id;
-            return Kit.Button(text, () => { close?.Invoke(); SuccessorFlow.Start(id, c); }, kind);
-        }
-
-        /// <summary>A later fix the player can also make today: the same way onto the bench, with its two scores in one line.</summary>
-        public static VisualElement TryRowShort(ReviewFacts f, ReviewFacts.Counterfactual c, Action close)
-        {
-            var draft = SuccessorFlow.Draft(f.G, f.P);
-            BenchScreen.DraftFix fit;
-            var est = SuccessorFlow.Estimate(f.G, f.P, c, out fit);
-            if (fit != BenchScreen.DraftFix.Marked) return CounterfactualRow(c, fit == BenchScreen.DraftFix.Has ? draft.Name + " has this already." : "It would not lift " + draft.Name + " as it is now.");
-            string line = (draft != null ? draft.Name + " with it" : "Your next phone") + ": about " + est.Now.ToString("0.0")
-                + (est.Waits ? " now, " + est.Later.ToString("0.0") + " from " + SuccessorFlow.Month(est.LaterWeek) : "");
-            var b = TryButton(f.P, c, close, draft != null ? "Open" : "Try it", Kit.BtnKind.Normal);
-            b.name = "cf-try-more";
-            return CounterfactualRow(c, line, b);
+            string whyNext = "";
+            if (c.OnBench)
+            {
+                BenchScreen.DraftFix fit;
+                var est = SuccessorFlow.Estimate(f.G, p, c, out fit);
+                string who = draft != null ? draft.Name : "Your next phone";
+                string price = Game.Money(draft != null ? draft.PlannedPrice : p.Design.PlannedPrice);
+                whyNext = fit == BenchScreen.DraftFix.Has ? who + " has this already: about " + est.Now.ToString("0.0") + "."
+                    : fit == BenchScreen.DraftFix.NoGain ? "It would not lift " + who + " as it is now."
+                    : who + " with it, at " + price + ": about " + est.Now.ToString("0.0") + (est.Waits ? " now, " + est.Later.ToString("0.0") + " from " + SuccessorFlow.Month(est.LaterWeek) + ", when buyers are ready for another one" : "") + ", against today's phones.";
+                whyNext += NextTip(est);
+                var next = Kit.Chip("parts/phone_unfinished", "≈ " + est.Now.ToString("0.0"));
+                next.name = "cf-next";
+                next.style.marginTop = 4;
+                card.Body.Add(next);
+                if (lead || fit == BenchScreen.DraftFix.Marked)
+                {
+                    int id = p.Id;
+                    var b = Kit.ActionButton(draft != null ? "Open it" : "Try it", "icons/nav_bench", () => { close?.Invoke(); SuccessorFlow.Start(id, c); }, lead ? Kit.BtnKind.Primary : Kit.BtnKind.Normal);
+                    b.name = lead ? "cf-try" : "cf-try-more";
+                    b.style.marginTop = Theme.T.GapS + 2;
+                    card.Body.Add(b);
+                }
+            }
+            else if (c.NeedsResearch) card.SetLock("icons/nav_research", "Research");
+            var why = Kit.Why(() => SellUi.OpenWhy(shell, c.Short ?? c.Label, c.Picture, c.Label + ": " + c.Detail + ". " + c.Why, "This phone would have scored " + c.NewR.ToString("0.0") + " instead of " + f.Rv.R.ToString("0.0") + ", in the shops as they were at its launch.", whyNext));
+            why.style.position = Position.Absolute;
+            why.style.right = 0; why.style.top = 0;
+            card.Add(why);
+            return card;
         }
 
         /// <summary>Why the next phone scores differently from the one already launched.</summary>
         private static string NextTip(SuccessorEstimate e)
         {
-            var sb = new System.Text.StringBuilder("An estimate for a new phone with this change, against the phones on sale today. Rivals will have moved by the time it launches.");
+            var sb = new System.Text.StringBuilder(" It counts");
             var r = e.NowReview;
-            sb.Append("\nNewcomer bonus left: ").Append(ReviewFacts.Sg(r.Newcomer));
-            if (r.NoUpgrade < 0) sb.Append("\nNo real upgrade, under 10% better than the last one: ").Append(ReviewFacts.Sg(r.NoUpgrade));
-            if (r.Cooldown < 0) sb.Append("\nSoon after your last phone in this band: ").Append(ReviewFacts.Sg(r.Cooldown)).Append(" now, gone by ").Append(Game.DateString(e.LaterWeek));
-            sb.Append("\nThe soonest it could be on sale is ").Append(Game.DateString(e.EarliestWeek)).Append('.');
-            return sb.ToString();
+            var parts = new List<string>();
+            if (r.Newcomer > 0) parts.Add("the newcomer bonus " + ReviewFacts.Sg(r.Newcomer));
+            if (r.NoUpgrade < 0) parts.Add("too little better than the last one " + ReviewFacts.Sg(r.NoUpgrade));
+            if (r.Cooldown < 0) parts.Add("so soon after your last phone " + ReviewFacts.Sg(r.Cooldown) + ", gone by " + Game.DateString(e.LaterWeek));
+            if (parts.Count == 0) return "";
+            return sb.Append(' ').Append(string.Join(", ", parts)).Append('.').ToString();
         }
 
+        /// <summary>One of the five things buyers look at: its picture, a bar with the usual level marked, and the percentage.</summary>
         public static VisualElement AxisRow(ReviewFacts f, int k)
         {
             var rv = f.Rv;
             var row = new VisualElement();
             ReadOnlyRow(row);
-            row.style.paddingTop = 6; row.style.paddingBottom = 6;
-            var name = Kit.Caps(Defs.AxisNames[k], Theme.Axis[k]);
-            name.style.width = 92; name.style.flexShrink = 0;
-            row.Add(name);
-            var bar = new Kit.Bar(Theme.Axis[k], 8);
-            bar.style.flexGrow = 1;
+            row.style.paddingTop = 4; row.style.paddingBottom = 4;
+            row.Add(Kit.Pic(ArtKeys.Axis(k), Theme.T.StatPic + 4));
+            var bar = new Kit.Bar(Theme.Axis[k], 12, new Color(1, 1, 1, 0.10f));
+            bar.style.flexGrow = 1; bar.style.marginLeft = 8;
             bar.SetValue((float)(rv.R_k[k] / 2.0));
             bar.SetMarker(0.5f);
             row.Add(bar);
-            var pct = Kit.Display(ReviewFacts.Pct(rv.R_k[k]), Theme.FsSmall, rv.R_k[k] < 1 ? Theme.Warn : Theme.Text, true);
-            pct.style.width = 58; pct.style.unityTextAlign = TextAnchor.MiddleRight;
+            var pct = Kit.Display(ReviewFacts.Pct(rv.R_k[k]), Theme.Fs, rv.R_k[k] < 1 ? Theme.Warn : Theme.Text, true);
+            pct.style.width = 54; pct.style.flexShrink = 0; pct.style.unityTextAlign = TextAnchor.MiddleRight;
             row.Add(pct);
-            var w = Kit.Dim("weight " + ReviewFacts.Pct(f.Omega[k]), Theme.FsTiny);
-            w.style.whiteSpace = WhiteSpace.NoWrap; w.style.flexShrink = 0;
-            w.style.width = 80; w.style.unityTextAlign = TextAnchor.MiddleRight;
-            row.Add(w);
-            Kit.Tip(row, () => Defs.AxisNames[k] + ": " + f.P.Axis[k].ToString("0") + " points against a " + f.BandName + " median of " + rv.Med[k].ToString("0") + " at launch (" + ReviewFacts.Pct(rv.R_k[k]) + ", capped at 200%).\n"
-                + f.BandName + " buyers weight it " + ReviewFacts.Pct(f.Omega[k]) + " of the Score index. The white tick is the median.");
+            Kit.Tip(row, () => char.ToUpperInvariant(ReviewFacts.AxisWords[k][0]) + ReviewFacts.AxisWords[k].Substring(1) + ": " + f.P.Axis[k].ToString("0") + " points, where " + rv.Med[k].ToString("0") + " was usual at this price (the white mark). It counts for " + ReviewFacts.Pct(f.Omega[k]) + " of the quality.");
             return row;
         }
 
@@ -719,12 +726,11 @@ namespace DeviceForge.Client.Screens
             row.style.paddingLeft = row.style.paddingRight = 8;
         }
 
-        public static VisualElement Panel(string caps, float pad = 20)
+        public static VisualElement Panel(string title, float pad = 20)
         {
             var c = Kit.Card(pad);
-            c.style.backgroundColor = Theme.Hex(0x161A20);
-            c.Add(Kit.Caps(caps, Theme.Amber));
-            c.Add(Kit.Fixed(-1, 12));
+            c.Add(Kit.Display(title, Theme.Fs, Theme.Text, true));
+            c.Add(Kit.Fixed(-1, 8));
             return c;
         }
     }

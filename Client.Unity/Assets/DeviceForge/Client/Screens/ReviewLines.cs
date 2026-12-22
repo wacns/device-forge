@@ -21,6 +21,9 @@ namespace DeviceForge.Client.Screens
             public string Headline, But, Closer;
             public int HeadTerm = -1, ButTerm = -1;   // index into ReviewFacts.Terms, -1 for the fallback lines
             public double Score;                      // the persona's unclamped score
+            public string Good, Bad;                  // the same two points in at most five words
+            public string GoodPic, BadPic;            // and as pictures
+            public bool NoBad;                        // there is no bad point: Bad is one more kind word
         }
 
         // ---------------------------------------------------------------- the lines (about 120)
@@ -148,6 +151,12 @@ namespace DeviceForge.Client.Screens
                 new[] { "But {company}'s return rate makes us nervous about this one." },
                 new[] { "But after the last model's faults, we are waiting to see how this one holds up." },
             },
+            ["Cbulk-"] = new[]
+            {
+                new[] { "But it is a brick: far more volume than its rivals need." },
+                new[] { "But you will need bigger pockets, and those cost extra." },
+                new[] { "But it never left the bag: too big for a pocket." },
+            },
             ["Cnoup-"] = new[]
             {
                 new[] { "But it is under 10% better than its predecessor on our charts." },
@@ -241,7 +250,43 @@ namespace DeviceForge.Client.Screens
             double shown = Math.Max(1, Math.Min(10, res.Score));
             int bucket = shown < 3.95 ? 0 : shown < 5.45 ? 1 : shown < 6.95 ? 2 : shown < 8.45 ? 3 : 4;
             res.Closer = Pick(f, persona, "close" + bucket, seed + 5);
+            Brief(f, res, head >= 0 ? KeyFor(f, head, true) : "none+", butKey);
             return res;
+        }
+
+        private static readonly string[] AxisNice = { "Fast!", "Lovely screen!", "Lasts for days!", "Feels great!", "So many extras!" };
+        private static readonly string[] AxisPoor = { "Too slow.", "Poor screen.", "Weak battery.", "Feels cheap.", "Few extras." };
+
+        /// <summary>The good and the bad point for a card that is read at a glance: a picture and a few words each.</summary>
+        private static void Brief(ReviewFacts f, Lines l, string good, string bad)
+        {
+            string best = f.BestK >= 0 ? DeviceForge.Client.UI.ArtKeys.Axis(f.BestK) : "icons/stat_score", worst = f.WorstK >= 0 ? DeviceForge.Client.UI.ArtKeys.Axis(f.WorstK) : "icons/stat_score";
+            switch (good)
+            {
+                case "Q+": l.Good = f.BestK >= 0 ? AxisNice[f.BestK] : "Better than most."; l.GoodPic = best; break;
+                case "V+": l.Good = "Good for the price!"; l.GoodPic = "icons/stat_price"; break;
+                case "F+": l.Good = "No weak spots!"; l.GoodPic = "icons/state_ok"; break;
+                case "Inew+": l.Good = "A promising newcomer."; l.GoodPic = "icons/state_new"; break;
+                case "Ifirst+": l.Good = "First of its kind!"; l.GoodPic = "icons/trophy_innovator"; break;
+                case "C+": l.Good = "A name we trust."; l.GoodPic = "icons/fx_loyalty"; break;
+                default: l.Good = "It works."; l.GoodPic = "icons/fx_nothing"; break;
+            }
+            switch (bad)
+            {
+                case "Q-": case "F-": l.Bad = f.WorstK >= 0 && f.WorstR < 1 ? AxisPoor[f.WorstK] : "Others do more."; l.BadPic = worst; break;
+                case "V-": l.Bad = "Too expensive."; l.BadPic = "icons/stat_price"; break;
+                case "M-": l.Bad = f.Missing.Count > 0 ? "No " + f.Missing[0].ToLowerInvariant() + "?" : "Something is missing."; l.BadPic = "icons/goal"; break;
+                case "Ccool-": l.Bad = "Again, so soon?"; l.BadPic = "icons/stat_time"; break;
+                case "Cexp-": l.Bad = "We expected more."; l.BadPic = "icons/fx_reputation"; break;
+                case "Cobs-": l.Bad = "Old parts inside."; l.BadPic = "icons/stat_time"; break;
+                case "Cthr-": l.Bad = "It gets hot."; l.BadPic = "icons/stat_heat"; break;
+                case "Cdef-": l.Bad = "Will it break?"; l.BadPic = "icons/fx_reputation"; break;
+                case "Cbulk-": l.Bad = "Too big for pockets."; l.BadPic = "icons/stat_weight"; break;
+                case "Cnoup-": l.Bad = "Same as the last."; l.BadPic = "icons/act_copy"; break;
+                case "Hy-": l.Bad = "Too much show."; l.BadPic = "icons/stat_reach"; break;
+                default: l.Bad = "Nothing to complain about."; l.BadPic = "icons/state_ok"; break;
+            }
+            l.NoBad = bad == "none-";
         }
 
         /// <summary>The short pull quote for a card: the headline.</summary>
@@ -260,7 +305,7 @@ namespace DeviceForge.Client.Screens
                 case 4: return positive && (rv.FirstEver > 0 && f.FirstTier != null || rv.Newcomer > 0);
                 case 5:
                     if (positive) return rv.Brand > 0;
-                    return rv.Cooldown < 0 || rv.Expectation < 0 || rv.Obsolete < 0 || rv.Throttle < 0 || rv.DefectRep < 0 || rv.NoUpgrade < 0;
+                    return rv.Cooldown < 0 || rv.Expectation < 0 || rv.Obsolete < 0 || rv.Throttle < 0 || rv.DefectRep < 0 || rv.NoUpgrade < 0 || rv.Bulk < 0;
                 default: return !positive;
             }
         }
@@ -279,8 +324,8 @@ namespace DeviceForge.Client.Screens
                 {
                     if (positive) return "C+";
                     // the largest negative sub-term
-                    var subs = new[] { rv.Cooldown, rv.Expectation, rv.Obsolete, rv.Throttle, rv.DefectRep, rv.NoUpgrade };
-                    string[] keys = { "Ccool-", "Cexp-", "Cobs-", "Cthr-", "Cdef-", "Cnoup-" };
+                    var subs = new[] { rv.Cooldown, rv.Expectation, rv.Obsolete, rv.Throttle, rv.DefectRep, rv.NoUpgrade, rv.Bulk };
+                    string[] keys = { "Ccool-", "Cexp-", "Cobs-", "Cthr-", "Cdef-", "Cnoup-", "Cbulk-" };
                     int bi = 0;
                     for (int i = 1; i < subs.Length; i++) if (subs[i] < subs[bi]) bi = i;
                     return keys[bi];

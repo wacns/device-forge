@@ -44,10 +44,12 @@ namespace DeviceForge.Core.Tests.Harness
     {
         public const int SliceWeeks = 156;   // 2000-2002
 
-        public static RunResult Play(BotKind kind, ulong seed, int weeks = SliceWeeks)
+        public static RunResult Play(BotKind kind, ulong seed, int weeks = SliceWeeks, Action<BotPolicy> change = null)
         {
             var g = Game.NewGame(seed);
-            var bot = new Bot(g, BotPolicy.For(kind), seed);
+            var policy = BotPolicy.For(kind);
+            change?.Invoke(policy);
+            var bot = new Bot(g, policy, seed);
             var r = new RunResult { Bot = kind, Seed = seed };
             for (int w = 0; w < weeks; w++)
             {
@@ -98,11 +100,11 @@ namespace DeviceForge.Core.Tests.Harness
             return r;
         }
 
-        public static List<RunResult> PlayMany(BotKind kind, int seeds, ulong firstSeed = 1000)
+        public static List<RunResult> PlayMany(BotKind kind, int seeds, ulong firstSeed = 1000, Action<BotPolicy> change = null)
         {
             Defs.TiersOf(TrackId.Silicon);   // build the lazy tier table before going parallel
             var res = new RunResult[seeds];
-            Parallel.For(0, seeds, i => { res[i] = Play(kind, firstSeed + (ulong)i); });
+            Parallel.For(0, seeds, i => { res[i] = Play(kind, firstSeed + (ulong)i, SliceWeeks, change); });
             return res.ToList();
         }
 

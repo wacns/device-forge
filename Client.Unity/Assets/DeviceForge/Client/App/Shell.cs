@@ -47,13 +47,13 @@ namespace DeviceForge.Client.App
     }
 
     /// <summary>
-    /// The frame around every screen (docs/LAYOUT.md §3): left rail, top bar (date, speed, cash, RP), the instrument area,
-    /// the wire (ticker), and the modal, toast and sheet layers. Owns the router and Back.
+    /// The frame around every screen (docs/VISUAL.md §3.0, docs/LAYOUT.md §3): rail, top bar, the instrument area, the news,
+    /// and the modal, toast, effects and sheet layers. Owns the router, the screen's world (colours and backdrop) and Back.
     ///
     /// Two roots: the bleed (backgrounds to the screen edges, behind notches) and the safe root (inset by
-    /// Layout.Insets) that holds every control and text. The frame is rebuilt when the size class changes:
-    /// Compact = 44 top bar spanning the width (Lab ⌂ at its left over the rail) + 56 rail of 7 instruments, no standing
-    /// ticker (a wire strip slides in instead); Regular = 72 rail, 56 top bar, 44 ticker; Wide = today's desktop shell.
+    /// Layout.Insets) that holds every control and text. The frame is rebuilt when the size class changes. The rail takes the
+    /// full height on every class; Compact has the Lab at the left end of the top bar and no standing ticker (the news sits in
+    /// the bar, or a strip slides in where it does not fit); Regular and Wide have the Lab on the rail and a ticker.
     /// </summary>
     public sealed class Shell
     {
@@ -67,25 +67,35 @@ namespace DeviceForge.Client.App
         public VisualElement Content { get; private set; }
         public readonly VisualElement ModalLayer;
         public readonly VisualElement ToastLayer;
-        private VisualElement _frame, _bleedRail, _bleedTop, _bleedTicker, _safeTint;
+        /// <summary>Flying coins, pops and confetti (Reward): above everything, takes no taps.</summary>
+        public readonly VisualElement FxLayer;
+        /// <summary>An empty box beside the cash: the goal flag goes here. It survives a frame rebuild.</summary>
+        public readonly VisualElement TodoSlot;
+        /// <summary>Where flying coins and research points land (null for a moment while the frame is rebuilt).</summary>
+        public VisualElement CashTarget { get; private set; }
+        public VisualElement RpTarget { get; private set; }
+        private VisualElement _frame, _bleedBack, _bleedRail, _bleedTop, _bleedTicker, _safeTint;
 
         private readonly Dictionary<ScreenId, Instrument> _screens = new Dictionary<ScreenId, Instrument>();
-        private readonly Dictionary<ScreenId, VisualElement> _railButtons = new Dictionary<ScreenId, VisualElement>();
-        private readonly Dictionary<ScreenId, Label> _badges = new Dictionary<ScreenId, Label>();
+        private readonly Dictionary<ScreenId, RailBtn> _railButtons = new Dictionary<ScreenId, RailBtn>();
+        private readonly HashSet<ScreenId> _new = new HashSet<ScreenId>();   // rooms that got their first thing and were not opened since
         private readonly Dictionary<ScreenId, int> _badgeCounts = new Dictionary<ScreenId, int>();
         public ScreenId Current { get; private set; }
         public Instrument CurrentScreen { get { Instrument s; _screens.TryGetValue(Current, out s); return s; } }
         private readonly List<VisualElement> _modals = new List<VisualElement>();
         private readonly HashSet<VisualElement> _undismissable = new HashSet<VisualElement>();
+        private readonly Dictionary<VisualElement, World> _modalWorld = new Dictionary<VisualElement, World>();
+        private readonly Dictionary<VisualElement, string> _modalScene = new Dictionary<VisualElement, string>();   // OpenFull's full-bleed picture
         private int _builtGeneration = -1;
 
         // top bar parts (some are null in some classes)
         private Label _date, _cash, _rp, _company, _speedCycle;
         private LineChart _cashSpark;
         private readonly List<VisualElement> _speedBtns = new List<VisualElement>();
-        private VisualElement _playPause, _wireDot, _companyDot, _homeFace;
+        private VisualElement _playPause, _wireDot, _companyDot;
         private double _shownCash;
         private Label _tickerText;
+        private Picture _tickerPic, _stripPic, _wireLinePic, _calendar;
         private int _tickerCount = -1;
         private TickerItem _tickerLast;
         private VisualElement _strip;
@@ -96,13 +106,16 @@ namespace DeviceForge.Client.App
         {
             Root = root;
             root.AddToClassList("df-root");
-            root.style.backgroundColor = Theme.Ink;
+            root.style.backgroundColor = Theme.Frame;
             Layout.ApplyClasses(root);
 
             Bleed = Abs(new VisualElement());
             Bleed.name = "bleed";
             Bleed.pickingMode = PickingMode.Ignore;
             root.Add(Bleed);
+            _bleedBack = Abs(new VisualElement());
+            _bleedBack.pickingMode = PickingMode.Ignore;
+            Bleed.Add(_bleedBack);
             _bleedRail = Abs(new VisualElement()); _bleedRail.style.right = StyleKeyword.Auto;
             _bleedTop = Abs(new VisualElement()); _bleedTop.style.bottom = StyleKeyword.Auto;
             _bleedTicker = Abs(new VisualElement()); _bleedTicker.style.top = StyleKeyword.Auto;
@@ -120,6 +133,16 @@ namespace DeviceForge.Client.App
             ToastLayer.name = "toast-layer";
             ToastLayer.style.position = Position.Absolute;
             ToastLayer.pickingMode = PickingMode.Ignore;
+            FxLayer = Abs(new VisualElement());
+            FxLayer.name = "fx-layer";
+            FxLayer.pickingMode = PickingMode.Ignore;
+            Reward.Layer = FxLayer;
+            TodoSlot = new VisualElement();
+            TodoSlot.name = "todo-slot";
+            TodoSlot.pickingMode = PickingMode.Ignore;
+            TodoSlot.style.flexDirection = FlexDirection.Row;
+            TodoSlot.style.alignItems = Align.Center;
+            TodoSlot.style.flexShrink = 0;
 
             if (Layout.SimulatedSafe)
             {
@@ -132,6 +155,7 @@ namespace DeviceForge.Client.App
             BuildFrame();
             SafeRoot.Add(ModalLayer);
             SafeRoot.Add(ToastLayer);   // above modals: an error raised by a sheet must be seen (the rest wait, see Toast)
+            SafeRoot.Add(FxLayer);
             if (_safeTint != null) root.Add(_safeTint);
             ApplyInsets();
             Layout.Changed += OnLayoutChanged;
@@ -142,6 +166,42 @@ namespace DeviceForge.Client.App
             e.style.position = Position.Absolute;
             e.style.left = 0; e.style.right = 0; e.style.top = 0; e.style.bottom = 0;
             return e;
+        }
+
+        // ---------------------------------------------------------------- worlds (docs/VISUAL.md §1.2)
+
+        private static readonly World[] Worlds = { World.Lab, World.Bench, World.Research, World.Market, World.Products, World.Deals, World.Company, World.Money };
+        /// <summary>The colours of a screen.</summary>
+        public static World WorldOf(ScreenId id) { return Worlds[(int)id]; }
+
+        private World _shownWorld;
+
+        /// <summary>The ambient world: the top modal's, else the screen's.</summary>
+        private void SyncWorld()
+        {
+            World w = null;
+            if (_modals.Count > 0) _modalWorld.TryGetValue(_modals[_modals.Count - 1], out w);
+            Theme.SetAmbient(w ?? WorldOf(Current));
+        }
+
+        /// <summary>Runs code that builds parts of the current screen in the screen's own colours, also while a sheet is open over it.</summary>
+        private void InScreen(Action a) { using (Theme.Use(WorldOf(Current))) a(); }
+
+        /// <summary>The current screen's per-frame update (GameApp).</summary>
+        public void UpdateScreen()
+        {
+            var cs = CurrentScreen;
+            if (cs == null) return;
+            if (_modals.Count == 0) cs.Update(); else InScreen(cs.Update);
+        }
+
+        private void PaintBackdrop()
+        {
+            var w = WorldOf(Current);
+            if (_shownWorld == w) return;
+            _shownWorld = w;
+            _bleedBack.Clear();
+            _bleedBack.Add(Kit.Backdrop(w));
         }
 
         // ---------------------------------------------------------------- layout changes
@@ -161,7 +221,7 @@ namespace DeviceForge.Client.App
                 Show(cur);
                 RefreshAll();
             }
-            else CurrentScreen?.OnLayout();
+            else if (CurrentScreen != null) InScreen(CurrentScreen.OnLayout);
         }
 
         private void ApplyInsets()
@@ -169,24 +229,11 @@ namespace DeviceForge.Client.App
             var ins = Layout.Insets;
             SafeRoot.style.left = ins.x; SafeRoot.style.top = ins.y; SafeRoot.style.right = ins.z; SafeRoot.style.bottom = ins.w;
             var t = Theme.T;
-            var railC = Theme.Hex(0x0C0E12);
-            var topC = Theme.Hex(0x13161B);
-            _bleedRail.style.backgroundColor = railC;
-            _bleedTop.style.backgroundColor = topC;
-            _bleedTicker.style.backgroundColor = railC;
-            if (Layout.Compact)
-            {
-                _bleedTop.style.left = 0; _bleedTop.style.right = 0; _bleedTop.style.height = ins.y + t.TopBar + 1;
-                _bleedRail.style.top = ins.y + t.TopBar + 1; _bleedRail.style.bottom = 0; _bleedRail.style.width = ins.x + t.RailW;
-                _bleedTicker.style.display = DisplayStyle.None;
-            }
-            else
-            {
-                _bleedRail.style.top = 0; _bleedRail.style.bottom = 0; _bleedRail.style.width = ins.x + t.RailW;
-                _bleedTop.style.left = ins.x + t.RailW; _bleedTop.style.right = 0; _bleedTop.style.height = ins.y + t.TopBar + 1;
-                _bleedTicker.style.display = DisplayStyle.Flex;
-                _bleedTicker.style.left = ins.x + t.RailW; _bleedTicker.style.right = 0; _bleedTicker.style.height = ins.w + t.Ticker + (Layout.Wide ? 0 : 1);
-            }
+            foreach (var b in new[] { _bleedRail, _bleedTop, _bleedTicker }) b.style.backgroundColor = Theme.Frame;
+            _bleedRail.style.top = 0; _bleedRail.style.bottom = 0; _bleedRail.style.width = ins.x + t.RailW;
+            _bleedTop.style.left = ins.x + t.RailW; _bleedTop.style.right = 0; _bleedTop.style.height = ins.y + t.TopBar + 1;
+            _bleedTicker.style.display = Layout.Compact ? DisplayStyle.None : DisplayStyle.Flex;
+            _bleedTicker.style.left = ins.x + t.RailW; _bleedTicker.style.right = 0; _bleedTicker.style.height = ins.w + t.Ticker + (Layout.Wide ? 0 : 1);
             if (_safeTint != null)
             {
                 _safeTint.Clear();
@@ -226,8 +273,10 @@ namespace DeviceForge.Client.App
         {
             _builtGeneration = Layout.Generation;
             _frame?.RemoveFromHierarchy();
-            _railButtons.Clear(); _badges.Clear(); _speedBtns.Clear();
-            _date = _cash = _rp = _company = _speedCycle = null; _cashSpark = null; _playPause = _wireDot = _companyDot = _homeFace = null;
+            _railButtons.Clear(); _speedBtns.Clear();
+            TodoSlot.RemoveFromHierarchy();
+            _date = _cash = _rp = _company = _speedCycle = null; _cashSpark = null; _playPause = _wireDot = _companyDot = null;
+            _tickerPic = _stripPic = _wireLinePic = _calendar = null; CashTarget = RpTarget = null;
             _tickerText = null; _wireLine = null; _wireLineText = null; _strip = null; _stripText = null; _tickerCount = -1; _shownCash = double.NaN;
 
             _frame = new VisualElement();
@@ -248,47 +297,32 @@ namespace DeviceForge.Client.App
             area.RegisterCallback<GeometryChangedEvent>(e =>
             {
                 if (area != Content || e.oldRect.width < 1 || (e.newRect.size - e.oldRect.size).sqrMagnitude < 1) return;
-                area.schedule.Execute(() => { var cs = CurrentScreen; if (area == Content && cs != null && cs.Root != null && cs.Root.panel != null) cs.OnLayout(); });
+                area.schedule.Execute(() => { var cs = CurrentScreen; if (area == Content && cs != null && cs.Root != null && cs.Root.panel != null) InScreen(cs.OnLayout); });
             });
 
-            if (Layout.Compact)
+            _frame.style.flexDirection = FlexDirection.Row;
+            _frame.Add(BuildRail());
+            var main = new VisualElement();
+            main.style.flexGrow = 1; main.style.flexShrink = 1; main.style.flexBasis = 0; main.style.minWidth = 0;
+            main.style.flexDirection = FlexDirection.Column;
+            var top = Layout.Compact ? BuildTopBarCompact() : BuildTopBar();
+            top.style.flexShrink = 0;   // a tall screen must not squeeze the top bar or ticker
+            main.Add(top);
+            var host = new VisualElement();
+            host.style.flexGrow = 1; host.style.flexShrink = 1; host.style.flexBasis = 0; host.style.minHeight = 0;
+            host.Add(Content);
+            if (Layout.Compact) host.Add(BuildStrip());
+            main.Add(host);
+            if (!Layout.Compact)
             {
-                _frame.style.flexDirection = FlexDirection.Column;
-                var top = BuildTopBarCompact();
-                top.style.flexShrink = 0;
-                _frame.Add(top);
-                var body = new VisualElement();
-                body.style.flexDirection = FlexDirection.Row;
-                body.style.flexGrow = 1; body.style.flexShrink = 1; body.style.flexBasis = 0; body.style.minHeight = 0;
-                body.Add(BuildRail());
-                var main = new VisualElement();
-                main.style.flexGrow = 1; main.style.flexShrink = 1; main.style.flexBasis = 0; main.style.minWidth = 0;
-                main.Add(Content);
-                main.Add(BuildStrip());
-                body.Add(main);
-                _frame.Add(body);
-            }
-            else
-            {
-                _frame.style.flexDirection = FlexDirection.Row;
-                _frame.Add(BuildRail());
-                var main = new VisualElement();
-                main.style.flexGrow = 1;
-                main.style.flexDirection = FlexDirection.Column;
-                main.style.minWidth = 0;
-                main.style.flexShrink = 1;
-                main.style.flexBasis = 0;
-                var top = BuildTopBar();
-                top.style.flexShrink = 0;   // a tall screen must not squeeze the top bar or ticker
-                main.Add(top);
-                main.Add(Content);
                 var ticker = BuildTicker();
                 ticker.style.flexShrink = 0;
                 main.Add(ticker);
-                _frame.Add(main);
             }
+            _frame.Add(main);
             SafeRoot.Insert(0, _frame);
             foreach (var kv in new List<KeyValuePair<ScreenId, int>>(_badgeCounts)) SetBadge(kv.Key, kv.Value);
+            PaintRail();
             PlaceToasts();
             ApplyInsets();
             UpdateBleedScrim();
@@ -296,36 +330,95 @@ namespace DeviceForge.Client.App
 
         // ---------------------------------------------------------------- rail
 
-        private static readonly IconKind[] RailIcons = { IconKind.Home, IconKind.Bench, IconKind.Research, IconKind.Market, IconKind.Products, IconKind.Offers, IconKind.Company, IconKind.Finance };
-        public static readonly string[] RailNames = { "Lab", "Bench", "Research", "Market", "Products", "Deal desk", "Company", "Finance" };
+        private static readonly string[] RailPics = { "icons/nav_home", "icons/nav_bench", "icons/nav_research", "icons/nav_market", "icons/nav_products", "icons/nav_deals", "icons/nav_company", "icons/nav_money" };
+        public static readonly string[] RailNames = { "Lab", "Bench", "Research", "Market", "Products", "Deals", "Company", "Money" };
 
-        /// <summary>One rail item (class df-rail-btn, name "rail-&lt;Screen&gt;"): icon, count badge, tip with its name.</summary>
-        private VisualElement RailItem(ScreenId id, float w, float h)
+        /// <summary>One rail item (class df-rail-btn, name "rail-&lt;Screen&gt;"): picture, name, badge. Long-press or hover: its name and key.</summary>
+        private sealed class RailBtn : VisualElement
         {
-            var t = Theme.T;
-            var b = new VisualElement();
-            b.name = "rail-" + id;
-            b.AddToClassList("df-rail-btn");
-            b.style.width = w; b.style.height = h;
-            b.style.marginBottom = 0;
-            b.style.flexShrink = 0;
-            Kit.Radius(b, Layout.Wide ? 12 : t.RadiusCtl);
-            var icon = new Icon(RailIcons[(int)id], t.RailIcon);
-            b.Add(icon);
-            var badge = Kit.Display("", 11, Theme.Ink, true);
-            badge.style.fontSize = 12;
-            badge.style.position = Position.Absolute; badge.style.right = 2; badge.style.top = 2;
-            badge.style.backgroundColor = Theme.Amber; badge.style.minWidth = t.Badge; badge.style.height = t.Badge;
-            Kit.Radius(badge, t.Badge / 2); badge.style.unityTextAlign = TextAnchor.MiddleCenter; badge.style.display = DisplayStyle.None;
-            badge.pickingMode = PickingMode.Ignore;
-            b.Add(badge);
+            private readonly VisualElement _face, _bar;
+            private readonly Picture _pic, _star;
+            private readonly Label _label, _badge;
+            private readonly World _world;
+
+            public RailBtn(ScreenId id, bool label)
+            {
+                var t = Theme.T;
+                _world = WorldOf(id);
+                name = "rail-" + id;
+                AddToClassList("df-rail-btn");
+                style.flexShrink = 0;
+                _face = Abs(new VisualElement());
+                _face.pickingMode = PickingMode.Ignore;
+                _face.style.left = _face.style.right = 3; _face.style.top = _face.style.bottom = 1;
+                Kit.Radius(_face, 12);
+                Add(_face);
+                _bar = Abs(new VisualElement());
+                _bar.pickingMode = PickingMode.Ignore;
+                _bar.style.right = StyleKeyword.Auto; _bar.style.width = 4;
+                _bar.style.top = _bar.style.bottom = Length.Percent(18);
+                _bar.style.borderTopRightRadius = _bar.style.borderBottomRightRadius = 4;
+                _bar.style.backgroundColor = _world.Accent;
+                Add(_bar);
+                _pic = Kit.Pic(RailPics[(int)id], t.RailIcon);
+                Add(_pic);
+                if (label)
+                {
+                    _label = Kit.Display(RailNames[(int)id], Theme.FsTiny, Theme.TextDim);
+                    _label.style.whiteSpace = WhiteSpace.NoWrap;
+                    _label.style.unityTextAlign = TextAnchor.MiddleCenter;
+                    _label.pickingMode = PickingMode.Ignore;
+                    Add(_label);
+                }
+                _badge = Kit.Display("", 12, Theme.OnAmber, true);
+                _badge.style.fontSize = 12;
+                _badge.style.position = Position.Absolute; _badge.style.right = 5; _badge.style.top = 2;
+                _badge.style.backgroundColor = Theme.Amber; _badge.style.minWidth = t.Badge; _badge.style.height = t.Badge;
+                Kit.Radius(_badge, t.Badge / 2); _badge.style.unityTextAlign = TextAnchor.MiddleCenter;
+                _badge.style.display = DisplayStyle.None;
+                _badge.pickingMode = PickingMode.Ignore;
+                Add(_badge);
+                _star = Kit.Pic("icons/state_new", 20);
+                _star.style.position = Position.Absolute; _star.style.right = 4; _star.style.top = 1;
+                _star.style.display = DisplayStyle.None;
+                Add(_star);
+            }
+
+            /// <summary>Fits the item into the rail: a larger picture where there is room (§3.0).</summary>
+            public void Fit(float w, float h)
+            {
+                style.width = w; style.height = h;
+                float room = h - (_label != null ? Theme.T.FsTiny + 6 : 8);
+                _pic.SetSize(Mathf.Clamp(Mathf.Floor(room), 24, Layout.Compact ? 32 : Theme.T.RailIcon));
+            }
+
+            public void Paint(bool active, bool empty, bool isNew)
+            {
+                EnableInClassList("df-rail-btn--active", active);
+                _face.style.backgroundColor = active ? new Color(_world.Accent.r, _world.Accent.g, _world.Accent.b, 0.3f) : Color.clear;
+                _bar.style.display = active ? DisplayStyle.Flex : DisplayStyle.None;
+                if (_label != null) _label.style.color = active ? Color.white : Theme.TextDim;
+                _pic.style.opacity = empty && !active ? 0.55f : 1f;
+                _star.style.display = isNew && _badge.style.display == DisplayStyle.None ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+
+            public void Badge(int n)
+            {
+                _badge.text = n > 9 ? "9+" : n.ToString();
+                _badge.style.display = n > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+        }
+
+        private RailBtn RailItem(ScreenId id, bool label = true)
+        {
+            var b = new RailBtn(id, label);
             Kit.Click(b, () => Show(id));
             Kit.Tip(b, () => RailNames[(int)id] + (Layout.Touch ? "" : "  (F" + ((int)id + 2) + ")"));
             _railButtons[id] = b;
-            _badges[id] = badge;
             return b;
         }
 
+        /// <summary>The rail over the full height (§3.0): the items share it, and scroll only where even the smallest do not fit.</summary>
         private VisualElement BuildRail()
         {
             var t = Theme.T;
@@ -334,78 +427,74 @@ namespace DeviceForge.Client.App
             rail.AddToClassList("df-seg");
             rail.style.width = t.RailW;
             rail.style.flexShrink = 0;   // a wide screen must not squeeze the rail
-            rail.style.backgroundColor = Theme.Hex(0x0C0E12);
-            rail.style.borderRightWidth = 1; rail.style.borderRightColor = Theme.Hairline;
-            rail.style.alignItems = Align.Center;
-
-            if (Layout.Compact)
+            rail.style.backgroundColor = Theme.Frame;
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.name = "rail-scroll";
+            scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            scroll.verticalScrollerVisibility = ScrollerVisibility.Hidden;
+            scroll.style.flexGrow = 1;
+            scroll.contentContainer.style.alignItems = Align.Center;
+            scroll.contentContainer.style.justifyContent = Layout.Compact ? Justify.Center : Justify.FlexStart;
+            var items = new List<RailBtn>();
+            for (int i = Layout.Compact ? 1 : 0; i < RailPics.Length; i++)   // on a phone the Lab is at the left of the top bar
             {
-                // seven instruments (the Lab is the ⌂ at the top bar's left), centred; gaps shrink to fit the height, and
-                // when even 7 x 44 u does not fit (the floor phone with a gesture-bar inset, or a big UI size) the rail scrolls
-                var scroll = new ScrollView(ScrollViewMode.Vertical);
-                scroll.name = "rail-scroll";
-                scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-                scroll.verticalScrollerVisibility = ScrollerVisibility.Hidden;
-                scroll.style.flexGrow = 1;
-                scroll.style.alignSelf = Align.Stretch;
-                scroll.contentContainer.style.alignItems = Align.Center;
-                scroll.contentContainer.style.justifyContent = Justify.Center;
-                var items = new List<VisualElement>();
-                for (int i = 1; i < RailIcons.Length; i++)
-                {
-                    var b = RailItem((ScreenId)i, t.RailItemW, t.RailItemH);
-                    items.Add(b);
-                    scroll.Add(b);
-                }
-                rail.Add(scroll);
-                rail.RegisterCallback<GeometryChangedEvent>(_ =>
-                {
-                    float h = rail.layout.height;
-                    if (float.IsNaN(h)) return;
-                    scroll.contentContainer.style.minHeight = h;
-                    float gap = Mathf.Clamp((h - items.Count * t.RailItemH) / (items.Count + 1), 0, 4);
-                    for (int i = 0; i < items.Count; i++) items[i].style.marginTop = i == 0 ? 0 : gap;
-                });
-                return rail;
+                var b = RailItem((ScreenId)i);
+                b.Fit(t.RailItemW, t.RailItemH);
+                items.Add(b);
+                scroll.Add(b);
             }
-
-            rail.style.paddingTop = Layout.Wide ? 12 : 8;
-            // wordmark glyph
-            var mark = new Label("S");
-            mark.name = "wordmark";
-            mark.style.fontSize = Layout.Wide ? 30 : 26; mark.style.color = Theme.Amber; mark.style.marginBottom = Layout.Wide ? 18 : 8; mark.style.unityTextAlign = TextAnchor.MiddleCenter;
-            mark.pickingMode = PickingMode.Ignore;
-            Fonts.ApplyDisplayBold(mark);
-            rail.Add(mark);
-            float gapR = Layout.Wide ? 6 : 4;
-            for (int i = 0; i < RailIcons.Length; i++)
+            rail.Add(scroll);
+            float min = Layout.Compact ? 48 : 52, max = Layout.Compact ? 56 : t.RailItemH;
+            if (!Layout.Compact) rail.style.paddingTop = 6;
+            rail.RegisterCallback<GeometryChangedEvent>(_ =>
             {
-                var b = RailItem((ScreenId)i, t.RailItemW, t.RailItemH);
-                b.style.marginBottom = gapR;
-                rail.Add(b);
-            }
-            rail.Add(Kit.Spacer());
-            var gear = new VisualElement();
-            gear.name = "rail-menu";
-            gear.AddToClassList("df-rail-btn");
-            gear.style.width = t.RailItemW; gear.style.height = t.RailItemH;
-            gear.Add(new Icon(IconKind.Gear, t.RailIcon - 2));
-            Kit.Click(gear, () => MenuRequested?.Invoke());
-            Kit.Tip(gear, () => Layout.Touch ? "Menu: save, load, settings" : "Menu: save, load, settings  (Esc)");
-            gear.style.marginBottom = Layout.Wide ? 14 : 8;
-            rail.Add(gear);
+                float h = scroll.layout.height;
+                if (float.IsNaN(h) || h < 1) return;
+                scroll.contentContainer.style.minHeight = h;
+                float each = Mathf.Clamp(Mathf.Floor(h / items.Count), min, max);
+                foreach (var b in items) b.Fit(t.RailItemW, each);
+            });
             return rail;
         }
+
+        /// <summary>True when a room has nothing in it yet: its picture is dimmed on the rail (it still opens).</summary>
+        private static bool RoomEmpty(ScreenId id)
+        {
+            if (G == null) return false;
+            if (id == ScreenId.Products) { foreach (var p in G.S.Products) if (p.Owner < 0) return false; return true; }
+            if (id == ScreenId.Offers) return G.S.Offers.Count == 0 && G.S.Dilemmas.Count == 0;
+            return false;
+        }
+
+        private readonly HashSet<ScreenId> _wasEmpty = new HashSet<ScreenId>();
+        private Game _railGame;
+
+        private void PaintRail()
+        {
+            bool other = _railGame != G;   // a loaded game: its rooms are not news
+            _railGame = G;
+            if (other) { _new.Clear(); _wasEmpty.Clear(); }
+            foreach (var kv in _railButtons)
+            {
+                bool empty = RoomEmpty(kv.Key);
+                if (empty) _wasEmpty.Add(kv.Key);
+                else if (_wasEmpty.Remove(kv.Key) && kv.Key != Current) _new.Add(kv.Key);
+                kv.Value.Paint(kv.Key == Current, empty, _new.Contains(kv.Key));
+            }
+        }
+
+        /// <summary>Puts the "new" star on a rail item until the screen is opened.</summary>
+        public void MarkNew(ScreenId id) { if (id != Current) { _new.Add(id); PaintRail(); } }
 
         public event Action MenuRequested;
 
         public void SetBadge(ScreenId id, int n)
         {
             _badgeCounts[id] = n;
-            Label b;
-            if (!_badges.TryGetValue(id, out b)) return;
-            b.text = n > 9 ? "9+" : n.ToString();
-            b.style.display = n > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            RailBtn b;
+            if (!_railButtons.TryGetValue(id, out b)) return;
+            b.Badge(n);
+            b.Paint(id == Current, RoomEmpty(id), _new.Contains(id));
         }
 
         // ---------------------------------------------------------------- top bar
@@ -420,7 +509,7 @@ namespace DeviceForge.Client.App
             speeds.AddToClassList("df-seg");
             speeds.style.flexDirection = FlexDirection.Row;
             speeds.style.flexShrink = 0;
-            if (!Layout.Compact) speeds.style.backgroundColor = Theme.Panel;
+            if (!Layout.Compact) speeds.style.backgroundColor = Theme.Well;
             Kit.Radius(speeds, Theme.T.RadiusCtl);
             Kit.Pad(speeds, Layout.Wide ? 3 : 0);
             return speeds;
@@ -461,9 +550,73 @@ namespace DeviceForge.Client.App
         /// <summary>The menu button (≡): opens the menu sheet.</summary>
         private VisualElement MenuButton()
         {
-            var m = Kit.IconButton(IconKind.Menu, () => MenuRequested?.Invoke(), () => "Menu: save, load, settings", Theme.TextDim);
+            var m = Kit.IconButton(IconKind.Menu, () => MenuRequested?.Invoke(), () => "Menu", Theme.Text);
             m.name = "topbar-menu";
             return m;
+        }
+
+        /// <summary>A counter in the top bar: a picture and its number, one target.</summary>
+        private static VisualElement Counter(string name, string key, Label value, Action onClick, Func<string> tip, out Picture pic)
+        {
+            var row = new VisualElement();
+            row.name = name;
+            row.style.flexDirection = FlexDirection.Row;
+            row.style.alignItems = Align.Center;
+            row.style.flexShrink = 0;
+            row.style.height = Layout.Compact ? 44 : Mathf.Max(44, Theme.T.MinTarget);
+            row.style.minWidth = 44;
+            row.style.paddingLeft = row.style.paddingRight = 4;
+            pic = Kit.Pic(key, Theme.T.StatPic);
+            row.Add(pic);
+            value.style.marginLeft = 4;
+            value.style.whiteSpace = WhiteSpace.NoWrap;
+            value.pickingMode = PickingMode.Ignore;
+            row.Add(value);
+            Kit.Click(row, onClick);
+            Kit.Tip(row, tip);
+            return row;
+        }
+
+        private VisualElement RpCounter(int fontSize)
+        {
+            _rp = Kit.Display("", 18, Theme.Text, true);
+            _rp.style.fontSize = fontSize;
+            Picture pic;
+            var row = Counter("topbar-rp", "icons/rp", _rp, () => Show(ScreenId.Research), RpTip, out pic);
+            RpTarget = pic;
+            return row;
+        }
+
+        private VisualElement CashCounter(int fontSize, float minWidth)
+        {
+            _cash = Kit.Display("", 24, Theme.Text, true);
+            _cash.name = "cash-value";
+            _cash.style.fontSize = fontSize;
+            _cash.style.minWidth = minWidth;
+            Picture pic;
+            var row = Counter("topbar-cash", "icons/cash", _cash, () => Show(ScreenId.Finance), CashTip, out pic);
+            CashTarget = pic;
+            return row;
+        }
+
+        /// <summary>The calendar picture and the month; the week is in its tip.</summary>
+        private VisualElement DateBox(int fontSize)
+        {
+            _date = Kit.Display("", 18, Theme.Text, true);
+            _date.style.fontSize = fontSize;
+            _date.style.whiteSpace = WhiteSpace.NoWrap;
+            _date.pickingMode = PickingMode.Ignore;
+            var box = new VisualElement();
+            box.name = "topbar-date";
+            box.style.flexDirection = FlexDirection.Row;
+            box.style.alignItems = Align.Center;
+            box.style.height = 44; box.style.minWidth = 44; box.style.flexShrink = 0;
+            _calendar = Kit.Pic("icons/calendar", Theme.T.StatPic);
+            _calendar.style.marginRight = 4;
+            box.Add(_calendar);
+            box.Add(_date);
+            Kit.Tip(box, () => G == null ? "" : G.DateLabel + ". " + SpeedLine());
+            return box;
         }
 
         /// <summary>Regular and Wide (LAYOUT §3.3): company, date, 5 speed buttons, RP, cash sparkline, cash, menu.</summary>
@@ -477,8 +630,7 @@ namespace DeviceForge.Client.App
             bar.style.flexDirection = FlexDirection.Row;
             bar.style.alignItems = Align.Center;
             bar.style.paddingLeft = wide ? 24 : 16; bar.style.paddingRight = wide ? 24 : 8;
-            bar.style.borderBottomWidth = 1; bar.style.borderBottomColor = Theme.Hairline;
-            bar.style.backgroundColor = Theme.Hex(0x13161B);
+            bar.style.backgroundColor = Theme.Frame;
 
             _companyDot = Kit.Dot(Theme.Amber, wide ? 14 : 12);
             _companyDot.name = "company-dot";
@@ -494,13 +646,10 @@ namespace DeviceForge.Client.App
             _company.AddToClassList("df-ellipsis");
             bar.Add(_company);
             bar.Add(Kit.Fixed(wide ? 28 : 16));
-            _date = Kit.Display("", 20, Theme.Text);
-            _date.style.fontSize = wide ? 20 : 17;
-            _date.style.minWidth = wide ? 190 : 0;
-            _date.style.whiteSpace = WhiteSpace.NoWrap;
-            _date.style.flexShrink = 0;
-            bar.Add(_date);
-            if (!wide) bar.Add(Kit.Fixed(16));
+            var date = DateBox(wide ? 20 : 17);
+            if (wide) date.style.minWidth = 150;
+            bar.Add(date);
+            bar.Add(Kit.Fixed(wide ? 12 : 16));
 
             var speeds = SpeedGroup();
             float sw = wide ? 40 : t.MinTarget, sh = wide ? 34 : t.MinTarget;
@@ -508,6 +657,7 @@ namespace DeviceForge.Client.App
             {
                 int s = i;
                 var b = SpeedButton(SpeedIcons[i], sw, sh, () => Session.SetSpeed(s), () => Layout.Touch ? SpeedTips[s].Substring(0, SpeedTips[s].LastIndexOf(" (")) : SpeedTips[s]);
+                b.name = i == 0 ? "speed-pause" : i == 1 ? "speed-play" : i == 4 ? "speed-skip" : "speed-" + i;
                 _speedBtns.Add(b);
                 speeds.Add(b);
             }
@@ -515,35 +665,17 @@ namespace DeviceForge.Client.App
             _topGap = Kit.Spacer();
             bar.Add(_topGap);
 
-            _rp = Kit.Display("", 18, Theme.Teal);
-            _rp.style.fontSize = wide ? 18 : 16;
-            _rp.style.whiteSpace = WhiteSpace.NoWrap;
-            var rpRow = Kit.Row(8);
-            rpRow.name = "topbar-rp";
-            rpRow.style.height = wide ? StyleKeyword.Auto : (StyleLength)t.MinTarget;
-            rpRow.style.flexShrink = 0;
-            rpRow.Add(new Icon(IconKind.Flask, 20, Theme.Teal));
-            rpRow.Add(_rp);
-            Kit.Click(rpRow, () => Show(ScreenId.Research));
-            Kit.Tip(rpRow, RpTip);
-            bar.Add(rpRow);
-            bar.Add(Kit.Fixed(wide ? 32 : 16));
+            bar.Add(TodoSlot);
+            bar.Add(Kit.Fixed(8));
+            bar.Add(RpCounter(wide ? 20 : 17));
+            bar.Add(Kit.Fixed(wide ? 24 : 12));
 
             _cashSpark = new LineChart { Area = true, Color = Theme.Lime, LineWidth = 2 };
             _cashSpark.style.width = wide ? 110 : 80; _cashSpark.style.height = wide ? 32 : 28;
             _cashSpark.style.flexShrink = 0;
             bar.Add(_cashSpark);
             bar.Add(Kit.Fixed(10));
-            _cash = Kit.Display("", 26, Theme.Text, true);
-            _cash.name = "topbar-cash";
-            _cash.style.fontSize = wide ? 26 : t.FsBig;
-            _cash.style.minWidth = wide ? 150 : 110;
-            _cash.style.height = wide ? StyleKeyword.Auto : (StyleLength)t.MinTarget;
-            _cash.style.unityTextAlign = TextAnchor.MiddleRight;
-            _cash.style.flexShrink = 0;
-            if (!wide) Kit.Click(_cash, () => Show(ScreenId.Finance));
-            Kit.Tip(_cash, CashTip);
-            bar.Add(_cash);
+            bar.Add(CashCounter(wide ? 26 : t.FsBig, wide ? 120 : 84));
             bar.Add(Kit.Fixed(wide ? 16 : 8));
             bar.Add(MenuButton());
             if (!wide)
@@ -563,62 +695,36 @@ namespace DeviceForge.Client.App
         }
 
         /// <summary>
-        /// Compact (LAYOUT §3.3): [⌂] date [pause/play][speed][skip] ... ⚗ RP  cash  [Wire] [≡], 44 tall. It spans the whole
-        /// safe width; its first 56 u sit over the rail, so the Lab button reads as the rail's first item.
+        /// Compact (docs/VISUAL.md §3.0): Lab | calendar, month | play, speed, skip | news | goal | research | cash | news | menu.
+        /// 48 tall, right of the rail. On the floor phone the news and the calendar picture give way.
         /// </summary>
         private VisualElement BuildTopBarCompact()
         {
             var t = Theme.T;
             var bar = new VisualElement();
             bar.name = "topbar";
-            bar.style.height = t.TopBar + 1;   // + the hairline: 44 u controls fit inside
+            bar.style.height = t.TopBar + 1;
             bar.style.flexDirection = FlexDirection.Row;
             bar.style.alignItems = Align.Center;
-            bar.style.paddingRight = 0;
-            bar.style.borderBottomWidth = 1; bar.style.borderBottomColor = Theme.Hairline;
-            bar.style.backgroundColor = Theme.Hex(0x13161B);
+            bar.style.backgroundColor = Theme.Frame;
 
-            var homeCell = new VisualElement();
-            homeCell.style.width = t.RailW; homeCell.style.height = t.TopBar;
-            homeCell.style.borderRightWidth = 1;
-            homeCell.style.alignItems = Align.Center; homeCell.style.justifyContent = Justify.Center;
-            homeCell.style.flexShrink = 0;
-            homeCell.style.backgroundColor = Theme.Hex(0x0C0E12);
-            homeCell.style.borderRightWidth = 1; homeCell.style.borderRightColor = Theme.Hairline;
-            // the 44 u hit fills the bar's height: the visible tile is a smaller face behind it, clear of the screen edge
-            _homeFace = Abs(new VisualElement());
-            _homeFace.pickingMode = PickingMode.Ignore;
-            _homeFace.style.left = (t.RailW - t.RailItemW) / 2 + 2; _homeFace.style.right = _homeFace.style.left;
-            _homeFace.style.top = 4; _homeFace.style.bottom = 4;
-            _homeFace.style.backgroundColor = Theme.Raised2;
-            Kit.Radius(_homeFace, t.RadiusCtl);
-            homeCell.Add(_homeFace);
-            var home = RailItem(ScreenId.Home, t.RailItemW, t.RailItemH);
-            home.style.backgroundColor = new Color(0, 0, 0, 0);
-            homeCell.Add(home);
-            bar.Add(homeCell);
-            bar.Add(Kit.Fixed(8));
-
-            _date = Kit.Display("", 15, Theme.Text);
-            _date.style.fontSize = t.FsSmall;
-            _date.style.whiteSpace = WhiteSpace.NoWrap;
-            var dateBox = new VisualElement();
-            dateBox.name = "topbar-date";
-            dateBox.style.height = t.MinTarget; dateBox.style.justifyContent = Justify.Center; dateBox.style.flexShrink = 0;
-            dateBox.style.minWidth = 44;
-            dateBox.Add(_date);
-            Kit.Tip(dateBox, () => G == null ? "" : G.DateLabel + ". " + SpeedLine());
-            bar.Add(dateBox);
-            bar.Add(Kit.Fixed(8));
+            var home = RailItem(ScreenId.Home, false);
+            home.Fit(48, t.TopBar);
+            bar.Add(home);
+            bar.Add(Kit.Fixed(4));
+            bar.Add(DateBox(t.FsSmall));
+            bar.Add(Kit.Fixed(6));
 
             var speeds = SpeedGroup();
             _playPause = SpeedButton(IconKind.Pause, t.MinTarget, t.MinTarget, () => Session.TogglePause(), () => Session.Speed == 0 ? "Play" : "Pause");
+            _playPause.name = "speed-play";
             speeds.Add(_playPause);
             var cycle = new VisualElement();
+            cycle.name = "speed-cycle";
             cycle.style.width = t.MinTarget; cycle.style.height = t.MinTarget; cycle.style.alignItems = Align.Center; cycle.style.justifyContent = Justify.Center;
             cycle.style.flexShrink = 0;
             _speedCycle = Kit.Display("2x", 15, Theme.TextDim, true);
-            _speedCycle.style.fontSize = t.FsSmall;
+            _speedCycle.style.fontSize = 15;
             _speedCycle.pickingMode = PickingMode.Ignore;
             cycle.Add(_speedCycle);
             Kit.Click(cycle, () =>
@@ -626,53 +732,39 @@ namespace DeviceForge.Client.App
                 int cur = Session.Speed >= 1 && Session.Speed <= 3 ? Session.Speed : Session.LastSpeed;
                 Session.SetSpeed(cur >= 3 ? 1 : cur + 1);
             });
-            Kit.Tip(cycle, () => "Speed: 1x 12 s a week, 2x 6 s, 3x 2.5 s. Tap to change.");
+            Kit.Tip(cycle, () => "How fast the weeks go by");
             speeds.Add(cycle);
             var skip = SpeedButton(IconKind.Skip, t.MinTarget, t.MinTarget, () => Session.SetSpeed(4), () => "Skip to the next event");
+            skip.name = "speed-skip";
             _speedBtns.Add(skip);
             speeds.Add(skip);
             bar.Add(speeds);
             bar.Add(BuildWireLine());
+            bar.Add(TodoSlot);
+            bar.Add(RpCounter(t.FsFigure));
+            bar.Add(CashCounter(t.FsBig, 56));
 
-            _rp = Kit.Display("", 15, Theme.Teal);
-            _rp.style.fontSize = t.FsSmall;
-            _rp.style.whiteSpace = WhiteSpace.NoWrap;
-            var rpRow = Kit.Row(4);
-            rpRow.name = "topbar-rp";
-            rpRow.style.height = t.MinTarget; rpRow.style.flexShrink = 0;
-            rpRow.style.paddingLeft = rpRow.style.paddingRight = 4;
-            rpRow.Add(new Icon(IconKind.Flask, 16, Theme.Teal));
-            rpRow.Add(_rp);
-            Kit.Click(rpRow, () => Show(ScreenId.Research));
-            Kit.Tip(rpRow, RpTip);
-            bar.Add(rpRow);
-            bar.Add(Kit.Fixed(4));
-
-            _cash = Kit.Display("", 24, Theme.Text, true);
-            _cash.name = "topbar-cash";
-            _cash.style.fontSize = t.FsBig;
-            _cash.style.height = t.MinTarget;
-            _cash.style.minWidth = 72;
-            _cash.style.unityTextAlign = TextAnchor.MiddleRight;
-            _cash.style.flexShrink = 0;
-            _cash.style.paddingLeft = _cash.style.paddingRight = 4;
-            Kit.Click(_cash, () => Show(ScreenId.Finance));
-            Kit.Tip(_cash, CashTip);
-            bar.Add(_cash);
-            bar.Add(Kit.Fixed(4));
-
-            var wire = Kit.IconButton(IconKind.Wire, OpenWire, () => "The wire: the latest news", Theme.Amber);
+            var wire = Kit.PicButton("icons/news", null, OpenWire, "News", 26);
             wire.name = "topbar-wire";
-            _wireDot = Kit.Dot(Theme.Amber, 8);
-            _wireDot.style.position = Position.Absolute; _wireDot.style.right = 8; _wireDot.style.top = 8;
+            _wireDot = Kit.Dot(Theme.Amber, 10);
+            _wireDot.style.position = Position.Absolute; _wireDot.style.right = 5; _wireDot.style.top = 5;
             _wireDot.style.display = DisplayStyle.None;
             _wireDot.pickingMode = PickingMode.Ignore;
             wire.Add(_wireDot);
             bar.Add(wire);
             bar.Add(MenuButton());
+            var cal = _calendar;
+            bar.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                float w = bar.layout.width;
+                if (float.IsNaN(w)) return;
+                cal.style.display = w < 620 ? DisplayStyle.None : DisplayStyle.Flex;
+                if (_date != null && G != null) _date.text = DateText();
+            });
             return bar;
         }
 
+        /// <summary>
         /// <summary>
         /// Compact: the latest wire item in the top bar's spare width (two lines of 12 u). Where it does not fit (the floor
         /// phone) it stays empty and the strip slides in over the screen instead.
@@ -684,10 +776,16 @@ namespace DeviceForge.Client.App
             _wireLine.style.flexGrow = 1; _wireLine.style.flexShrink = 1; _wireLine.style.flexBasis = 0; _wireLine.style.minWidth = 0;
             _wireLine.style.height = Theme.T.MinTarget;
             _wireLine.style.justifyContent = Justify.Center;
-            _wireLine.style.paddingLeft = 12; _wireLine.style.paddingRight = 12;
+            _wireLine.style.flexDirection = FlexDirection.Row;
+            _wireLine.style.alignItems = Align.Center;
+            _wireLine.style.justifyContent = Justify.FlexStart;
+            _wireLine.style.paddingLeft = 8; _wireLine.style.paddingRight = 6;
             _wireLine.style.overflow = Overflow.Hidden;
-            _wireLineText = Kit.Text("", Theme.FsTiny, Theme.TextDim);
-            _wireLineText.style.whiteSpace = WhiteSpace.Normal;
+            _wireLinePic = Kit.Pic(null, 28);
+            _wireLine.Add(_wireLinePic);
+            _wireLineText = Kit.Text("", Theme.FsTiny, Theme.Text);
+            _wireLineText.style.marginLeft = 6;
+            _wireLineText.style.flexShrink = 1;
             _wireLineText.pickingMode = PickingMode.Ignore;
             _wireLine.Add(_wireLineText);
             Kit.Click(_wireLine, () => { if (WireLineFits) OpenWire(); });
@@ -697,25 +795,20 @@ namespace DeviceForge.Client.App
 
         private VisualElement _wireLine;
         private Label _wireLineText;
-        private bool WireLineFits { get { return _wireLine != null && _wireLine.layout.width >= 150; } }
+        private bool WireLineFits { get { return _wireLine != null && _wireLine.layout.width >= 130; } }
 
         private void FillWireLine()
         {
             if (_wireLine == null || _wireLineText == null) return;
+            bool show = WireLineFits && G != null && G.S.Ticker.Count > 0 && !Flows.IsQuiet;
+            _wireLine.pickingMode = show ? PickingMode.Position : PickingMode.Ignore;
+            _wireLinePic.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
             string s = "";
-            _wireLine.pickingMode = WireLineFits ? PickingMode.Position : PickingMode.Ignore;
-            if (WireLineFits && G != null && G.S.Ticker.Count > 0)
+            if (show)
             {
                 var item = G.S.Ticker[G.S.Ticker.Count - 1];
-                s = item.Text;
-                // UI Toolkit only ellipsizes single lines: cut at a word so that two lines always hold it
-                int max = Mathf.FloorToInt((_wireLine.layout.width - 24) / 6.6f) * 2 - 6;
-                if (s.Length > max)
-                {
-                    int cut = s.LastIndexOf(' ', Mathf.Clamp(max, 1, s.Length - 1));
-                    s = s.Substring(0, cut > 8 ? cut : max) + "…";
-                }
-                _wireLineText.style.color = WireColor(item);
+                _wireLinePic.Key = Words.TickerPicture(item);
+                s = Words.Fit(item.Text, Mathf.FloorToInt((_wireLine.layout.width - 50) / 6.6f) * 2 - 6);
             }
             if (_wireLineText.text != s) _wireLineText.text = s;
         }
@@ -728,24 +821,64 @@ namespace DeviceForge.Client.App
 
         private static string RpTip()
         {
-            return G == null ? "" : "Research points a week: " + G.RpPerWeek().ToString("0.0") + ". RP with no active bay is lost." + (Layout.Touch ? " Tap to open Research." : "");
+            return G == null ? "" : "Your team thinks up " + G.RpPerWeek().ToString("0.0") + " research points a week. A free desk wastes them.";
         }
 
         private static string CashTip()
         {
-            return G == null ? "" : "Cash " + Game.Money(G.S.Cash) + ". Overdraft floor " + Game.Money(G.OverdraftFloor) + ". Burn about " + Game.Money(G.S.ExpenseAvg) + " a week.";
+            return G == null ? "" : "You have " + Game.Money(G.S.Cash) + " and spend about " + Game.Money(G.S.ExpenseAvg) + " a week. Lowest allowed: " + Game.Money(G.OverdraftFloor) + ".";
         }
 
         private static Game G { get { return Session.G; } }
 
-        /// <summary>"Wk 9 · Feb 2001" → "W9 · Feb 01" (Compact).</summary>
-        private static string ShortDate(string d)
+        /// <summary>"Wk 9 · Feb 2001" as "Feb 2001", or "Feb 01" on the floor phone.</summary>
+        private string DateText()
         {
-            if (string.IsNullOrEmpty(d)) return d;
-            d = d.Replace("Wk ", "W");
+            string d = G.DateLabel ?? "";
+            int dot = d.IndexOf('·');
+            if (dot >= 0) d = d.Substring(dot + 1).Trim();
             int sp = d.LastIndexOf(' ');
-            if (sp > 0 && d.Length - sp - 1 == 4) d = d.Substring(0, sp + 1) + d.Substring(d.Length - 2);
+            if (_calendar != null && _calendar.style.display == DisplayStyle.None && sp > 0 && d.Length - sp - 1 == 4) d = d.Substring(0, sp + 1) + d.Substring(d.Length - 2);
             return d;
+        }
+
+        private static bool Shown(VisualElement e)
+        {
+            for (var p = e; p != null; p = p.hierarchy.parent) if (p.resolvedStyle.display == DisplayStyle.None) return false;
+            return true;
+        }
+
+        /// <summary>One amber button at a time: while the screen has one of its own, a paused Play is drawn in the card colour.</summary>
+        private bool ScreenHasAmber()
+        {
+            foreach (var b in Content.Query<Button>(className: "df-btn--primary").Build()) if (b.enabledSelf && Shown(b)) return true;
+            return false;
+        }
+
+        private void PaintSpeeds()
+        {
+            bool amber = !ScreenHasAmber();
+            var w = WorldOf(Current);
+            Color playFill = amber ? Theme.Amber : w.CardLight, playIcon = amber ? Theme.OnAmber : Theme.Text;
+            if (Layout.Compact)
+            {
+                bool running = Session.Speed > 0;
+                if (_playPause != null) PaintSpeed(_playPause, running ? Color.clear : playFill, running ? Theme.Text : playIcon, running ? IconKind.Pause : IconKind.Play);
+                if (_speedCycle != null)
+                {
+                    bool on = Session.Speed >= 1 && Session.Speed <= 3;
+                    _speedCycle.text = (on ? Session.Speed : Mathf.Clamp(Session.LastSpeed, 1, 3)) + "x";
+                    _speedCycle.style.color = on ? Theme.Amber : Theme.TextDim;
+                }
+                if (_speedBtns.Count > 0) PaintSpeed(_speedBtns[0], Session.Speed == 4 ? w.CardLight : Color.clear, Theme.Text);
+                return;
+            }
+            for (int i = 0; i < _speedBtns.Count; i++)
+            {
+                bool on = Session.Speed == i;
+                if (i == 1 && Session.Speed == 0) PaintSpeed(_speedBtns[i], playFill, playIcon);
+                else PaintSpeed(_speedBtns[i], on ? w.CardLight : Color.clear, on ? Theme.Text : Theme.TextDim);
+            }
         }
 
         public void RefreshTopBar()
@@ -753,34 +886,10 @@ namespace DeviceForge.Client.App
             if (G == null) return;
             if (_company != null) _company.text = G.S.CompanyName;
             if (_companyDot != null) _companyDot.style.backgroundColor = Theme.Company(G.S.CompanyColor);
-            if (_date != null) _date.text = Layout.Compact ? ShortDate(G.DateLabel) : G.DateLabel;
-            if (_rp != null) _rp.text = G.RpPerWeek().ToString("0.0") + (Layout.Compact ? "" : " RP/wk");
-            if (Layout.Compact)
-            {
-                bool running = Session.Speed > 0;
-                if (_playPause != null)
-                    PaintSpeed(_playPause, running ? new Color(0, 0, 0, 0) : Theme.Amber, running ? Theme.Text : Theme.Ink, running ? IconKind.Pause : IconKind.Play);
-                if (_speedCycle != null)
-                {
-                    int s = Session.Speed >= 1 && Session.Speed <= 3 ? Session.Speed : Mathf.Clamp(Session.LastSpeed, 1, 3);
-                    _speedCycle.text = s + "x";
-                    _speedCycle.style.color = Session.Speed >= 1 && Session.Speed <= 3 ? Theme.Amber : Theme.TextDim;
-                }
-                if (_speedBtns.Count > 0)
-                {
-                    bool on = Session.Speed == 4;
-                    PaintSpeed(_speedBtns[0], on ? Theme.Amber : new Color(0, 0, 0, 0), on ? Theme.Ink : Theme.TextDim);
-                }
-            }
-            else
-            {
-                for (int i = 0; i < _speedBtns.Count; i++)
-                {
-                    bool on = Session.Speed == i;
-                    _speedBtns[i].style.backgroundColor = on ? (i == 0 ? Theme.Raised2 : Theme.Amber) : new Color(0, 0, 0, 0);
-                    ((Icon)_speedBtns[i][0]).SetColor(on ? (i == 0 ? Theme.Text : Theme.Ink) : Theme.TextDim);
-                }
-            }
+            if (_date != null) _date.text = DateText();
+            if (_rp != null) _rp.text = G.RpPerWeek().ToString("0.0");
+            PaintRail();
+            PaintSpeeds();
             if (_cash != null)
             {
                 if (double.IsNaN(_shownCash)) { _shownCash = G.S.Cash; _cash.text = Game.Money(G.S.Cash); }
@@ -788,6 +897,7 @@ namespace DeviceForge.Client.App
                 {
                     double from = _shownCash;
                     _shownCash = G.S.Cash;
+                    if (G.S.Cash > from && CashTarget != null) Tween.Pulse(CashTarget, 0.3f, 0.3f);
                     Tween.Count(_cash, from, G.S.Cash, v => Game.Money(v), _cash);
                 }
                 _cash.style.color = G.S.Cash < 0 ? (G.BelowFloor ? Theme.Red : Theme.Warn) : Theme.Text;
@@ -802,11 +912,6 @@ namespace DeviceForge.Client.App
         }
 
         // ---------------------------------------------------------------- the wire (ticker)
-
-        private static Color WireColor(TickerItem item)
-        {
-            return item.Kind == 1 ? Theme.OwnerColor(item.Rival, 0) : item.Kind == 2 ? Theme.Lime : item.Kind == 3 ? Theme.Red : Theme.TextDim;
-        }
 
         /// <summary>Opens the screen a wire item is about (the line starts with what happened, see Core's Ticker calls).</summary>
         private void OpenWireSource(TickerItem item)
@@ -839,8 +944,7 @@ namespace DeviceForge.Client.App
             t.style.height = tk.Ticker + (Layout.Wide ? 0 : 1);   // + the hairline on touch classes: the line stays a 44 u target
             t.style.flexDirection = FlexDirection.Row;
             t.style.alignItems = Align.Center;
-            t.style.borderTopWidth = 1; t.style.borderTopColor = Theme.Hairline;
-            t.style.backgroundColor = Theme.Hex(0x0C0E12);
+            t.style.backgroundColor = Theme.Frame;
             t.style.overflow = Overflow.Hidden;
             var line = new VisualElement();
             line.name = "ticker-line";
@@ -850,11 +954,10 @@ namespace DeviceForge.Client.App
             line.style.alignSelf = Align.Stretch;
             line.style.paddingLeft = Layout.Wide ? 24 : 16;
             line.style.overflow = Overflow.Hidden;
-            var tag = Kit.Caps("Wire", Theme.Amber);
-            tag.style.marginRight = 14;
-            tag.style.flexShrink = 0;
-            line.Add(tag);
-            _tickerText = Kit.Text("", Theme.FsSmall, Theme.TextDim);
+            _tickerPic = Kit.Pic("icons/news", tk.Ticker >= 44 ? 32 : 26);
+            _tickerPic.style.marginRight = 10;
+            line.Add(_tickerPic);
+            _tickerText = Kit.Text("", Theme.FsSmall, Theme.Text);
             _tickerText.style.whiteSpace = WhiteSpace.NoWrap;
             _tickerText.style.overflow = Overflow.Hidden;
             _tickerText.style.textOverflow = TextOverflow.Ellipsis;
@@ -863,7 +966,7 @@ namespace DeviceForge.Client.App
             line.Add(_tickerText);
             Kit.Click(line, () => OpenWireSource(_tickerLast));
             t.Add(line);
-            var more = Kit.IconButton(IconKind.Arrow, OpenWire, () => "The wire: the last 30 items", Theme.TextDim, tk.Ticker);
+            var more = Kit.IconButton(IconKind.Arrow, OpenWire, () => "All the news", Theme.TextDim, tk.Ticker);
             more.name = "ticker-more";
             more.style.width = Mathf.Max(tk.Ticker, Layout.Wide ? 40 : 56);
             t.Add(more);
@@ -882,12 +985,11 @@ namespace DeviceForge.Client.App
             _strip.style.flexDirection = FlexDirection.Row;
             _strip.style.alignItems = Align.Center;
             _strip.style.paddingLeft = t.Pad; _strip.style.paddingRight = t.Pad;
-            _strip.style.backgroundColor = Theme.Raised;
-            _strip.style.borderBottomWidth = 1; _strip.style.borderBottomColor = Theme.Hairline;
+            _strip.style.backgroundColor = Theme.Frame;
             _strip.style.display = DisplayStyle.None;
-            var tag = Kit.Caps("Wire", Theme.Amber);
-            tag.style.marginRight = 10; tag.style.flexShrink = 0;
-            _strip.Add(tag);
+            _stripPic = Kit.Pic("icons/news", 32);
+            _stripPic.style.marginRight = 10;
+            _strip.Add(_stripPic);
             _stripText = Kit.Text("", Theme.FsSmall, Theme.Text);
             _stripText.style.fontSize = t.Fs;
             _stripText.style.whiteSpace = WhiteSpace.NoWrap;
@@ -898,7 +1000,6 @@ namespace DeviceForge.Client.App
             _strip.Add(_stripText);
             // only the text is a target: a tap beside it still reaches the screen header under the strip
             _strip.pickingMode = PickingMode.Ignore;
-            tag.pickingMode = PickingMode.Ignore;
             _stripText.style.height = t.MinTarget;
             _stripText.style.unityTextAlign = TextAnchor.MiddleLeft;
             Kit.Click(_stripText, () => { HideStrip(); OpenWireSource(_tickerLast); });
@@ -908,8 +1009,8 @@ namespace DeviceForge.Client.App
         private void ShowStrip(TickerItem item)
         {
             if (_strip == null) return;
-            _stripText.text = item.Text;
-            _stripText.style.color = item.Kind == 0 ? Theme.Text : WireColor(item);
+            _stripPic.Key = Words.TickerPicture(item);
+            _stripText.text = Words.Short(item.Text);
             _strip.style.display = DisplayStyle.Flex;
             // opaque from the first frame (a see-through strip mixes its text with the header under it): it unrolls instead
             var s = _strip;
@@ -937,7 +1038,7 @@ namespace DeviceForge.Client.App
             if (G.S.Ticker.Count == 0)
             {
                 _tickerCount = 0;
-                if (_tickerText != null) { _tickerText.text = "Quiet so far. Launches, orders and rival news run here."; _tickerText.style.color = Theme.TextDim; }
+                if (_tickerText != null) { _tickerText.text = "No news yet"; }
                 FillWireLine();
                 return;
             }
@@ -949,14 +1050,14 @@ namespace DeviceForge.Client.App
             var item = G.S.Ticker[n - 1];
             if (_tickerText != null)
             {
-                _tickerText.text = Game.DateString(item.Week) + ":  " + item.Text;
-                _tickerText.style.color = WireColor(item);
+                _tickerPic.Key = Words.TickerPicture(item);
+                _tickerText.text = Words.Short(item.Text, 12);
                 Tween.SlideIn(_tickerText, 40, 0.3f);
             }
             if (fresh && Layout.Compact)
             {
                 if (_wireDot != null) _wireDot.style.display = DisplayStyle.Flex;
-                if (!ModalOpen && !WireLineFits) ShowStrip(item);
+                if (!ModalOpen && !WireLineFits && !Flows.IsQuiet) ShowStrip(item);
             }
             FillWireLine();
             if (fresh && WireLineFits) Tween.FadeIn(_wireLineText, 0.3f);
@@ -971,7 +1072,7 @@ namespace DeviceForge.Client.App
             if (_wireDot != null) _wireDot.style.display = DisplayStyle.None;
             var col = Kit.Col(0);
             VisualElement card = null;
-            if (G == null || G.S.Ticker.Count == 0) col.Add(Kit.Dim("Nothing on the wire yet."));
+            if (G == null || G.S.Ticker.Count == 0) col.Add(Kit.Dim("No news yet."));
             else
             {
                 var list = G.S.Ticker;
@@ -983,20 +1084,25 @@ namespace DeviceForge.Client.App
                     var row = new VisualElement();
                     row.AddToClassList("df-row");
                     row.style.minHeight = Theme.T.RowH;
-                    var date = Kit.Display(Game.DateString(item.Week), Theme.FsTiny, Theme.TextDim);
-                    date.style.width = Layout.Compact ? 116 : 140; date.style.flexShrink = 0;
-                    date.style.whiteSpace = WhiteSpace.NoWrap;
-                    row.Add(date);
-                    var txt = Kit.Text(item.Text, Theme.FsSmall, item.Kind == 0 ? Theme.Text : WireColor(item));
+                    var pic = Kit.PicTile(Words.TickerPicture(item), 40, item.Kind == 1 ? Theme.OwnerColor(item.Rival, 0) : item.Kind == 2 ? ArtKeys.Extras : item.Kind == 3 ? ArtKeys.RadioC : (Color?)null);
+                    pic.style.marginRight = 12;
+                    row.Add(pic);
+                    var txt = Kit.Text(item.Text, Theme.FsSmall, Theme.Text);
                     txt.style.fontSize = Theme.T.Fs;
                     txt.style.flexShrink = 1;
                     row.Add(txt);
+                    row.Add(Kit.Spacer());
+                    var date = Kit.Display(Game.DateString(item.Week), Theme.FsTiny, Theme.TextDim);
+                    date.style.flexShrink = 0;
+                    date.style.marginLeft = 12;
+                    date.style.whiteSpace = WhiteSpace.NoWrap;
+                    row.Add(date);
                     Kit.Click(row, () => { CloseModal(card); OpenWireSource(item); });
                     col.Add(row);
                 }
             }
-            if (col.childCount == 0) col.Add(Kit.Dim("Nothing on the wire yet."));
-            card = OpenSheet("The wire", col, 760, true);
+            if (col.childCount == 0) col.Add(Kit.Dim("No news yet."));
+            card = OpenSheet("News", col, 760, true);
         }
 
         // ---------------------------------------------------------------- router
@@ -1012,9 +1118,10 @@ namespace DeviceForge.Client.App
             var old = CurrentScreen;
             if (old != null && old.Root != null) { old.OnHide(); old.Root.RemoveFromHierarchy(); }
             Current = id;
-            foreach (var kv in _railButtons) kv.Value.EnableInClassList("df-rail-btn--active", kv.Key == id);
-            foreach (var kv in _railButtons) ((Icon)kv.Value[0]).SetColor(kv.Key == id ? Theme.Amber : Theme.TextDim);
-            if (_homeFace != null) _homeFace.style.display = id == ScreenId.Home ? DisplayStyle.Flex : DisplayStyle.None;
+            _new.Remove(id);
+            SyncWorld();
+            PaintBackdrop();
+            PaintRail();
             var s = CurrentScreen;
             if (s == null) return;
             if (s.Root == null)
@@ -1022,18 +1129,22 @@ namespace DeviceForge.Client.App
                 var t = Theme.T;
                 s.Root = new VisualElement();
                 s.Root.name = "screen-" + id;
+                WorldOf(id).ApplyTo(s.Root);
                 s.Root.style.flexGrow = 1;
                 s.Root.style.paddingLeft = s.Root.style.paddingRight = t.Pad;
                 s.Root.style.paddingTop = s.Root.style.paddingBottom = Layout.Wide ? 20 : Layout.Regular ? 16 : 10;
-                try { s.Build(s.Root); }
+                try { InScreen(() => s.Build(s.Root)); }
                 catch (Exception e) { Debug.LogException(e); }
             }
             Content.Add(s.Root);
-            s.OnShow();
-            s.Refresh();
+            InScreen(() => { s.OnShow(); s.Refresh(); });
+            if (G != null) Content.schedule.Execute(PaintSpeeds);   // after layout: is there an amber button on this screen?
             if (Layout.Compact) Tween.FadeIn(s.Root, 0.16f);
             else Tween.SlideIn(s.Root, 40, 0.32f);
         }
+
+        /// <summary>The same as Show, for callers that are not screens (the lesson, goals).</summary>
+        public void Go(ScreenId id) { Show(id); }
 
         /// <summary>A registered screen, open or not.</summary>
         public Instrument ScreenOf(ScreenId id) { Instrument s; _screens.TryGetValue(id, out s); return s; }
@@ -1079,7 +1190,7 @@ namespace DeviceForge.Client.App
                 if (perLine < 12 || text.Length > 2 * perLine - 4) return;   // stays under the bar
                 line.style.left = gap.x + 4; line.style.right = StyleKeyword.Auto; line.style.width = gap.width - 8;
                 line.style.top = 2; line.style.height = t.TopBar - 4;
-                line.style.backgroundColor = Theme.Hex(0x13161B);   // the bar's own colour, over the wire text
+                line.style.backgroundColor = Theme.Frame;   // the bar's own colour, over the news
             });
             l.style.flexShrink = 1;
             l.pickingMode = PickingMode.Ignore;
@@ -1110,12 +1221,12 @@ namespace DeviceForge.Client.App
             RefreshTopBar();
             RefreshTicker();
             var cs = CurrentScreen;
-            if (cs != null && cs.Root != null && cs.Root.panel != null) cs.Refresh();
+            if (cs != null && cs.Root != null && cs.Root.panel != null) InScreen(cs.Refresh);
         }
 
         public void OnWeek(List<GameEvent> evs)
         {
-            foreach (var s in _screens.Values) if (s.Root != null) s.OnWeek(evs);
+            foreach (var kv in _screens) if (kv.Value.Root != null) using (Theme.Use(WorldOf(kv.Key))) kv.Value.OnWeek(evs);
         }
 
         // ---------------------------------------------------------------- Back (LAYOUT §5.6)
@@ -1128,6 +1239,7 @@ namespace DeviceForge.Client.App
         public void Back()
         {
             var cs = CurrentScreen;
+            if (Flows.BackFirst != null && Flows.BackFirst()) return;
             if (!ModalOpen && cs != null && cs.CancelGesture()) return;
             if (Kit.CloseTip()) return;
             var piece = DeviceForge.Client.SetPieces.SetPiece.Current;
@@ -1193,7 +1305,7 @@ namespace DeviceForge.Client.App
             card.style.maxHeight = Length.Percent(92);
             if (!stage) card.style.maxWidth = Length.Percent(97);
             if (stage && Layout.Compact) _opaque.Add(card);
-            card.style.backgroundColor = Theme.Panel;
+            if (stage) card.style.backgroundColor = Theme.W.Bottom; else Dress(card);
             card.Add(content);
             overlay.Add(card);
             if (dismissable) overlay.RegisterCallback<ClickEvent>(e => { if (e.target == overlay) CloseModal(card); });
@@ -1201,6 +1313,37 @@ namespace DeviceForge.Client.App
             Tween.FadeIn(overlay, 0.18f);
             Tween.PopIn(card, 0.3f);
             return card;
+        }
+
+        /// <summary>A modal card: the world's gradient, so that the cards inside it stand out.</summary>
+        private static void Dress(VisualElement card)
+        {
+            var w = Theme.W;
+            Kit.PaintGradient(card, w.Top, w.Bottom);
+            card.style.backgroundColor = w.Bottom;
+            Kit.Border(card, w.Line, 2);
+        }
+
+        /// <summary>
+        /// A full-screen page without a header, on every size class: the title and the ending. scene fills the screen to its
+        /// edges, behind notches; the content (its root grows to the safe area) lies on it. Close it with CloseModal.
+        /// </summary>
+        public VisualElement OpenFull(VisualElement content, World world, string scene = null, bool dismissable = false)
+        {
+            using (Theme.Use(world))
+            {
+                var overlay = Overlay(Color.clear);
+                var page = Abs(new VisualElement());
+                page.name = "full-page";
+                content.style.flexGrow = 1;
+                page.Add(content);
+                overlay.Add(page);
+                _opaque.Add(page);
+                if (scene != null) _modalScene[page] = scene;
+                Push(page, overlay, dismissable);
+                Tween.FadeIn(page, 0.25f);
+                return page;
+            }
         }
 
         /// <summary>
@@ -1268,16 +1411,15 @@ namespace DeviceForge.Client.App
         {
             var t = Theme.T;
             bool full = Layout.Compact;
-            var overlay = Overlay(full ? Theme.Ink : Theme.Overlay);
+            var overlay = Overlay(full ? Color.clear : Theme.Overlay);   // full: the world is painted to the screen edges behind it
             if (!full) Kit.Pad(overlay, 24);
             var sheet = new VisualElement();
             sheet.name = "sheet";
             sheet.AddToClassList("df-sheet");
             sheet.style.flexGrow = 1;
             sheet.style.flexDirection = FlexDirection.Column;
-            sheet.style.backgroundColor = full ? Theme.Ink : Theme.Panel;
             sheet.style.overflow = Overflow.Hidden;
-            if (!full) { Kit.Radius(sheet, t.Radius); Kit.Border(sheet, Theme.Hairline); }
+            if (!full) { Dress(sheet); Kit.Radius(sheet, t.Radius); }
 
             var head = new VisualElement();
             head.name = "sheet-header";
@@ -1286,8 +1428,7 @@ namespace DeviceForge.Client.App
             head.style.flexDirection = FlexDirection.Row;
             head.style.alignItems = Align.Center;
             head.style.paddingLeft = dismissable ? 4 : t.Pad; head.style.paddingRight = t.Pad / 2;
-            head.style.borderBottomWidth = 1; head.style.borderBottomColor = Theme.Hairline;
-            head.style.backgroundColor = Theme.Hex(0x13161B);
+            head.style.backgroundColor = new Color(Theme.Frame.r, Theme.Frame.g, Theme.Frame.b, 0.6f);
             if (dismissable)
             {
                 var x = Kit.IconButton(IconKind.Close, () => CloseModal(sheet), null, Theme.Text);
@@ -1349,9 +1490,9 @@ namespace DeviceForge.Client.App
             var card = Kit.Card(Layout.Wide ? 24 : 16);
             card.AddToClassList("df-alert");
             card.style.width = Mathf.Min(400, Layout.Safe.width - 32);
-            card.style.backgroundColor = Theme.Panel;
+            Dress(card);
             card.Add(Kit.Display(title, Theme.FsBig, Theme.Text, true));
-            var body = Kit.Text(text, Theme.Fs, Theme.TextDim);
+            var body = Kit.Text(text, Theme.Fs, Theme.Text);
             body.style.marginTop = t.GapS;
             card.Add(body);
             var row = Kit.Row(8);
@@ -1383,12 +1524,15 @@ namespace DeviceForge.Client.App
             ModalLayer.Add(overlay);
             ModalLayer.pickingMode = PickingMode.Position;
             _modals.Add(card);
+            _modalWorld[card] = Theme.W;
+            Theme.W.ApplyTo(overlay);
             if (!dismissable) _undismissable.Add(card);
+            SyncWorld();
             Kit.CloseTip();
             UpdateBleedScrim();   // the safe insets around a modal get the scrim too
         }
 
-        private VisualElement _bleedScrim;
+        private VisualElement _bleedScrim, _scrimFor;
         private readonly HashSet<VisualElement> _opaque = new HashSet<VisualElement>();   // open modals that cover the whole screen
 
         private void UpdateBleedScrim()
@@ -1402,6 +1546,28 @@ namespace DeviceForge.Client.App
                 Bleed.Add(_bleedScrim);
             }
             _bleedScrim.style.display = _modals.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            // the topmost page that covers everything paints its world to the screen edges; pages under it are not drawn
+            int cover = -1;
+            for (int i = 0; i < _modals.Count; i++) if (_opaque.Contains(_modals[i])) cover = i;
+            for (int i = 0; i < _modals.Count; i++)
+            {
+                var o = _modals[i].userData as VisualElement;
+                if (o != null) o.style.visibility = i < cover ? Visibility.Hidden : Visibility.Visible;
+            }
+            var page = cover >= 0 ? _modals[cover] : null;
+            if (page == null || page != _scrimFor)
+            {
+                _scrimFor = page;
+                _bleedScrim.Clear();
+                _bleedScrim.style.backgroundColor = page == null ? Theme.Overlay : Color.clear;
+                if (page != null)
+                {
+                    string scene;
+                    bool own = _modalScene.TryGetValue(page, out scene);
+                    var w = _modalWorld[page];
+                    _bleedScrim.Add(Kit.Backdrop(w, own ? scene : null, own ? 1f : 0.35f));
+                }
+            }
             // phones: a full-screen sheet or set piece covers everything, so do not draw the lab or the screen behind it.
             // Visibility, not display: the layout and the scroll positions stay as they were.
             if (_frame != null) _frame.style.visibility = _opaque.Count > 0 ? Visibility.Hidden : Visibility.Visible;
@@ -1413,6 +1579,9 @@ namespace DeviceForge.Client.App
             _modals.Remove(card);
             _undismissable.Remove(card);
             _opaque.Remove(card);
+            _modalWorld.Remove(card);
+            _modalScene.Remove(card);
+            SyncWorld();
             (card.userData as VisualElement)?.RemoveFromHierarchy();
             if (_modals.Count == 0)
             {
@@ -1467,35 +1636,45 @@ namespace DeviceForge.Client.App
         /// </summary>
         public void Toast(string text, Color accent, IconKind icon = IconKind.Bell, Action onClick = null)
         {
-            bool wait = ModalOpen && accent != Theme.Red && (Layout.Compact || onClick != null || DeviceForge.Client.SetPieces.SetPiece.IsOpen);
-            if (!wait) { ShowToast(text, accent, icon, onClick); return; }
-            _waiting.Add(() => ShowToast(text, accent, icon, onClick));
+            Toast(text, accent, ArtKeys.Of(icon) ?? (icon == IconKind.Check ? "icons/state_ok" : "icons/news"), onClick);
+        }
+
+        /// <summary>
+        /// The same with a picture ("icons/stat_delivery", a face). Keep the words to seven. While Flows.Quiet holds (the
+        /// lesson runs) only errors show.
+        /// </summary>
+        public void Toast(string text, Color accent, string picture, Action onClick = null)
+        {
+            bool error = accent == Theme.Red;
+            if (!error && Flows.IsQuiet) return;
+            bool wait = ModalOpen && !error && (Layout.Compact || onClick != null || DeviceForge.Client.SetPieces.SetPiece.IsOpen);
+            if (!wait) { ShowToast(text, accent, picture, onClick); return; }
+            _waiting.Add(() => ShowToast(text, accent, picture, onClick));
             if (_waiting.Count > 3) _waiting.RemoveAt(0);
         }
 
-        private void ShowToast(string text, Color accent, IconKind icon, Action onClick)
+        private void ShowToast(string text, Color accent, string picture, Action onClick)
         {
             var tk = Theme.T;
             bool compact = Layout.Compact;
-            var t = Kit.Card(compact ? 10 : 14);
+            var t = new VisualElement();
             t.name = "toast";
             t.AddToClassList("df-toast");
             Kit.Hit(t);
             t.style.flexDirection = FlexDirection.Row;
             t.style.alignItems = Align.Center;
-            if (compact) t.style.minHeight = 48; else if (Layout.Regular) t.style.minHeight = 52;
-            if (compact)
-            {
-                t.style.marginBottom = 8;
-                t.style.width = Mathf.Min(tk.ToastW, Layout.Safe.width - tk.RailW - 2 * tk.Pad);
-            }
+            t.style.minHeight = 52;
+            Kit.Pad(t, 5);
+            t.style.paddingRight = 16;
+            Kit.Radius(t, 16);
+            t.style.backgroundColor = Theme.Frame;
+            Kit.Border(t, new Color(accent.r, accent.g, accent.b, 0.8f), 2);
+            if (compact) { t.style.marginBottom = 8; t.style.maxWidth = Mathf.Min(tk.ToastW, Layout.Safe.width - tk.RailW - 2 * tk.Pad); }
             else t.style.marginTop = 10;
-            t.style.backgroundColor = Theme.Raised;
-            t.style.borderLeftWidth = 4; t.style.borderLeftColor = accent;
-            t.Add(new Icon(icon, compact ? 20 : 22, accent));
+            t.Add(Kit.PicTile(picture, 40));
             var l = Kit.Text(text, Theme.FsSmall);
             if (!Layout.Wide) l.style.fontSize = tk.Fs;
-            l.style.marginLeft = compact ? 10 : 12; l.style.flexShrink = 1;
+            l.style.marginLeft = 10; l.style.flexShrink = 1;
             t.Add(l);
             t.RegisterCallback<ClickEvent>(_ => { if (!ModalOpen) onClick?.Invoke(); t.RemoveFromHierarchy(); });
             ToastLayer.Add(t);

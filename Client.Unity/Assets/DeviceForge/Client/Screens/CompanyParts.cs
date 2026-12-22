@@ -7,46 +7,35 @@ using UnityEngine.UIElements;
 
 namespace DeviceForge.Client.Screens
 {
-    /// <summary>Small builders shared by the Company and Finance instruments (and the year-end set piece).</summary>
+    /// <summary>Small builders shared by the Research, Company and Money screens.</summary>
     public static class DeskUi
     {
-        /// <summary>Caps label with an optional dim note on the right, used as a card header.</summary>
-        public static VisualElement Header(string caps, string note = null, Color? capsColor = null)
+        /// <summary>
+        /// A line of a detail sheet: the picture, one or two words and the figure on a dark well. The whole line opens its tip.
+        /// </summary>
+        public static VisualElement PicLine(string key, string words, out Label value, Func<string> tip = null, float pic = 32)
         {
-            var row = Kit.Row(10);
-            row.style.marginBottom = Theme.Sp(12);
-            row.Add(Kit.Caps(caps, capsColor ?? Theme.TextDim));
+            var row = new VisualElement();
+            row.style.flexDirection = FlexDirection.Row;
+            row.style.alignItems = Align.Center;
+            row.style.minHeight = Theme.T.MinTarget + 2;
+            row.style.flexShrink = 0;
+            row.Add(Kit.Pic(key, pic));
+            var w = Kit.Text(words, Theme.Fs);
+            w.style.marginLeft = 10;
+            w.style.flexShrink = 1;
+            row.Add(w);
             row.Add(Kit.Spacer());
-            if (!string.IsNullOrEmpty(note))
-            {
-                var n = Kit.Dim(note, Theme.FsTiny);
-                n.name = "note";
-                n.style.flexShrink = 1;
-                row.Add(n);
-            }
-            return row;
-        }
-
-        /// <summary>A stat (caps label over a display number) whose value is returned for live updates, with a hover tip.</summary>
-        public static VisualElement Stat(string label, Func<string> tip, out Label value, int size = Theme.FsBig, Color? color = null)
-        {
-            var c = Kit.Col(2);
-            c.Add(Kit.Caps(label));
-            value = Kit.Display("", size, color ?? Theme.Text, true);
-            c.Add(value);
-            if (tip != null) Kit.Tip(c, tip);
-            return c;
-        }
-
-        /// <summary>A "label ...... value" line for dense panels.</summary>
-        public static VisualElement Line(string label, out Label value, Func<string> tip = null, Color? valueColor = null)
-        {
-            var row = Kit.Row(8);
-            row.style.height = 26;
-            row.Add(Kit.Dim(label, Theme.FsSmall));
-            row.Add(Kit.Spacer());
-            value = Kit.Display("", Theme.FsSmall, valueColor ?? Theme.Text);
-            row.Add(value);
+            var well = Kit.Well(4);
+            well.style.paddingLeft = well.style.paddingRight = 10;
+            well.style.minWidth = 72;
+            well.style.marginLeft = 8;
+            well.style.flexShrink = 0;
+            value = Kit.Display("", Theme.Fs, Theme.Text, true);
+            value.style.unityTextAlign = TextAnchor.MiddleRight;
+            value.style.whiteSpace = WhiteSpace.NoWrap;
+            well.Add(value);
+            row.Add(well);
             if (tip != null) Kit.Tip(row, tip);
             return row;
         }
@@ -76,34 +65,22 @@ namespace DeviceForge.Client.Screens
             }
         }
 
-        /// <summary>Square icon button for steppers.</summary>
-        public static Button IconButton(IconKind kind, Action onClick, float size = 44)
+        /// <summary>A round plus or minus (the icon family has Plus only).</summary>
+        public static Button Round(bool plus, Action onClick, float size = 44)
         {
             var b = Kit.Button("", onClick);
             b.style.width = size; b.style.height = size;
             b.style.paddingLeft = b.style.paddingRight = 0;
-            var ic = new Icon(kind, size * 0.45f, Theme.Text);
-            b.Add(ic);
-            return b;
-        }
-
-        /// <summary>A minus glyph: the icon family has Plus only.</summary>
-        public static Button MinusButton(Action onClick, float size = 44)
-        {
-            var b = Kit.Button("", onClick);
-            b.style.width = size; b.style.height = size;
-            b.style.paddingLeft = b.style.paddingRight = 0;
+            Kit.Radius(b, size / 2);
+            if (plus) { b.Add(new Icon(IconKind.Plus, size * 0.45f, Theme.Text)); return b; }
             var bar = new VisualElement();
-            bar.style.width = size * 0.34f; bar.style.height = 2;
-            Kit.Radius(bar, 1);
+            bar.style.width = size * 0.34f; bar.style.height = 4;
+            Kit.Radius(bar, 2);
             bar.style.backgroundColor = Theme.Text;
             bar.pickingMode = PickingMode.Ignore;
             b.Add(bar);
             return b;
         }
-
-        public static string Pct(double v, string fmt = "0") { return (v * 100).ToString(fmt) + "%"; }
-        public static string Rp(double v) { return v.ToString("0.0") + " RP/wk"; }
     }
 
     /// <summary>Lead seats and trait effects for the Company screen (§11.1). The slice opens two seats (Defs.LeadSeats).</summary>
@@ -111,18 +88,20 @@ namespace DeviceForge.Client.Screens
     {
         public sealed class Seat
         {
-            public string Name, Effect, Opens;
+            public string Name, Short, Icon, Effect;
+            /// <summary>The building it needs. Only the first Defs.LeadSeats.Length seats can be filled in this build.</summary>
+            public int Opens;
         }
 
         /// <summary>The six seats of the design. The first Defs.LeadSeats.Length are open in this build.</summary>
         public static readonly Seat[] Seats =
         {
-            new Seat { Name = "Chief Engineer", Effect = "+10% research points; +1% axis points per 2 skill", Opens = "Garage" },
-            new Seat { Name = "Ops Lead", Effect = "Batches arrive a week sooner; defects −10%", Opens = "Garage" },
-            new Seat { Name = "Industrial Designer", Effect = "Prototypes a week faster; BUILD ×1.03", Opens = "Workshop" },
-            new Seat { Name = "Marketing Lead", Effect = "Marketing reach ×1.15; trends shown a year early", Opens = "Workshop" },
-            new Seat { Name = "Deal Maker", Effect = "Partners' patience +20; their tone read a step early", Opens = "Studio Lab" },
-            new Seat { Name = "Finance Lead", Effect = "Loan rates −2 points; guidance before going public", Opens = "Tech Building" },
+            new Seat { Name = "Chief Engineer", Short = "Chief", Icon = "icons/rp", Effect = "+10% research points, and +1% on every phone's scores per 2 skill", Opens = 1 },
+            new Seat { Name = "Ops Lead", Short = "Supply", Icon = "icons/stat_delivery", Effect = "Boxes arrive a week sooner, 10% fewer faults", Opens = 1 },
+            new Seat { Name = "Industrial Designer", Short = "Design", Icon = "icons/axis_build", Effect = "Samples a week faster, better build", Opens = 2 },
+            new Seat { Name = "Marketing Lead", Short = "Ads", Icon = "icons/stat_reach", Effect = "Ads reach 15% more people", Opens = 2 },
+            new Seat { Name = "Deal Maker", Short = "Deals", Icon = "icons/nav_deals", Effect = "Callers are more patient", Opens = 3 },
+            new Seat { Name = "Finance Lead", Short = "Money", Icon = "icons/nav_money", Effect = "Cheaper loans", Opens = 4 },
         };
 
         public static bool SeatOpen(int seat) { return seat < Defs.LeadSeats.Length; }
@@ -132,7 +111,7 @@ namespace DeviceForge.Client.Screens
         /// <summary>What a seat does with this lead in it, with the lead's numbers.</summary>
         public static string SeatEffect(int seat, Lead l)
         {
-            if (seat == 0 && l != null) return "+10% research points; +" + (l.Skill / 2) + "% axis points on every design";
+            if (seat == 0 && l != null) return "+10% research points and +" + (l.Skill / 2) + "% on every phone's scores";
             return seat < Seats.Length ? Seats[seat].Effect : "";
         }
 
@@ -141,7 +120,7 @@ namespace DeviceForge.Client.Screens
         public static string TraitEffect(Lead l, out bool active)
         {
             string t = TraitEffect(l != null ? l.Trait : null, out active);
-            if (l != null && l.Trait == "Frugal") t = "Unit cost −4% on " + Defs.Track(Game.FrugalFamily(l)).Name.ToLowerInvariant() + " parts";
+            if (l != null && l.Trait == "Frugal") t = "Unit cost −4% on " + ResearchModel.PlainTrack(Game.FrugalFamily(l)).ToLowerInvariant() + " parts";
             return t;
         }
 
@@ -150,15 +129,32 @@ namespace DeviceForge.Client.Screens
             active = false;
             switch (trait)
             {
-                case "Showman": active = true; return "Launch hype +0.02 for the first 4 weeks of every launch";
-                case "Perfectionist": active = true; return "Defect rate −20% on new products";
+                case "Showman": active = true; return "More buzz in the first 4 weeks of every launch";
+                case "Perfectionist": active = true; return "20% fewer faults on new phones";
                 case "Thermal Whisperer": active = true; return "Cooling parts work 8% better";
-                case "Packer": active = true; return "Auto-arrange tries more layouts (often 1-2 more battery cells)";
+                case "Packer": active = true; return "Auto-arrange finds more room, often 1 or 2 battery squares";
                 case "Frugal": active = true; return "Unit cost −4% on one part family";
-                case "Steady Hands": active = true; return "New-tier defect penalty halved (+12.5% instead of +25%)";
-                case "Night Owl": active = true; return "Crunch costs 0.05 morale instead of 0.1";
-                case "Ex-Kobbel": active = true; return "Kobbel's next release shows up to 4 weeks early";
+                case "Steady Hands": active = true; return "New parts cause half the usual extra faults";
+                case "Night Owl": active = true; return "Overtime hurts the mood half as much";
+                case "Ex-Kobbel": active = true; return "Tells you Kobbel's next phone up to 4 weeks early";
                 default: return "";
+            }
+        }
+
+        /// <summary>The trait's badge.</summary>
+        public static string TraitIcon(string trait)
+        {
+            switch (trait)
+            {
+                case "Showman": return "icons/stat_reach";
+                case "Perfectionist": return "icons/state_ok";
+                case "Thermal Whisperer": return "icons/stat_heat";
+                case "Packer": return "icons/stat_space";
+                case "Frugal": return "icons/stat_cost";
+                case "Steady Hands": return "icons/axis_build";
+                case "Night Owl": return "icons/fx_morale";
+                case "Ex-Kobbel": return "people/emblem_kobbel";
+                default: return "icons/star";
             }
         }
 
@@ -264,29 +260,6 @@ namespace DeviceForge.Client.Screens
                 for (float t = 0; t < 1; t += 0.2f) Line(p, Vector2.Lerp(c, n, t), Vector2.Lerp(c, n, Mathf.Min(1, t + 0.1f)), Theme.Amber, 2);
                 p.strokeColor = Theme.Amber; p.lineWidth = 2;
                 p.BeginPath(); p.Arc(n, 6, 0, 360); p.Stroke();
-            }
-        }
-    }
-
-    /// <summary>A row of small pips (lab level, insolvency clock).</summary>
-    public sealed class Pips : Drawn
-    {
-        public int Count = 4, Filled;
-        public Color On = Theme.Teal, Off = Theme.Hairline;
-        public float Flash = 0;     // 0..1 highlight on the last filled pip
-
-        public Pips(int count, float width, float height = 12) { Count = count; style.width = width; style.height = height; style.flexShrink = 0; }
-
-        protected override void Draw(Painter2D p, Rect r)
-        {
-            if (Count <= 0) return;
-            float gap = 4, w = (r.width - gap * (Count - 1)) / Count;
-            for (int i = 0; i < Count; i++)
-            {
-                var rr = new Rect(r.xMin + i * (w + gap), r.yMin, w, r.height);
-                var c = i < Filled ? On : Off;
-                if (i == Filled - 1 && Flash > 0) c = Color.Lerp(c, Color.white, Flash * 0.6f);
-                FillRoundRect(p, rr, Mathf.Min(3, r.height / 2), c);
             }
         }
     }

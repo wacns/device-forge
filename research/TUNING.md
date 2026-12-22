@@ -1,5 +1,104 @@
 # SOLDERLINE balance tuning (M1 slice, 2000–2002)
 
+## Fair scores: price edges and body size (round 3)
+
+**Two unfair scores are gone.** At $100 against $99 the starter phone gained half a point, and at $250 it lost two. The
+largest body scored 7.33 against the starter's 5.90 for free. Both came from the rules, not from the player's design.
+
+| Starter phone | Before | After |
+|---|---|---|
+| $99 / $100 | 6.62 / 7.14 | 6.93 / 6.90 |
+| $149 | 5.90 | 5.88 |
+| $249 / $250 | 4.80 / 2.80 | 4.19 / 4.18 |
+| Largest move for $1, all designs and shelves tested | 2.00 | **0.07** (limit 0.15) |
+| Weekly buyers at $99 / $100 (forecast) | about 4,500 / 7,300 with the scores fixed and the old listing rule | about 5,000 / 4,900 |
+
+| Body at $149, tier 1 | Volume | Before | After |
+|---|---|---|---|
+| 50 × 115 × 18 (starter) | 104 cm³ | 5.90 | 5.88 |
+| 54 × 115 × 18 | 112 cm³ | 6.43 | 6.32 |
+| 54 × 140 × 16, the best one | 121 cm³ | – | 6.7 |
+| 62 × 140 × 18 | 156 cm³ | 7.33 | **5.75** |
+| 62 × 140 × 26, the largest | 226 cm³ | – | **4.71** |
+
+### What changed in the rules
+
+| Change | Where | Why |
+|---|---|---|
+| **The shelf slides with the price.** Between the reference prices of two bands (log scale), a phone is judged by both: medians, weights, median value, comfort mass, pocket size, loyalty, cooldown, expectation and must-haves | `Market.Between`, `Game.ShelfAt` | One blended set of expectations gives one score index and one set of reasons. Blending two finished ratings, as tried before, cannot be explained in a review. A narrow ±10% blend does not work either: a price cut can still lower the score there |
+| Median value compares each phone with the buyers at its own price | `Game.ValueMedian` | The index is now measured at the phone's price, so dividing it by the bare price made cheap Mainstream phones look like bargains. That alone cut the greedy bot's net worth in half |
+| A dearer band never expects less than a cheaper one | `Game.Bands` | A few odd launches could otherwise make a price cut look worse |
+| The spillover handicap slides too: 0 near a band's reference price, 1.2 by the next one, out of sight beyond | `Market.Handicap` | Raising the price from $99 to $100 sold 60% more phones |
+| Stamina levels off above the median, at 1.5 × (was a hard stop at 2 ×) | `Rating.StaminaRatio` | Battery was the whole reason to build huge |
+| **Too big for a pocket**: −0.025 per cm³ over 127 / 120 / 110 cm³ (Value / Mainstream / Flagship), at most −1.5, its own line in C | `Rating.BulkPenalty` | The trade-off. The best tier-1 body is about 120 cm³ |
+| "No real upgrade" compares both phones on today's shelf and fades in between +10% and +5% | `RatingInputFor` | It compared index values from two different years, and a dollar could flip the whole −0.3 |
+| Handset Flagship Med0 44 / 46 / 42 / 40 / 56 → 40 / 42 / 42 / 24 / 48 | Defs | No board of these years reaches the old values (open item 3 below), and they now also touch prices from $160 up |
+| Rivals work to an index that includes the pocket mark, and solve their price on the sliding shelf. In Flagship they leave x at 0.95 or more | Game.Rivals | T1 |
+| Handset D0 36,000 → 38,000 | Defs | Pays back what the slide took from sales around $150 (T7) and gives weak players air (T5 random) |
+| `OverdraftFloorMin` $650k → **$750k**, the design value | Defs | It was $650k only to push the careless bot into its band (below) |
+
+### Gates, 1,000 seeds per bot (100 opening seeds)
+
+"Before" is the table of the next section (floor 1.34). "After" includes the event cards of this round.
+
+| Target | Before | After | Status |
+|---|---|---|---|
+| T1 rival median | V 5.60, M 5.69, F 5.64 | V 5.43, M 5.67, F 5.46 | pass |
+| T2 junk | 2.27 | 2.27 | pass |
+| T3 greedy median / p90 | 7.00 / 7.45 | 6.79 / 7.14 | median passes, p90 misses as before |
+| T4 starter on fixed medians | 5.90, $65.36 | 5.90, $65.36 (5.88 in the game) | pass |
+| T5 greedy / cautious / random bankrupt | 0% / 0% / 23% | 0% / 0% / 27% | pass |
+| **T5 careless bankrupt (15–35%)** | 27% | **0%** | **miss, on purpose** (below) |
+| T6 | 99% | 99% | pass |
+| T7 guided opening | $476k @ wk 9 / wk 21 / $3.66M (59% all ok) | $474k @ wk 9 / wk 22 / $3.63M (59%) | pass |
+| §12.2c careless opening | −$435k, 0% bankrupt | −$435k, 0% bankrupt | pass |
+| T9 | 0 / 0 / 0 | 0 / 0 / 0 | pass |
+| T10 peak week | 16 | 18 | pass |
+| T12a weeks per offer | 15.6 | 15.5 | misses as before |
+| T12b accept-all minus judge-each | −$3.58M, t −21.0 | −$3.89M, t −18.1 | pass |
+| T13 best bot / median | 1.25 × | 1.23 × | pass |
+
+Median net worth: greedy $20.9M, cautious $17.2M, careless $25.6M, focused $22.9M, random $0.6M, accept-all $19.4M, judge-each $23.5M.
+
+### Why the careless bot no longer goes broke
+
+It designs for the highest rating, and the highest rating used to be the giant body. That phone cost $88 to make and had
+an inflated forecast, so 2.5 × the forecast was a bet of several million dollars. Its bankruptcies were a side effect of the
+exploit. Now it builds a $72 phone with an honest forecast, and 2.5 × that is a risk the sales can carry.
+
+Over-ordering is still punished, only later. Same bot, 200 seeds:
+
+| Orders, × forecast | 2.5 | 3 | 3.5 | 4 |
+|---|---|---|---|---|
+| Bankrupt | 0% | 0% | 13% | 84% |
+
+An overdraft floor of $500k did not bring it back (0%, 60 seeds, on an earlier variant of these rules). What would is a harsher game for everybody: less demand or a
+shorter rescue time. That hurts a new player much more than it teaches one, so the gate gives way. **Proposal:** state T5 for
+a bot that orders 3.6 × its forecast, or drop the lower bound. The report prints the row as T5*.
+
+**Still true, and worth watching:** the careless bot is the richest (1.23 × the median, limit 1.5). It rarely runs out of
+stock, while the careful bots stand with an empty shelf 40% of the time.
+
+Tests: `FairScoreTests` (price sweeps on six live games at four dates, body sweeps, live appeal against real sales).
+
+## Event cards, 2000–2002 (round 3)
+
+14 new cards, 17 in all. Each story year has its own; the exam card comes every year with a new option and remembers the
+last answer. The week's card is drawn by weight × fit × how new it is, from the same random stream, so a seed always tells
+the same story. The bills grow with yearly revenue (× 1 at $6M, × 5 at the most). The last option is always free.
+
+- Greedy bot, 60 seeds: a card never seen before in 2000, 2001 and 2002 in 60 of 60 games. 12.5 cards a game (3.3 before).
+- The defect story used to fire at the launch itself, when nothing had been sold, so a recall cost $0. It also needed a rate
+  above 6%, which only a throttling phone with two or three new tiers reaches. It now comes 5 weeks after the launch, above 5%.
+
+## The lesson's gentle start (round 3)
+
+Lesson games only; the harness bots never see it. Rivals hold their launches until the first phone is out, no cards or price
+wars come until 8 weeks after, and the shop next door sells at least about 700 a week for 8 weeks.
+
+- The two first phones rate 5.95 and 5.92. Median cash in week 53: big screen $3.54M, long talk $3.72M.
+- Prices of 0.85, 1 and 1.2 × the advice with batches of 0.5, 1 and 1.5 × all end the first year above $0.5M (4 seeds each).
+
 ## Rival price floor 1.15 → 1.34 (after v0.1.0)
 
 Rivals keep 75% of the price, so they break even at cost / 0.75 = 1.333 × cost. The old floor of 1.15 × cost let a rival

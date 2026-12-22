@@ -51,7 +51,7 @@ namespace DeviceForge.Client
             var st = SetPieces.SetPiece.Current;
             var make = st != null ? st.Root.Q<Button>("chime-make") : null;
             bool offered = make != null && make.worldBound.width > 1;
-            Check(offered, "chime: the first Power-on offers Make it yours");
+            Check(offered, "chime: the first Power-on offers its tune");
             if (!offered) yield break;
             Press(make);
             yield return Wait(0.5f);
@@ -67,7 +67,8 @@ namespace DeviceForge.Client
             yield return Wait(0.4f);
             var c = Session.G.S.Chime;
             Check(c.Length == 4 && c[0] == 7 && c[3] == 5 && Synth.Chime[0] == 7, "chime: Keep stores the tune and the synth plays it");
-            Check(FindButton(st.Root, "Plan the launch") != null, "chime: Plan the launch is back after Keep");
+            var next = st.Root.Q("poweron-next");
+            Check(next != null && next.worldBound.width > 1, "chime: Launch it is back after Keep");
         }
 
         private IEnumerator ChimeSettingsPart(Shell shell)
@@ -437,6 +438,7 @@ namespace DeviceForge.Client
             ok = Session.Load(slot);
             Check(!ok && Session.G == g, "save fallback: nothing readable leaves the running game alone");
             File.Delete(tmp);
+            foreach (var ext in new[] { ".json", ".json.bak", ".json.tmp" }) File.Delete(Path.Combine(Session.Dir, "auto_latest" + ext));   // the lesson saves too
             ok = Session.LoadLatest();
             Check(ok && Session.LoadedFallback, "save fallback: without the last save the newest autosave opens");
             shell.Show(ScreenId.Home);

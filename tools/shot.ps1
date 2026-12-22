@@ -1,7 +1,7 @@
 # Builds the Windows player (unless -SkipBuild) and runs a scripted session that saves screenshots.
 #   .\tools\shot.ps1                    setup + build + smoke run into Logs\smoke
 #   .\tools\shot.ps1 -SkipBuild         reuse the existing build
-#   .\tools\shot.ps1 -Args '-only','Home'   extra player arguments
+#   .\tools\shot.ps1 -Args '-only','Home'   one part only: a screen name, lesson, extras, cards or ending
 #   .\tools\shot.ps1 -Width 1600 -Height 720 -Dpi 280      simulate a device (docs/LAYOUT.md §1.2)
 #   .\tools\shot.ps1 -Profiles          build once, then run phone, tablet and desktop into Logs\<Out>_phone|_tablet|_desktop
 #   .\tools\shot.ps1 -Profiles -Presets phone,phone-min,laptop   any of the LAYOUT §1.2 presets
@@ -13,7 +13,7 @@ param(
     [int]$Height = 900,
     [int]$Dpi = 0,
     [string]$Out = 'smoke',
-    [int]$TimeoutSec = 240,
+    [int]$TimeoutSec = 420,
     [switch]$Profiles,
     [string[]]$Presets = @('phone', 'tablet', 'desktop')
 )
@@ -106,6 +106,8 @@ function Invoke-Run([string]$name, [int]$w, [int]$h, [string[]]$extra) {
         try {
             $j = $r | ConvertFrom-Json
             Write-Host "   passed: $($j.passed)  class: $($j.layout.class)  canvas: $($j.layout.canvas -join 'x')  scale: $($j.layout.scale)  layout: $(($j.layoutCounts.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' ')"
+            if ($j.missingArt) { Write-Host "   MISSING PICTURES: $($j.missingArt -join ', ')" }
+            if ($j.tooManyWords) { Write-Host "   over the word limit: $(($j.tooManyWords | Select-Object -First 12 | ForEach-Object { "$($_.shot) $($_.words)/$($_.limit)" }) -join ', ')" }
             $j.checks | Where-Object { $_ -like 'FAIL*' } | ForEach-Object { Write-Host "   $_" }
             $j.errors | Select-Object -First 5 | ForEach-Object { Write-Host "   ERROR: $_" }
         } catch { Write-Host $r }

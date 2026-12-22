@@ -109,7 +109,7 @@ namespace DeviceForge.Core.Tests
         }
 
         [Fact]
-        public void AVersionTwoSaveComesUpToThree()
+        public void AVersionTwoSaveComesUpToDate()
         {
             var g = OpeningTests.PlayGuided(3, 20);
             var o = new Offer { Id = 9000, ClosedWeek = -1, CreatedWeek = 5, Accepted = true, Deadline = 90, DeliverBy = 90, ProductId = Pip(g).Id };
@@ -119,7 +119,7 @@ namespace DeviceForge.Core.Tests
             node.Remove("Chime");
             foreach (var p in node["Products"].AsArray()) p.AsObject().Remove("CloneOf");
             var g2 = Game.FromState(JsonSerializer.Deserialize<GameState>(node.ToJsonString(), Json));
-            Assert.Equal(3, g2.S.SaveVersion);
+            Assert.Equal(4, g2.S.SaveVersion);
             Assert.Empty(g2.S.Chime);
             Assert.Equal(-1, g2.S.Offers.Last().ClosedWeek);   // the version 1 repair does not run again on a version 2 save
             g2.Tick();
@@ -216,8 +216,8 @@ namespace DeviceForge.Core.Tests
                 Assert.Equal(e.NowReview.I, e.LaterReview.I, 12);
                 Assert.Equal(e.NowReview.V, e.LaterReview.V, 12);
 
-                // another band has no markdown: nothing to wait for
-                var other = g.EstimateSuccessor(p.Design, change, 79);
+                // buyers of cheap phones have no markdown: nothing to wait for
+                var other = g.EstimateSuccessor(p.Design, change, 65);
                 Assert.Equal(Band.Value, other.Band);
                 Assert.Equal(g.S.Week, other.LaterWeek);
                 Assert.Equal(other.Now, other.Later, 12);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using DeviceForge.Client.App;
 using DeviceForge.Client.Screens;
+using DeviceForge.Client.Tutorial;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
 using UnityEngine;
@@ -73,14 +74,14 @@ namespace DeviceForge.Client
             Session.Hold = () => Shell.ModalOpen;
 
             if (SmokeDir != null) ResumeState.OverrideDir = SmokeDir;
-            bool loaded = SmokeDir == null && Session.LoadLatest();
-            if (SmokeDir != null) Session.NewGame(42, "Pip & Co.", 0);
-            else if (!loaded) Flows.OpenNewGame(Shell, true);
-            // back where the player left, or the Lab when nothing (or nothing that matches this save) was stored
-            if (!loaded || !ResumeState.Apply(Shell)) Shell.Show(ScreenId.Home);
-            Shell.RefreshAll();
-            if (loaded && Session.LoadedFallback) Shell.Toast(Session.FallbackNote, Theme.Lime, IconKind.Save);
-            if (SmokeDir == null && Session.G != null && Session.G.S.Bankrupt) Flows.OpenBankrupt(Shell);   // the app was closed on the post-mortem
+            Flows.BackFirst = Lesson.HandleBack;
+            if (SmokeDir != null)
+            {
+                Session.NewGame(42, "Pip & Co.", 0);
+                Shell.Show(ScreenId.Home);
+                Shell.RefreshAll();
+            }
+            else Open(killTest != null);
 
             if (SmokeDir != null)
             {
@@ -88,6 +89,31 @@ namespace DeviceForge.Client
                 runner.OutputDir = SmokeDir;
             }
             KillTest.Attach(gameObject, killTest);
+        }
+
+        /// <summary>
+        /// What the player sees first (docs/VISUAL.md §3.9, §4.1). The very first time: no title and no form, straight to the
+        /// unfinished phone on the bench. A lesson, a bankrupt company, or play that the system cut off a short while ago
+        /// goes on where it was. Otherwise the title, over the loaded game.
+        /// </summary>
+        private void Open(bool scripted)
+        {
+            bool loaded = Session.LoadLatest();
+            if (!loaded && ShelfStore.Load().Entries.Count == 0)
+            {
+                ulong seed = (ulong)UnityEngine.Random.Range(1000, 99999);
+                Session.NewGame(new NewGameOptions { Seed = seed, Tutorial = true, RunId = Session.NewRunId() });
+                Flows.Enter(Shell);
+                return;
+            }
+            if (loaded && (scripted || Session.G.S.Bankrupt || Session.G.TutorialOn || ResumeState.Interrupted())) Flows.Enter(Shell, true);
+            else
+            {
+                Shell.Show(ScreenId.Home);
+                Shell.RefreshAll();
+                TitleScreen.Open(Shell, () => Flows.Enter(Shell, true));
+            }
+            if (loaded && Session.LoadedFallback) Shell.Toast(Session.FallbackNote, Theme.Lime, "icons/act_save");
         }
 
         /// <summary>Screens are found by name so a screen file can be added without touching this one.</summary>
@@ -111,7 +137,7 @@ namespace DeviceForge.Client
             Layout.Poll();
             Tween.Update();
             Session.Update(Time.unscaledDeltaTime);
-            Shell?.CurrentScreen?.Update();
+            Shell?.UpdateScreen();
             if (Shell != null) Flows.PumpCards(Shell);
             HandleKeys();
         }
@@ -123,6 +149,7 @@ namespace DeviceForge.Client
             if (kb.anyKey.wasPressedThisFrame) Shell.HideResumeLine();
             if (Document.rootVisualElement.panel?.focusController?.focusedElement is TextField) return;
             if (kb.escapeKey.wasPressedThisFrame) Back();
+            if (Tutorial.Lesson.Locked) return;   // the lesson lights one control: no shortcut goes round it
             if (Shell.ModalOpen) return;
             if (kb.spaceKey.wasPressedThisFrame) Session.TogglePause();
             if (kb.digit1Key.wasPressedThisFrame) Session.SetSpeed(1);
@@ -146,7 +173,7 @@ namespace DeviceForge.Client
 
         private void OnApplicationQuit()
         {
-            if (Session.G != null && SmokeDir == null && Session.Save("auto_latest")) ResumeState.Write(Shell);
+            if (Session.G != null && SmokeDir == null && Session.Save("auto_latest")) ResumeState.Write(Shell, true);
         }
 
         // Mobile OSes kill backgrounded apps without a quit message: save whenever the app is suspended or loses focus.

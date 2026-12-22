@@ -91,7 +91,7 @@ namespace DeviceForge.EditorTools
             var cam = camGo.AddComponent<Camera>();
             camGo.AddComponent<AudioListener>();   // the code-built scene needs one, or the game is silent
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.055f, 0.067f, 0.11f);
+            cam.backgroundColor = new Color(0.09f, 0.071f, 0.18f);
 
             var uiGo = new GameObject("UI");
             var document = uiGo.AddComponent<UIDocument>();

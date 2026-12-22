@@ -41,6 +41,7 @@ namespace DeviceForge.Core
                     Emit(EventKind.OfferClosed, o.Counterparty + "'s offer expired", o.ProductId, o.Id);
                 }
             }
+            if (HoldOffers) return;   // the lesson brings its own first offer
             int minGap = Year >= 2010 ? 3 : 5;
             if (S.Week - S.LastOfferWeek < minGap || OpenOffers() >= 3) return;
 
@@ -327,7 +328,7 @@ namespace DeviceForge.Core
                     break;
                 }
             }
-            cp.Relationship = Math.Min(3, cp.Relationship + 0);
+            SaveRng();   // the delivery week above is a draw: a save made right now must continue from here
             Emit(EventKind.OfferClosed, "Deal with " + o.Counterparty, o.ProductId, o.Id);
         }
 
@@ -391,138 +392,5 @@ namespace DeviceForge.Core
                 }
             }
         }
-
-        // ---------------------------------------------------------------- dilemmas (§10.3)
-
-        public sealed class DilemmaOption
-        {
-            public string Label;
-            public string Detail;
-            public double Cost;
-            public double Odds = 1;
-        }
-
-        public List<DilemmaOption> DilemmaOptions(Dilemma d)
-        {
-            var list = new List<DilemmaOption>();
-            var p = ProductById(d.ProductId);
-            switch ((DilemmaType)d.Type)
-            {
-                case DilemmaType.DefectStory:
-                {
-                    double recall = p != null ? p.Units * 0.25 * p.UnitCost : 0;
-                    list.Add(new DilemmaOption { Label = "Recall", Detail = "Costs " + Money(recall) + ". Loyalty +0.02: buyers remember honesty.", Cost = recall });
-                    list.Add(new DilemmaOption { Label = "Repair programme", Detail = "Costs " + Money(recall / 2) + ". 50%: loyalty −0.1 if it looks half-hearted.", Cost = recall / 2, Odds = 0.5 });
-                    list.Add(new DilemmaOption { Label = "Deny", Detail = "Free. 40%: a scandal, brand −0.1 and −0.5 on your next launch.", Cost = 0, Odds = 0.4 });
-                    break;
-                }
-                case DilemmaType.CrunchRequest:
-                    list.Add(new DilemmaOption { Label = "Crunch", Detail = "The prototype is ready 2 weeks sooner. Morale −" + CrunchRpMorale.ToString("0.0#") + " for 12 weeks." + (HasTrait("Night Owl") ? " Your Night Owl lead halves it." : "") });
-                    list.Add(new DilemmaOption { Label = "Hold", Detail = "Keep the schedule." });
-                    break;
-                case DilemmaType.ExamPromo:
-                    list.Add(new DilemmaOption { Label = "Student discount", Detail = "−10% price for 6 weeks, awareness +0.04." });
-                    list.Add(new DilemmaOption { Label = "Skip", Detail = "Nothing changes." });
-                    break;
-            }
-            return list;
-        }
-
-        private void Dilemmas()
-        {
-            // the student discount lasts 6 weeks, then the price goes back (unless you repriced in between)
-            foreach (var p in S.Products)
-            {
-                if (p.Owner >= 0 || p.PromoUntil < 0 || S.Week < p.PromoUntil) continue;
-                if (OnSale(p) && Math.Abs(p.Price - p.PromoPrice) < 0.005)
-                {
-                    p.Price = p.PromoFromPrice;
-                    Ticker("The student discount on the " + p.Name + " ends: back to " + Money(p.Price), 0);
-                }
-                p.PromoUntil = -1;
-            }
-            for (int i = S.Dilemmas.Count - 1; i >= 0; i--)
-                if (S.Week > S.Dilemmas[i].Deadline) { Resolve(S.Dilemmas[i], DilemmaOptions(S.Dilemmas[i]).Count - 1); }
-            if (S.Week < 20 && !(WeekOfYear >= 30)) return;
-            if (S.Week - S.LastDilemmaWeek < 8 || S.Dilemmas.Count > 0) return;
-            var triggers = new List<KeyValuePair<DilemmaType, int>>();
-            foreach (var p in S.Products)
-            {
-                if (p.Owner >= 0) continue;
-                if (OnSale(p) && p.DefectRate > 0.06 && !S.DilemmasSeen.Contains(p.Id * 8 + 0)) triggers.Add(new KeyValuePair<DilemmaType, int>(DilemmaType.DefectStory, p.Id));
-                if (p.Stage == (int)ProductStage.Prototyping && p.ReadyWeek - S.Week <= 3 && p.ReadyWeek - S.Week >= 1 && RivalDueInBand(p) && !S.DilemmasSeen.Contains(p.Id * 8 + 1))
-                    triggers.Add(new KeyValuePair<DilemmaType, int>(DilemmaType.CrunchRequest, p.Id));
-                if (OnSale(p) && p.Band <= 1 && WeekOfYear >= 30 && WeekOfYear <= 34 && !S.DilemmasSeen.Contains(Year * 8 + 2))
-                    triggers.Add(new KeyValuePair<DilemmaType, int>(DilemmaType.ExamPromo, p.Id));
-            }
-            if (triggers.Count == 0) return;
-            bool tutorial = !S.DilemmasSeen.Contains(-1);
-            if (!tutorial && !_rng.Chance(0.25)) return;
-            var t = triggers[_rng.Int(0, triggers.Count)];
-            Spawn(t.Key, t.Value);
-        }
-
-        private bool RivalDueInBand(Product p)
-        {
-            foreach (var rs in S.Rivals) if (!rs.Bankrupt && rs.NextRelease - S.Week <= 8 && rs.NextRelease >= S.Week) return true;
-            return false;
-        }
-
-        private void Spawn(DilemmaType t, int productId)
-        {
-            var p = ProductById(productId);
-            string name = p != null ? p.Name : "";
-            var d = new Dilemma { Id = S.NextId++, Type = (int)t, ProductId = productId, CreatedWeek = S.Week, Deadline = S.Week + 2 };
-            switch (t)
-            {
-                case DilemmaType.DefectStory: d.Text = "A blog has found that " + (p != null ? (p.DefectRate * 100).ToString("0") : "?") + "% of " + name + " units fail in the first month. Readers want to know what you will do."; break;
-                case DilemmaType.CrunchRequest: d.Text = "The " + name + " team says it could finish two weeks early if everyone works weekends. A rival launch is due soon."; break;
-                case DilemmaType.ExamPromo: d.Text = "Exam season. Students are shopping for a first phone, and retailers ask whether the " + name + " will have a student discount."; break;
-            }
-            S.Dilemmas.Add(d);
-            S.LastDilemmaWeek = S.Week;
-            S.DilemmasSeen.Add(t == DilemmaType.ExamPromo ? Year * 8 + 2 : productId * 8 + (int)t);
-            if (!S.DilemmasSeen.Contains(-1)) S.DilemmasSeen.Add(-1);
-            Emit(EventKind.DilemmaNew, d.Text, productId, d.Id);
-        }
-
-        public void ChooseDilemma(int dilemmaId, int option)
-        {
-            foreach (var d in S.Dilemmas) if (d.Id == dilemmaId) { Resolve(d, option); return; }
-        }
-
-        private void Resolve(Dilemma d, int option)
-        {
-            S.Dilemmas.Remove(d);
-            var p = ProductById(d.ProductId);
-            switch ((DilemmaType)d.Type)
-            {
-                case DilemmaType.DefectStory:
-                {
-                    double recall = p != null ? p.Units * 0.25 * p.UnitCost : 0;
-                    int band = p != null ? p.Band : 1;
-                    if (option == 0) { S.Cash -= recall; S.Week0.Other += recall; S.Loyalty[band] = Math.Min(0.5, S.Loyalty[band] + 0.02); if (p != null) p.DefectRate *= 0.3; Ticker("You recalled the " + (p != null ? p.Name : "device") + ". Field Notes calls you 'the honest brand'.", 2); }
-                    else if (option == 1) { S.Cash -= recall / 2; S.Week0.Other += recall / 2; if (_rng.Chance(0.5)) { S.Loyalty[band] = Math.Max(0, S.Loyalty[band] - 0.1); Ticker("Owners call the repair programme half-hearted", 3); } if (p != null) p.DefectRate *= 0.6; }
-                    else if (_rng.Chance(0.4)) { S.Loyalty[band] = Math.Max(0, S.Loyalty[band] - 0.1); S.Flags |= FlagScandal; Ticker("Scandal: the denial falls apart. Your next launch will feel it.", 3); }
-                    break;
-                }
-                case DilemmaType.CrunchRequest:
-                    if (option == 0 && p != null) { p.ReadyWeek = Math.Max(S.Week + 1, p.ReadyWeek - 2); S.CrunchWeeks = 12; S.Morale = Math.Max(0.7, S.Morale - CrunchRpMorale); Ticker("The team crunches on the " + p.Name, 0); }
-                    break;
-                case DilemmaType.ExamPromo:
-                    if (option == 0 && p != null)
-                    {
-                        p.A = Math.Min(1, p.A + 0.04);
-                        p.PromoFromPrice = p.Price;
-                        p.Price = Math.Round(p.Price * 0.9) - 0.01;
-                        p.PromoPrice = p.Price;
-                        p.PromoUntil = S.Week + 6;
-                        Ticker("Student discount on the " + p.Name + " (−10% for 6 weeks)", 0);
-                    }
-                    break;
-            }
-        }
-
-        public const int FlagScandal = 1 << 3;
     }
 }

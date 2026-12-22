@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using DeviceForge.Client.App;
 using DeviceForge.Client.SetPieces;
+using DeviceForge.Client.Tutorial;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
 using UnityEngine;
@@ -10,47 +11,35 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.Screens
 {
     /// <summary>
-    /// Company (GAME_DESIGN §11.1, §11.2, §6.4, §13.2, docs/LAYOUT.md §4.7): lead seats 3 x 2 and the candidates; the
-    /// engineer stepper with the RP curve and the lab level; the facility strip. Structure rebuilds only when leads,
-    /// candidates or the facility change; numbers update in place every week.
-    /// Frames: Wide = today (leads and candidates left, engineers and lab right, facility strip along the bottom);
-    /// Regular = the same with tablet widths; Compact (and small Regular areas) = tabs [Engineers] [Leads] [Candidates]
-    /// [Facility], each pane scrolling on its own.
+    /// COMPANY (GAME_DESIGN §11, docs/VISUAL.md §3.7), picture first: the team as a row of faces with a plus on the empty
+    /// chair, the two lead seats, three people to hire, the house now and next, and the lab as a shelf of machines. On a phone
+    /// these are three tabs (Team, Hire, House); where there is room they are one page. Formulas, salaries and rules are in
+    /// sheets and tips.
     /// </summary>
     public sealed class CompanyScreen : Instrument
     {
         public override string Title { get { return "Company"; } }
-        private enum Frame { Compact, Regular, Wide }
 
-        private Frame _frame;
-        private VisualElement _leadGrid, _candidates, _facility;
-        private Label _leadNote, _candNote;
-        private string _leadSig, _candSig, _facSig;
-        private readonly List<Action> _binders = new List<Action>();
-        // Compact tabs
+        private bool _page;            // everything on one page (no tabs)
+        private bool _narrow;
+        private Vector2 _builtArea;
+        private int _tab;
         private VisualElement _tabs;
         private readonly List<VisualElement> _panes = new List<VisualElement>();
-        private int _tab;
-
-        // engineers
-        private Label _engCount, _engCap, _skill, _morale, _payroll, _rpNow, _nextLine, _rpTop;
-        private Button _minus, _plus;
+        private VisualElement _team, _leads, _hire, _house, _lab;
+        private Kit.StatPill _mood, _rp, _pay;
+        private string _teamSig, _leadSig, _hireSig, _houseSig, _labSig;
+        private Label _newFaces;
+        private Kit.PicProgress _goal;
         private RpCurve _curve;
-        private VisualElement _formula, _ticks;
-        // lab
-        private Label _labTitle, _labLine, _labCost;
-        private Pips _labPips;
-        private Button _labBuy;
-        private VisualElement _labBuyWrap;
-        private int _shownEngineers = -1, _shownLab = -1;
-        private bool _hideFormula;   // the Compact floor: the formula chips go (the Research RP sheet and the tips have them)
+        private ResearchRpCard _curveParts;
 
-        // ---------------------------------------------------------------- model helpers (mirror Core's formulas)
+        // ---------------------------------------------------------------- figures (mirror Core's formulas)
 
         private double MoraleEff { get { return G.S.Morale - (G.S.CrunchWeeks > 0 ? 0.1 : 0); } }
         private double NewHireSkill { get { return Math.Min(10, 4 + 0.1 * (G.Year - Defs.StartYear)); } }
 
-        /// <summary>Pool skill if the engineer count became n (hiring blends in new hires; letting go keeps the average).</summary>
+        /// <summary>Team skill if the engineer count became n (hiring blends in new people; letting go keeps the average).</summary>
         private double SkillAt(int n)
         {
             int e = G.S.Engineers;
@@ -59,186 +48,135 @@ namespace DeviceForge.Client.Screens
         }
 
         private double RpAt(int n) { return Defs.RpPerWeek(n + 1, SkillAt(n), MoraleEff, G.S.LabLevel, G.LeadIn(0) != null); }
-
-        private double EngineerPayAt(int n)
-        {
-            return n * Defs.EngineerSalary * (1 + 0.12 * (SkillAt(n) - 4)) * Math.Pow(1.03, G.Year - Defs.StartYear);
-        }
-
-        private double SalaryEach { get { return Defs.EngineerSalary * (1 + 0.12 * (G.S.Skill - 4)) * Math.Pow(1.03, G.Year - Defs.StartYear); } }
+        private double PayAt(int n) { return n * Defs.EngineerSalary * (1 + 0.12 * (SkillAt(n) - 4)) * Math.Pow(1.03, G.Year - Defs.StartYear); }
         private int LabCap { get { return 2 * G.S.Facility + 2; } }
-        private FacilityDef NextFacility { get { return G.S.Facility < Defs.Facilities.Length ? Defs.Facilities[G.S.Facility] : null; } }
+        private FacilityDef NextHouse { get { return G.S.Facility < Defs.Facilities.Length ? Defs.Facilities[G.S.Facility] : null; } }
+
+        private string MoodWord()
+        {
+            double m = MoraleEff;
+            return m >= 1.03 ? "Great" : m >= 0.96 ? "Good" : m >= 0.88 ? "Tired" : "Bad";
+        }
 
         // ---------------------------------------------------------------- build
 
-        private Frame PickFrame()
-        {
-            if (Layout.Wide) return Frame.Wide;
-            return Layout.UseCompactFrame(Shell.ContentSize) ? Frame.Compact : Frame.Regular;
-        }
-
         public override void Build(VisualElement root)
         {
-            _frame = PickFrame();
-            root.RegisterCallback<GeometryChangedEvent>(OnRootGeometry);   // the same method registers once
             _panes.Clear();
-            _binders.Clear();
-            _tabs = null;
-            _leadSig = _candSig = _facSig = null;
-            _shownEngineers = -1; _shownLab = -1;
-            root.style.flexDirection = FlexDirection.Column;
-            if (_frame == Frame.Compact) { BuildCompact(root); return; }
-
-            bool wide = _frame == Frame.Wide;
-            var main = Kit.Row(16, Align.Stretch);
-            main.style.flexGrow = 1;
-            main.style.minHeight = 0;
-            root.Add(main);
-
-            // left: leads and candidates (Wide 6 columns; Regular the flexible side)
-            var left = Kit.Scroll();
-            if (wide) { left.style.width = 928; left.style.flexGrow = 0; left.style.flexShrink = 0; }
-            else { left.style.flexGrow = 1; left.style.flexShrink = 1; left.style.minWidth = 0; }
-            main.Add(left);
-            left.Add(BuildLeadsCard());
-            var cand = BuildCandidatesCard();
-            cand.style.marginTop = Theme.Gap;
-            left.Add(cand);
-
-            // right: engineers and lab (Wide 6 columns; Regular 430, scrolling when the tablet is short)
-            if (wide)
-            {
-                var right = Kit.Col(16);
-                right.style.flexGrow = 1; right.style.flexShrink = 1;
-                main.Add(right);
-                right.Add(BuildEngineers(false));
-                right.Add(BuildLab(false));
-            }
-            else
-            {
-                var right = Kit.Scroll();
-                right.style.width = 430; right.style.flexGrow = 0; right.style.flexShrink = 0;
-                main.Add(right);
-                right.Add(BuildEngineers(false));
-                var lab = BuildLab(true);   // stacked: the 430 u column is too narrow for the one-row lab card
-                lab.style.marginTop = Theme.Gap;
-                right.Add(lab);
-            }
-
-            // facility strip along the bottom
-            _facility = Kit.Card(18);
-            _facility.name = "company-facility";
-            _facility.style.marginTop = Theme.Gap;
-            if (wide) _facility.style.height = 150;
-            else _facility.style.minHeight = 120;
-            _facility.style.flexShrink = 0;
-            _facility.style.flexDirection = FlexDirection.Row;
-            _facility.style.alignItems = Align.Stretch;
-            root.Add(_facility);
-        }
-
-        private VisualElement BuildLeadsCard()
-        {
-            var leads = Kit.Card(18);
-            var lh = DeskUi.Header("Leads");
-            _leadNote = Kit.Dim("", Theme.FsTiny);
-            _leadNote.style.flexShrink = 1;
-            lh.Add(_leadNote);
-            leads.Add(lh);
-            _leadGrid = new VisualElement();
-            _leadGrid.style.flexDirection = FlexDirection.Row;
-            _leadGrid.style.flexWrap = Wrap.Wrap;
-            leads.Add(_leadGrid);
-            return leads;
-        }
-
-        private VisualElement BuildCandidatesCard()
-        {
-            var cand = Kit.Card(18);
-            var ch = DeskUi.Header("Candidates");
-            _candNote = Kit.Dim("", Theme.FsTiny);
-            _candNote.style.flexShrink = 1;
-            ch.Add(_candNote);
-            Kit.Tip(ch, () => "Three people are open to joining. The list refreshes every 13 weeks; hiring is free, and a lead's salary is $1,500 + $250 per skill point a week.");
-            cand.Add(ch);
-            if (_frame == Frame.Compact)
-            {
-                // a plain wrapping row: the cards carry their own right / bottom margins
-                _candidates = new VisualElement();
-                _candidates.style.flexDirection = FlexDirection.Row;
-                _candidates.style.alignItems = Align.Stretch;
-                _candidates.style.flexWrap = Wrap.Wrap;
-            }
-            else _candidates = Kit.Row(16, Align.Stretch);
-            cand.Add(_candidates);
-            return cand;
-        }
-
-        /// <summary>Compact: [Engineers] [Leads] [Candidates] [Facility] tabs over one pane at a time (LAYOUT §4.7).</summary>
-        private void BuildCompact(VisualElement root)
-        {
+            _tabs = null; _curve = null; _curveParts = null; _goal = null; _newFaces = null;
+            _teamSig = _leadSig = _hireSig = _houseSig = _labSig = null;
             var t = Theme.T;
-            _tabs = Kit.Tabs(TabNames(), _tab, SelectTab);
-            _tabs.name = "company-tabs";
-            _tabs.style.flexShrink = 0;
-            root.Add(_tabs);
+            var area = _builtArea = Shell.ContentSize;
+            _page = area.x >= 880 && area.y >= 540;
+            _narrow = area.x < 660;
+            root.style.flexDirection = FlexDirection.Column;
 
+            _team = Card("company-team");
+            _leads = Card("company-leads");
+            _hire = new VisualElement();
+            _house = Card(_page ? "company-facility" : "company-house");
+            _lab = Card("company-lab");
+
+            var top = Row();
+            top.style.flexShrink = 0;
+            if (!_page)
+            {
+                _tabs = Kit.PicTabs(new[] { new PicTab("icons/nav_company", "Team"), new PicTab("people/lead_05", "Hire"), new PicTab("research/facility_1", "House") }, _tab, SelectTab);
+                _tabs[2].name = "company-facility";   // the goal "move house" points here
+                top.Add(_tabs);
+            }
+            top.Add(Kit.Spacer());
+            _mood = Pill(top, "icons/fx_morale", () => G == null ? "" : "Mood " + MoraleEff.ToString("0.00") + ". It runs from 0.70 to 1.10, drifts back to 1.00, and multiplies the research points." + (G.S.CrunchWeeks > 0 ? " Overtime takes 0.10 off for " + G.S.CrunchWeeks + " more weeks." : ""));
+            _rp = Pill(top, "icons/rp", () => G == null ? "" : "Research points made every week. Each launch also brings 10.");
+            _pay = Pill(top, "icons/cash", () => G == null ? "" : "Everyone's pay each week: you " + Game.Money(Defs.FounderSalary) + ", " + G.S.Engineers + " engineers " + Game.Money(PayAt(G.S.Engineers)) + ", and your leads.");
+            if (_narrow) _pay.style.display = DisplayStyle.None;
+            var why = Kit.Why(OpenTeamSheet);
+            why.name = "company-why";
+            top.Add(why);
+            root.Add(top);
+
+            if (_page)
+            {
+                var scroll = Kit.Scroll();
+                scroll.style.marginTop = t.Gap;
+                root.Add(scroll);
+                var r1 = Pair(_team, _leads);
+                scroll.Add(r1);
+                _hire.style.marginTop = t.Gap;
+                scroll.Add(_hire);
+                var r3 = Pair(_house, _lab);
+                r3.style.marginTop = t.Gap;
+                scroll.Add(r3);
+                return;
+            }
             var host = new VisualElement();
             host.style.flexGrow = 1;
             host.style.minHeight = 0;
             host.style.marginTop = t.Gap;
             root.Add(host);
-
-            // engineers: stepper, stats and lab level on the left (300); the RP curve on the right
-            var eng = new VisualElement();
-            eng.style.flexGrow = 1;
-            eng.style.flexDirection = FlexDirection.Row;
-            eng.Add(BuildEngineers(true));
-            AddPane(host, eng);
-
-            var leads = Kit.Scroll();
-            leads.Add(BuildLeadsCard());
-            AddPane(host, leads);
-
-            var cand = Kit.Scroll();
-            cand.Add(BuildCandidatesCard());
-            AddPane(host, cand);
-
-            var fac = Kit.Scroll();
-            _facility = Kit.Card(18);
-            _facility.name = "company-facility";
-            _facility.style.flexDirection = FlexDirection.Column;
-            fac.Add(_facility);
-            AddPane(host, fac);
+            AddPane(host, Pair(_team, _leads));
+            AddPane(host, _hire);
+            AddPane(host, Pair(_house, _lab));
             ShowPane();
         }
 
-        private void AddPane(VisualElement host, VisualElement pane)
+        private static VisualElement Card(string name)
         {
+            var c = Kit.Card();
+            c.name = name;
+            c.style.minWidth = 0;
+            return c;
+        }
+
+        private static VisualElement Row()
+        {
+            var r = new VisualElement();
+            r.style.flexDirection = FlexDirection.Row;
+            r.style.alignItems = Align.Center;
+            return r;
+        }
+
+        private static VisualElement Pair(VisualElement a, VisualElement b)
+        {
+            var r = Row();
+            r.style.alignItems = Align.Stretch;
+            r.style.flexShrink = 0;
+            a.style.flexGrow = 1; a.style.flexShrink = 1; a.style.flexBasis = 0;
+            b.style.marginLeft = Theme.T.Gap;
+            b.style.flexShrink = 0;
+            r.Add(a); r.Add(b);
+            return r;
+        }
+
+        private static Kit.StatPill Pill(VisualElement row, string key, Func<string> tip)
+        {
+            var p = new Kit.StatPill(key, "", tip, true);
+            p.style.minHeight = Theme.T.MinTarget;
+            p.style.marginLeft = 6;
+            row.Add(p);
+            return p;
+        }
+
+        private void AddPane(VisualElement host, VisualElement content)
+        {
+            var pane = Kit.Scroll();
             pane.style.position = Position.Absolute;
-            pane.style.left = 0; pane.style.right = 0; pane.style.top = 0; pane.style.bottom = 0;
+            pane.style.left = pane.style.right = pane.style.top = pane.style.bottom = 0;
+            pane.contentContainer.style.flexGrow = 1;
+            content.style.flexGrow = 1;
+            pane.Add(content);
             _panes.Add(pane);
             host.Add(pane);
         }
 
-        private string[] TabNames()
-        {
-            var g = G;
-            int leads = g != null ? g.S.Leads.Count : 0, cands = g != null ? g.S.Candidates.Count : 0;
-            return new[] { "Engineers", "Leads " + leads + "/" + Defs.LeadSeats.Length, "Candidates " + cands, "Facility" };
-        }
-
-        /// <summary>Selects a Compact tab (0 Engineers, 1 Leads, 2 Candidates, 3 Facility). The smoke runner may call it.</summary>
+        /// <summary>Selects a tab (0 Team, 1 Hire, 2 House); nothing where everything is on one page. The smoke runner may call it.</summary>
         public void SelectTab(int i)
         {
-            _tab = Mathf.Clamp(i, 0, 3);
+            _tab = Mathf.Clamp(i, 0, 2);
+            if (_tabs == null) return;
+            Kit.SelectTab(_tabs, _tab);
             ShowPane();
-            if (_tabs != null)
-            {
-                int k = 0;
-                foreach (var c in _tabs.Children()) { c.EnableInClassList("df-tab--active", k == _tab); k++; }
-            }
-            if (_tab == 0) _curve?.Animate();
+            if (_tab == 1) Intro.Show("i_lead");
         }
 
         private void ShowPane()
@@ -247,829 +185,648 @@ namespace DeviceForge.Client.Screens
             if (_tab < _panes.Count) Tween.FadeIn(_panes[_tab], 0.14f);
         }
 
-        /// <summary>
-        /// Shell.ContentSize still holds the previous layout while Layout.Changed fires, so the frame is checked again
-        /// once the new size has really been laid out (a window resize, an iPad split view, a rotation).
-        /// </summary>
-        private void OnRootGeometry(GeometryChangedEvent e)
-        {
-            if (Root != null && e.oldRect.size != e.newRect.size) Root.schedule.Execute(() => { if (Root != null && Root.panel != null) OnLayout(); });
-        }
-
         public override void OnLayout()
         {
-            if (Root == null || PickFrame() == _frame) return;
+            if (Root == null || (Shell.ContentSize - _builtArea).sqrMagnitude < 1) return;
             Root.Clear();
             Build(Root);
-            OnShow();
             Refresh();
         }
 
-        public override void OnShow()
-        {
-            _leadSig = _candSig = _facSig = null;
-            _shownEngineers = -1; _shownLab = -1;
-            _curve?.Animate();
-        }
+        public override void OnShow() { _teamSig = _leadSig = _hireSig = _houseSig = _labSig = null; }
 
         public override void Refresh()
         {
-            if (G == null || _leadGrid == null) return;
-            string ls = LeadSig();
-            if (ls != _leadSig) { _leadSig = ls; RebuildLeads(); }
-            string cs = CandSig();
-            if (cs != _candSig) { _candSig = cs; RebuildCandidates(); }
-            string fs = G.S.Facility + "|" + CanMove() + "|" + G.BelowFloor;
-            if (fs != _facSig) { _facSig = fs; RebuildFacility(); }
-            int weeks = Math.Max(0, G.S.CandidatesRefresh - G.S.Week);
-            _candNote.text = "New faces in " + weeks + (weeks == 1 ? " week" : " weeks") + " (" + Game.DateString(G.S.CandidatesRefresh) + ")";
-            RefreshEngineers();
-            RefreshLab();
-            foreach (var b in _binders) b();
-            if (_tabs != null)
-            {
-                var names = TabNames();
-                int k = 0;
-                foreach (var c in _tabs.Children()) { var l = c as Label; if (l != null && k < names.Length) l.text = names[k]; k++; }
-            }
+            if (G == null || _team == null) return;
+            var s = G.S;
+            _mood.Set(MoodWord());
+            _mood.SetColor(MoraleEff < 0.9 ? Theme.Warn : MoraleEff > 1.02 ? Theme.Lime : Theme.Text);
+            _rp.Set("+" + G.RpPerWeek().ToString("0.0") + (_narrow ? "" : " / wk"));
+            _pay.Set("−" + Game.Money(G.WeeklyPayroll()) + " / wk");
+
+            string leads = "", cands = "";
+            foreach (var l in s.Leads) leads += l.Seat + l.Name + ";";
+            foreach (var l in s.Candidates) cands += l.Seat + l.Name + ";";
+            string frozen = G.BelowFloor ? "!" : "";
+            string why;
+            Rebuild(ref _teamSig, s.Engineers + "|" + s.Facility + "|" + s.LabLevel + "|" + MoraleEff.ToString("0.00") + "|" + G.Year + leads + frozen, BuildTeam);
+            Rebuild(ref _leadSig, leads + "|" + s.Facility, BuildLeads);
+            Rebuild(ref _hireSig, leads + cands + frozen, BuildHire);
+            Rebuild(ref _houseSig, s.Facility + "|" + G.CanUpgradeFacility(out why) + "|" + (s.Life.Revenue >= 1e6), BuildHouse);
+            bool canLab = s.LabLevel < LabCap && G.CanSpend(Defs.LabCost(s.LabLevel));
+            Rebuild(ref _labSig, s.LabLevel + "|" + s.Facility + "|" + canLab + s.Engineers + MoraleEff.ToString("0.00"), BuildLab);
+
+            int weeks = Math.Max(0, s.CandidatesRefresh - s.Week);
+            if (_newFaces != null) _newFaces.text = "New in " + weeks + " wk";
+            if (_goal != null) _goal.Set((float)(s.Life.Revenue / 1e6), Game.Money(Math.Min(s.Life.Revenue, 1e6)) + " / $1M");
+            if (_curveParts != null && _curveParts.panel != null) { _curveParts.Apply(ResearchModel.Simulate(G)); FillCurve(); }
         }
 
-        /// <summary>Inner width of the leads / candidates cards for the current frame (u).</summary>
-        private float LeftInnerWidth()
+        private static void Rebuild(ref string sig, string now, Action build)
         {
+            if (sig == now) return;
+            sig = now;
+            build();
+        }
+
+        // ---------------------------------------------------------------- the team
+
+        private float FaceSize { get { return Layout.Compact ? (_narrow ? 60 : _builtArea.y > 325 ? 78 : 66) : Theme.T.CardPic; } }
+        private float LeadsW { get { return 2 * (FaceSize + 26) + 2 * Theme.T.CardPad + 4; } }
+
+        private static VisualElement Face(VisualElement picture, string label, bool dim = false)
+        {
+            var f = new VisualElement();
+            f.style.alignItems = Align.Center;
+            f.style.flexShrink = 0;
+            f.Add(picture);
+            var l = Kit.Display(label, Theme.FsSmall, Theme.Text, true);
+            l.style.whiteSpace = WhiteSpace.NoWrap;
+            l.style.marginTop = 2;
+            if (dim) l.style.color = Theme.TextDim;
+            f.Add(l);
+            return f;
+        }
+
+        private void BuildTeam()
+        {
+            _team.Clear();
             var t = Theme.T;
-            float w = Shell.ContentSize.x - 2 * t.Pad;
-            switch (_frame)
+            int e = G.S.Engineers, cap = G.Facility.StaffCap;
+            float size = FaceSize, step = size + 8;
+            float w = _builtArea.x - 2 * t.Pad - t.Gap - LeadsW - 2 * t.CardPad;
+            int room = Mathf.Max(3, Mathf.FloorToInt((w + 8) / step));
+
+            var row = Row();
+            row.style.alignItems = Align.FlexStart;
+            Action<VisualElement> add = f => { f.style.width = size; f.style.marginRight = 8; row.Add(f); };
+            var you = Face(Kit.Portrait("people/founder", size, Theme.Company(G.S.CompanyColor)), "You");
+            Kit.Tip(you, () => "You work too, for " + Game.Money(Defs.FounderSalary) + " a week.");
+            add(you);
+            int free = e < cap ? 1 : 0;
+            int shown = Math.Min(e, room - 1 - free);
+            bool more = shown < e;
+            for (int i = 0; i < shown; i++)
             {
-                case Frame.Wide: return 928 - 2 * t.CardPad;
-                case Frame.Regular: return w - 430 - Theme.Sp(16) - 2 * t.CardPad - 16;   // 16: the scroller, borders and rounding
-                default: return w - 2 * t.CardPad - 16;
+                bool rest = more && i == shown - 1;   // the last face stands for everyone who does not fit
+                var f = Face(Kit.Portrait(i % 2 == 0 ? "people/engineer_1" : "people/engineer_2", size), rest ? "+" + (e - shown + 1) : "");
+                Kit.Tip(f, () => e + " engineers, skill " + G.S.Skill.ToString("0.0") + " of 10. Each earns about " + Game.Money(PayAt(e) / Math.Max(1, e)) + " a week.");
+                add(f);
             }
-        }
-
-        /// <summary>Card width and columns for a grid of cards in the left area (3 across, 2 when that would go under minW).</summary>
-        private float GridCardWidth(float minW, out int cols)
-        {
-            float gap = Theme.T.Gap;
-            float avail = LeftInnerWidth();
-            cols = avail >= 3 * minW + 2 * gap ? 3 : 2;
-            return Mathf.Floor((avail - (cols - 1) * gap) / cols);
-        }
-
-        private string LeadSig()
-        {
-            var s = "";
-            foreach (var l in G.S.Leads) s += l.Seat + ":" + l.Name + ";";
-            return s;
-        }
-
-        private string CandSig()
-        {
-            var s = "";
-            foreach (var l in G.S.Candidates) s += l.Name + l.Seat + ";";
-            foreach (var l in G.S.Leads) s += l.Seat + ",";
-            return s + G.BelowFloor;
-        }
-
-        private bool CanMove() { string why; return G.CanUpgradeFacility(out why); }
-
-        // ---------------------------------------------------------------- leads
-
-        private void RebuildLeads()
-        {
-            _leadGrid.Clear();
-            int open = Defs.LeadSeats.Length, filled = G.S.Leads.Count;
-            _leadNote.text = _frame == Frame.Compact ? filled + " of " + open + " filled · " + (LeadInfo.Seats.Length - open) + " open later"
-                                                     : filled + " of " + open + " open seats filled · " + (LeadInfo.Seats.Length - open) + " more open with bigger facilities";
-            int cols = 3;
-            float w = _frame == Frame.Wide ? 280 : GridCardWidth(200, out cols);
-            int n = LeadInfo.Seats.Length;
-            for (int i = 0; i < n; i++)
+            int seats = Math.Min(cap - e, room - 1 - shown);
+            for (int i = 0; i < seats; i++)
             {
-                var card = SeatCard(i, w);
-                if (_frame != Frame.Wide) card.style.flexGrow = 1;   // full rows: the cards take up the rounding slack
-                card.style.marginRight = (i % cols) < cols - 1 ? Theme.Gap : 0;
-                card.style.marginBottom = i < n - cols ? Theme.Gap : 0;
-                _leadGrid.Add(card);
-                Tween.PopIn(card, 0.3f, 0.04f * i);
-            }
-        }
-
-        private VisualElement SeatCard(int seat, float width)
-        {
-            var lead = seat < Defs.LeadSeats.Length ? G.LeadIn(seat) : null;
-            bool open = LeadInfo.SeatOpen(seat);
-            var info = LeadInfo.Seats[seat];
-            bool compact = _frame == Frame.Compact;
-            var card = Kit.Card(14);
-            // a minimum height, not a fixed one: text that wraps grows the card instead of running into the effect line
-            card.style.width = width;
-            card.style.minHeight = _frame == Frame.Wide ? 184 : _frame == Frame.Regular ? 150 : 125;
-            card.style.flexShrink = 0;
-            card.style.backgroundColor = open ? Theme.Raised : Theme.Panel;
-            if (lead != null) { card.style.borderTopWidth = 2; card.style.borderTopColor = Theme.Amber; }
-
-            var top = Kit.Row(12, Align.FlexStart);
-            var face = new LeadPortrait(lead != null ? lead.Portrait : seat * 101 + 7, _frame == Frame.Wide ? 72 : compact ? 48 : 56) { Locked = lead == null, Empty = open };
-            top.Add(face);
-            var col = Kit.Col(3);
-            col.style.flexShrink = 1;
-            col.style.minWidth = 0;
-            var seatCaps = Kit.Caps(info.Name, open ? Theme.Amber : Theme.TextFaint);
-            Kit.Tip(seatCaps, () => open ? info.Name + ": " + info.Effect + "." : info.Name + " opens with the " + info.Opens + ". " + info.Effect + ".");
-            col.Add(seatCaps);
-            if (lead != null)
-            {
-                col.Add(Kit.Strong(lead.Name, Theme.Fs));
-                var chips = Kit.Row(6);
-                var sk = Kit.Chip("Skill " + lead.Skill, Theme.Teal);
-                Kit.Tip(sk, () => "Skill " + lead.Skill + " of 10. It sets the salary ($" + LeadInfo.Salary(lead).ToString("#,0") + " a week)" + (seat == 0 ? " and the axis bonus: +1% axis points for every 2 skill." : "."));
-                chips.Add(sk);
-                col.Add(chips);
-                var sal = Kit.Dim(Game.Money(LeadInfo.Salary(lead)) + " a week · since " + Game.DateString(lead.HiredWeek), Theme.FsTiny);
-                col.Add(sal);
-            }
-            else if (open)
-            {
-                col.Add(Kit.Strong("Empty seat", Theme.Fs, Theme.TextDim));
-                if (_frame == Frame.Wide) col.Add(Kit.Dim("Pick from the candidates below.", Theme.FsTiny));
-            }
-            else
-            {
-                col.Add(Kit.Strong("Locked", Theme.Fs, Theme.TextFaint));
-                col.Add(Kit.Dim("Opens with the " + info.Opens + ".", Theme.FsTiny));
-            }
-            top.Add(col);
-            card.Add(top);
-            card.Add(Kit.Spacer());
-
-            var eff = Kit.Text(LeadInfo.SeatEffect(seat, lead), Theme.FsTiny, lead != null ? Theme.Text : Theme.TextDim);
-            eff.style.marginTop = 6;
-            card.Add(eff);
-            if (lead != null && !string.IsNullOrEmpty(lead.Trait))
-            {
-                bool active;
-                string te = LeadInfo.TraitEffect(lead, out active);
-                var tr = Kit.Row(6);
-                tr.style.marginTop = 6;
-                tr.Add(Kit.Chip(lead.Trait, Theme.Violet));
-                var tl = Kit.Text(te, Theme.FsTiny, active ? Theme.TextDim : Theme.TextFaint);
-                tl.style.flexShrink = 1;
-                tr.Add(tl);
-                Kit.Tip(tr, () => lead.Trait + ": " + te + (active ? "." : ". Not in effect yet: this trait starts working in a later update."));
-                card.Add(tr);
-            }
-            else if (lead == null && open)
-            {
-                var b = Kit.Button("Choose a lead", () => OpenPicker(seat), Kit.BtnKind.Normal, true);
-                b.style.marginTop = 6;
-                if (!Layout.Wide) b.style.alignSelf = Align.Stretch;
-                card.Add(b);
-            }
-            return card;
-        }
-
-        // ---------------------------------------------------------------- candidates
-
-        private void RebuildCandidates()
-        {
-            _candidates.Clear();
-            if (G.S.Candidates.Count == 0)
-            {
-                var e = Kit.Dim("Nobody is looking right now. Three new candidates arrive " + Game.DateString(G.S.CandidatesRefresh) + ".");
-                _candidates.Add(e);
-                return;
-            }
-            if (_frame == Frame.Compact)
-            {
-                // fixed-width cards that wrap to a second row at the floor (2 across), LAYOUT §4.7
-                int cols;
-                float w = GridCardWidth(220, out cols);
-                for (int i = 0; i < G.S.Candidates.Count; i++)
+                bool next = i == 0;
+                var pic = Kit.Portrait("people/seat_empty", size, null, null, Theme.W.CardLight);
+                if (next)
                 {
-                    var c = CandidateCard(i, null, 0);
-                    c.style.width = w;
-                    c.style.flexShrink = 0;
-                    if (cols == 3) c.style.flexGrow = 1;   // a full row takes up the rounding slack, like the lead cards
-                    c.style.marginRight = (i % cols) < cols - 1 ? Theme.Gap : 0;
-                    c.style.marginBottom = Theme.Gap;
-                    _candidates.Add(c);
-                    Tween.SlideIn(c, 30, 0.3f, 0.05f * i);
+                    var plus = new Icon(IconKind.Plus, size * 0.36f, Theme.Amber);
+                    plus.pickingMode = PickingMode.Ignore;
+                    plus.style.position = Position.Absolute;
+                    plus.style.right = 0; plus.style.top = 0;
+                    pic.Add(plus);
                 }
-                return;
+                else pic.style.opacity = 0.4f;
+                var f = Face(pic, next ? "Hire" : "", true);
+                if (next) { f.name = "hire-engineer"; Kit.Click(f, () => Step(1)); f.SetEnabled(!G.BelowFloor); }
+                add(f);
             }
-            for (int i = 0; i < G.S.Candidates.Count; i++)
+            _team.Add(row);
+            _team.Add(Kit.Spacer());
+
+            // [−] 2 of 4 [+], and what the next one brings and costs
+            var line = Row();
+            line.style.flexWrap = Wrap.Wrap;
+            line.style.marginTop = t.GapS;
+            var seg = Row();
+            seg.AddToClassList("df-seg");
+            seg.style.marginRight = t.Gap;
+            var minus = DeskUi.Round(false, () => Step(-1));
+            minus.name = "engineers-less";
+            minus.SetEnabled(e > 0);
+            seg.Add(DeskUi.Wrap(minus, () => e == 0 ? "" : "Let one engineer go. It costs 4 weeks of pay (" + Game.Money(4 * Defs.EngineerSalary) + "), and points drop to " + RpAt(e - 1).ToString("0.0") + " a week."));
+            var count = Kit.Display(e + " / " + cap, Theme.FsBig, Theme.Text, true);
+            count.style.minWidth = Layout.Compact ? 62 : 84;
+            count.style.unityTextAlign = TextAnchor.MiddleCenter;
+            seg.Add(count);
+            var plusB = DeskUi.Round(true, () => Step(1));
+            plusB.name = "engineers-more";
+            plusB.SetEnabled(e < cap && !G.BelowFloor);
+            seg.Add(DeskUi.Wrap(plusB, () => e >= cap ? "The " + G.Facility.Name + " is full. A bigger house makes room." : G.BelowFloor ? "No hiring while money is below the lowest allowed." : "Hiring is free. A new engineer has skill " + NewHireSkill.ToString("0.0") + "."));
+            line.Add(seg);
+            if (e < cap)
             {
-                var c = CandidateCard(i, null, 0);
-                c.style.flexGrow = 1; c.style.flexBasis = 0;
-                c.style.minWidth = 0;
-                _candidates.Add(c);
-                Tween.SlideIn(c, 30, 0.3f, 0.05f * i);
+                line.Add(Chip("icons/rp", "+" + (RpAt(e + 1) - RpAt(e)).ToString("0.0"), Theme.Lime));
+                line.Add(Chip("icons/cash", "−" + Game.Money(PayAt(e + 1) - PayAt(e)) + " / wk", Theme.Warn));
             }
-            DeskUi.ApplyGap(_candidates, Theme.Gap, true);
+            else line.Add(Chip(ArtKeys.Facility(G.S.Facility), "Full house", Theme.Warn));
+            _team.Add(line);
         }
 
-        private VisualElement CandidateCard(int index, Action afterHire, int highlightSeat)
+        private static VisualElement Chip(string key, string text, Color c)
         {
-            var l = G.S.Candidates[index];
-            var card = Kit.Card(14);
-            card.style.backgroundColor = Theme.Raised;
-            card.AddToClassList("df-card--hover");
-            var top = Kit.Row(12, Align.FlexStart);
-            top.Add(new LeadPortrait(l.Portrait, Layout.Wide ? 64 : 56));
-            var col = Kit.Col(3);
-            col.style.flexShrink = 1;
-            col.style.minWidth = 0;
-            col.Add(Kit.Caps("For " + LeadInfo.SeatName(l.Seat), Theme.Amber));
-            col.Add(Kit.Strong(l.Name, Theme.Fs));
-            col.Add(Kit.Dim(Game.Money(LeadInfo.Salary(l)) + " a week", Theme.FsTiny));
-            top.Add(col);
-            card.Add(top);
-
-            var sk = Kit.Row(8);
-            sk.style.marginTop = Theme.Sp(10);
-            if (Layout.Touch) sk.style.minHeight = _frame == Frame.Compact ? 30 : Theme.T.MinTarget;   // room to tap for its tip; tighter on a phone so Hire stays on screen
-            sk.Add(Kit.Caps("Skill"));
-            var bar = new Kit.Bar(Theme.Teal, 6);
-            bar.style.flexGrow = 1;
-            bar.SetValue(l.Skill / 10f);
-            sk.Add(bar);
-            sk.Add(Kit.Display(l.Skill.ToString(), Theme.FsSmall, Theme.Teal, true));
-            card.Add(sk);
-            var cur = l.Seat < Defs.LeadSeats.Length ? G.LeadIn(l.Seat) : null;
-            Kit.Tip(sk, () => "Skill " + l.Skill + " of 10" + (cur != null ? " (your " + LeadInfo.SeatName(l.Seat) + ", " + cur.Name + ", has " + cur.Skill + ")" : "") + ". Salary $1,500 + $250 per skill point a week.");
-
-            bool active;
-            string te = LeadInfo.TraitEffect(l, out active);
-            var tr = Kit.Col(4);
-            tr.style.marginTop = 8;
-            var trc = Kit.Chip(l.Trait, Theme.Violet);
-            trc.style.alignSelf = Align.FlexStart;
-            tr.Add(trc);
-            tr.Add(Kit.Text(te + (active ? "" : " (later update)"), Theme.FsTiny, active ? Theme.TextDim : Theme.TextFaint));
-            card.Add(tr);
-            card.Add(Kit.Spacer());
-
-            string label = cur == null ? "Hire" : "Replace " + cur.Name.Split(' ')[0];
-            var b = Kit.Button(label, () => Hire(index, afterHire), cur == null ? Kit.BtnKind.Primary : Kit.BtnKind.Normal, true);
-            b.style.marginTop = Theme.Sp(10);
-            bool blocked = G.BelowFloor;
-            b.SetEnabled(!blocked);
-            b.style.flexGrow = 1;
-            var bw = DeskUi.Wrap(b, () => blocked ? "Hiring is frozen while cash is below the overdraft floor." : cur == null ? "Hiring is free. " + l.Name + " starts this week." : cur.Name + " leaves the " + LeadInfo.SeatName(l.Seat) + " seat and " + l.Name + " takes it.");
-            bw.style.flexDirection = FlexDirection.Row;
-            card.Add(bw);
-            return card;
-        }
-
-        private void Hire(int index, Action after)
-        {
-            if (index < 0 || index >= G.S.Candidates.Count) return;
-            var l = G.S.Candidates[index];
-            var cur = l.Seat < Defs.LeadSeats.Length ? G.LeadIn(l.Seat) : null;
-            Action go = () =>
-            {
-                string err;
-                string name = l.Name, seat = LeadInfo.SeatName(l.Seat);
-                if (G.HireLead(index, out err))
-                {
-                    Sfx.Stamp();
-                    Shell.Toast(name + " joins as " + seat + ".", Theme.Lime, IconKind.Company);
-                    after?.Invoke();
-                    Session.Changed();
-                }
-                else { Sfx.Error(); Shell.Toast(err, Theme.Red, IconKind.Warn); }
-            };
-            if (cur == null) { go(); return; }
-            // a small confirm: an Alert on every class (LAYOUT §4.9)
-            Shell.Alert("Replace " + cur.Name + "?",
-                cur.Name + " (skill " + cur.Skill + ", " + cur.Trait + ") leaves the " + LeadInfo.SeatName(l.Seat) + " seat. " + l.Name + " (skill " + l.Skill + ", " + l.Trait + ") takes it this week. Weekly salary goes from " + Game.Money(LeadInfo.Salary(cur)) + " to " + Game.Money(LeadInfo.Salary(l)) + ".",
-                "Replace", go, "Keep " + cur.Name.Split(' ')[0]);
-        }
-
-        /// <summary>The candidate picker modal (§13.2): the three candidates as cards.</summary>
-        private void OpenPicker(int seat)
-        {
-            // a sheet with the three candidates on Compact and Regular (LAYOUT §4.7); today's card on Wide
-            bool sheet = Shell.IsSheet(1000);
-            var col = Kit.Col(14);
-            if (!sheet) col.Add(Kit.Title("Choose a " + LeadInfo.SeatName(seat)));
-            col.Add(Kit.Dim(LeadInfo.Seats[seat].Effect + ". New candidates arrive " + Game.DateString(G.S.CandidatesRefresh) + "."));
-            var row = Kit.Row(16, Align.Stretch);
-            VisualElement card = null;
-            for (int i = 0; i < G.S.Candidates.Count; i++)
-            {
-                var c = CandidateCard(i, () => Shell.CloseModal(card), seat);
-                c.style.flexGrow = 1; c.style.flexBasis = 0; c.style.minWidth = 0;
-                if (G.S.Candidates[i].Seat != seat) c.style.opacity = 0.55f;
-                row.Add(c);
-            }
-            if (G.S.Candidates.Count == 0) row.Add(Kit.Dim("Nobody is looking right now."));
-            col.Add(row);
-            if (sheet)
-            {
-                card = Shell.OpenSheet("Choose a " + LeadInfo.SeatName(seat), col, 1000, true);
-                return;
-            }
-            var close = Kit.Row(10);
-            close.Add(Kit.Spacer());
-            close.Add(Kit.Button("Close", () => Shell.CloseModal(card), Kit.BtnKind.Ghost));
-            col.Add(close);
-            card = Shell.OpenModal(col, 1000);
-        }
-
-        // ---------------------------------------------------------------- engineers
-
-        /// <summary>
-        /// The engineers card. compact = the Compact Engineers pane: stepper, the four stats (2 x 2) and the lab level in
-        /// a 300 u column on the left, the RP curve with its next-engineer line and formula chips on the right.
-        /// </summary>
-        private VisualElement BuildEngineers(bool compact)
-        {
-            var t = Theme.T;
-            _minus = DeskUi.MinusButton(() => Step(-1));
-            _plus = DeskUi.IconButton(IconKind.Plus, () => Step(1));
-            var stepper = Kit.Row(10);
-            stepper.AddToClassList("df-seg");
-            var countCol = Kit.Col(0);
-            countCol.style.alignItems = Align.Center;
-            countCol.style.minWidth = 64;
-            _engCount = Kit.Display("", 40, Theme.Text, true);
-            countCol.Add(_engCount);
-            _engCap = Kit.Dim("", Theme.FsTiny);
-            _engCap.style.whiteSpace = WhiteSpace.NoWrap;
-            countCol.Add(_engCap);
-            stepper.Add(DeskUi.Wrap(_minus, () => G == null || G.S.Engineers == 0 ? "" : "Let one engineer go. Severance is 4 weeks of salary (" + Game.Money(4 * Defs.EngineerSalary) + "). RP drops to " + RpAt(G.S.Engineers - 1).ToString("0.0") + " a week."));
-            stepper.Add(countCol);
-            stepper.Add(DeskUi.Wrap(_plus, () => G == null ? "" : G.S.Engineers >= G.Facility.StaffCap ? "The " + G.Facility.Name + " holds " + G.Facility.StaffCap + " engineers. A bigger facility makes room." : G.BelowFloor ? "Hiring is frozen while cash is below the overdraft floor." : "Hire one engineer at skill " + NewHireSkill.ToString("0.0") + ". Free to hire; payroll rises by " + Game.Money(EngineerPayAt(G.S.Engineers + 1) - EngineerPayAt(G.S.Engineers)) + " a week."));
-            Kit.Tip(countCol, () => G == null ? "" : G.S.Engineers + " engineers plus you. The " + G.Facility.Name + " has room for " + G.Facility.StaffCap + " engineers; you and your leads do not count toward it.");
-
-            var sSkill = DeskUi.Stat("Pool skill", () => G == null ? "" : "Average skill of the engineers and you, 1 to 10. New hires join at " + NewHireSkill.ToString("0.0") + " this year. Each skill point is worth +10% of the base rate (0.5 + 0.1 × skill).", out _skill);
-            var sMorale = DeskUi.Stat("Morale", () => G == null ? "" : "Morale runs 0.70 to 1.10 and drifts back toward 1.00 by 0.01 a week. " + (G.S.CrunchWeeks > 0 ? "Crunch takes 0.10 for " + G.S.CrunchWeeks + " more weeks. " : "") + "It multiplies research points directly.", out _morale);
-            var sPay = DeskUi.Stat(_frame != Frame.Wide ? "Payroll" : "Engineer payroll", () => G == null ? "" : G.S.Engineers + " × " + Game.Money(SalaryEach) + " a week. Salary is $900 × (1 + 0.12 × (skill − 4)), +3% a year. Full payroll with you and the leads: " + Game.Money(G.WeeklyPayroll()) + " a week.", out _payroll);
-            var sRp = DeskUi.Stat("Research", () => G == null ? "" : RpExplain(), out _rpNow, Theme.FsBig, Theme.Teal);
-
-            var chartBox = new VisualElement();
-            chartBox.style.marginTop = compact ? 0 : 16;
-            chartBox.style.flexGrow = 1;
-            chartBox.style.minHeight = compact ? 80 : 170;
-            _curve = new RpCurve();
-            _curve.style.flexGrow = 1;
-            _curve.style.marginLeft = 10; _curve.style.marginRight = 10; _curve.style.marginTop = compact ? 18 : 6;
-            chartBox.Add(_curve);
-            _rpTop = Kit.Dim("", Theme.FsTiny);
-            _rpTop.style.position = Position.Absolute; _rpTop.style.left = 12; _rpTop.style.top = 0;
-            _rpTop.pickingMode = PickingMode.Ignore;
-            chartBox.Add(_rpTop);
-            Kit.Tip(chartBox, () => G == null ? "" : "Research points a week against engineer headcount: 4 × heads^0.55 × skill × morale × lab" + (G.LeadIn(0) != null ? " × 1.10 Chief Engineer" : "") + ". Each extra person adds less than the last. The hatched part needs a bigger facility.");
-            _ticks = Kit.Row(0);
-            _ticks.name = "ticks";
-            _ticks.style.justifyContent = Justify.SpaceBetween;
-            _ticks.style.marginLeft = 0; _ticks.style.marginRight = 0;
-            _ticks.style.flexShrink = 0;
-
-            _nextLine = Kit.Text("", Theme.FsSmall, Theme.Text);
-            _nextLine.style.marginTop = compact ? 4 : 8;
-            _nextLine.style.flexShrink = 0;
-            _hideFormula = compact && Shell.ContentSize.y < 340;
-            _formula = Kit.Row(6);
-            _formula.style.marginTop = compact ? 4 : 8;
-            _formula.style.flexWrap = Wrap.Wrap;
-            _formula.style.flexShrink = 0;
-
-            if (!compact)
-            {
-                var card = Kit.Card(18);
-                card.style.flexGrow = 1;
-                card.Add(DeskUi.Header("Engineers", "The founder counts as one"));
-                if (_frame == Frame.Regular)
-                {
-                    // the 430 u column: the stepper on its own line, the four stats in one row under it
-                    stepper.style.alignSelf = Align.Center;
-                    card.Add(stepper);
-                    var stats = new VisualElement();
-                    stats.style.flexDirection = FlexDirection.Row;
-                    stats.style.justifyContent = Justify.SpaceBetween;
-                    stats.style.marginTop = Theme.T.Gap;
-                    stats.Add(sSkill); stats.Add(sMorale); stats.Add(sPay); stats.Add(sRp);
-                    card.Add(stats);
-                }
-                else
-                {
-                    var top = Kit.Row(18);
-                    top.Add(stepper);
-                    top.Add(Kit.Fixed(10));
-                    top.Add(sSkill); top.Add(sMorale); top.Add(sPay); top.Add(sRp);
-                    card.Add(top);
-                }
-                card.Add(chartBox);
-                card.Add(_ticks);
-                card.Add(_nextLine);
-                card.Add(_formula);
-                return card;
-            }
-
-            // Compact pane: left column (scrolls if the floor is short), right chart card
-            var pane = new VisualElement();
-            pane.style.flexGrow = 1;
-            pane.style.flexDirection = FlexDirection.Row;
-            var left = Kit.Scroll();
-            float lw = Mathf.Clamp((Shell.ContentSize.x - 2 * t.Pad) * 0.39f, 240, 300);
-            left.style.width = lw;
-            left.style.flexGrow = 0;
-            left.style.flexShrink = 0;
-            var lc = Kit.Card(18);
-            lc.Add(DeskUi.Header("Engineers", "+ you"));
-            stepper.style.alignSelf = Align.Center;
-            lc.Add(stepper);
-            var grid = new VisualElement();
-            grid.style.flexDirection = FlexDirection.Row;
-            grid.style.justifyContent = Justify.SpaceBetween;
-            grid.style.marginTop = t.Gap;
-            // one row of three, so the lab level and its Upgrade button fit above the fold; research a week is in the
-            // line under the chart (and in the top bar)
-            foreach (var c in new[] { sSkill, sMorale, sPay })
-            {
-                c.style.minHeight = t.MinTarget;   // each stat is a tap target for its tip
-                grid.Add(c);
-            }
-            lc.Add(grid);
-            left.Add(lc);
-            var lab = BuildLab(true);
-            lab.style.marginTop = t.Gap;
-            left.Add(lab);
-            pane.Add(left);
-
-            var rc = Kit.Card(18);
-            rc.style.flexGrow = 1;
-            rc.style.flexShrink = 1;
-            rc.style.minWidth = 0;
-            rc.style.marginLeft = t.Gap;
-            rc.Add(chartBox);
-            rc.Add(_ticks);
-            rc.Add(_nextLine);
-            rc.Add(_formula);
-            pane.Add(rc);
-            return pane;
-        }
-
-        private string RpExplain()
-        {
-            int heads = G.S.Engineers + 1;
-            return "Research points a week: 4 × " + heads + "^0.55 (" + (4 * Math.Pow(heads, 0.55)).ToString("0.00") + ") × skill " + (0.5 + 0.1 * G.S.Skill).ToString("0.00") + " × morale " + MoraleEff.ToString("0.00") + " × lab " + (1 + 0.05 * G.S.LabLevel).ToString("0.00") + (G.LeadIn(0) != null ? " × Chief Engineer 1.10" : "") + " = " + G.RpPerWeek().ToString("0.0") + ". Every launch also brings 10 RP of field data.";
+            var x = Kit.Chip(key, text, c);
+            x.style.marginRight = 6;
+            return x;
         }
 
         private void Step(int d)
         {
             int n = G.S.Engineers + d;
-            if (n < 0 || n > G.Facility.StaffCap) { Sfx.Error(); return; }
-            if (d > 0 && G.BelowFloor) { Sfx.Error(); Shell.Toast("Hiring is frozen while cash is below the overdraft floor.", Theme.Red, IconKind.Warn); return; }
+            if (n < 0 || n > G.Facility.StaffCap || (d > 0 && G.BelowFloor)) { Sfx.Error(); return; }
             double before = G.RpPerWeek();
             G.SetEngineers(n);
             Sfx.Tick(d > 0 ? 1.1f : 0.9f);
-            if (d < 0) Shell.Toast("One engineer leaves with " + Game.Money(4 * Defs.EngineerSalary) + " severance. RP " + before.ToString("0.0") + " → " + G.RpPerWeek().ToString("0.0") + " a week.", Theme.Warn, IconKind.Company);
+            double diff = G.RpPerWeek() - before;
             Session.Changed();
+            Reward.Pop(_team, "icons/rp", Kit.Signed(diff, "0.0") + " a week", diff >= 0 ? Theme.Lime : Theme.Warn);
+            if (d < 0) Shell.Toast("One engineer left: " + Game.Money(4 * Defs.EngineerSalary) + " paid", Theme.Warn, "icons/cash");
         }
 
-        private void RefreshEngineers()
+        // ---------------------------------------------------------------- the leads
+
+        /// <summary>One face for each lead and candidate; hired leads choose first, so no two share one.</summary>
+        private Dictionary<Lead, string> Faces()
         {
-            int e = G.S.Engineers, cap = G.Facility.StaffCap;
-            _engCount.text = e.ToString();
-            if (_shownEngineers >= 0 && _shownEngineers != e) Tween.Pulse(_engCount, 0.14f, 0.3f);
-            _shownEngineers = e;
-            _engCap.text = "of " + cap + " · " + G.Facility.Name;
-            _minus.SetEnabled(e > 0);
-            _plus.SetEnabled(e < cap && !G.BelowFloor);
-            _skill.text = G.S.Skill.ToString("0.0");
-            _morale.text = MoraleEff.ToString("0.00");
-            _morale.style.color = MoraleEff < 0.9 ? Theme.Warn : MoraleEff > 1.02 ? Theme.Lime : Theme.Text;
-            _payroll.text = Game.Money(EngineerPayAt(e)) + "/wk";
-            _rpNow.text = G.RpPerWeek().ToString("0.0") + " RP/wk";
+            var taken = new HashSet<string>();
+            var map = new Dictionary<Lead, string>();
+            foreach (var l in G.S.Leads) map[l] = ArtKeys.Lead(l.Name, taken);
+            foreach (var l in G.S.Candidates) map[l] = ArtKeys.Lead(l.Name, taken);
+            return map;
+        }
 
-            var next = NextFacility;
-            int max = Math.Max(cap, next != null ? Math.Min(next.StaffCap, cap + 8) : cap);
-            max = Math.Max(max, e);
-            var rp = new List<float>();
-            for (int n = 0; n <= max; n++) rp.Add((float)RpAt(n));
-            _curve.Set(rp, cap, e);
-            _rpTop.text = (rp[rp.Count - 1] * 1.12f).ToString("0") + " RP/wk";
-
-            var ticks = _ticks;
-            if (ticks != null && ticks.childCount != max + 1)
+        private void BuildLeads()
+        {
+            _leads.Clear();
+            _leads.style.width = LeadsW;
+            var faces = Faces();
+            var row = Row();
+            row.style.alignItems = Align.FlexStart;
+            row.style.justifyContent = Justify.SpaceAround;
+            for (int i = 0; i < Defs.LeadSeats.Length; i++)
             {
-                ticks.Clear();
-                for (int n = 0; n <= max; n++)
+                int seat = i;
+                var l = G.LeadIn(i);
+                var info = LeadInfo.Seats[i];
+                VisualElement pic;
+                if (l != null) pic = Kit.Portrait(faces[l], FaceSize, Theme.Lime, info.Icon);
+                else
                 {
-                    var t = Kit.Dim(n.ToString(), Theme.FsTiny);
-                    t.style.width = 20; t.style.unityTextAlign = TextAnchor.MiddleCenter;
-                    // narrow charts: label every other headcount so 12 u numbers never collide
-                    if (_frame == Frame.Compact && max > 10 && n % 2 == 1 && n != max) t.style.visibility = Visibility.Hidden;
-                    ticks.Add(t);
+                    pic = Kit.Portrait("people/seat_empty", FaceSize, null, info.Icon, Theme.W.CardLight);
+                    var plus = new Icon(IconKind.Plus, FaceSize * 0.36f, Theme.Amber);
+                    plus.pickingMode = PickingMode.Ignore;
+                    plus.style.position = Position.Absolute;
+                    plus.style.right = 0; plus.style.top = 0;
+                    pic.Add(plus);
                 }
+                var f = Face(pic, info.Short);
+                f.name = "lead-seat-" + i;
+                f.style.minWidth = FaceSize + 12;
+                Kit.Click(f, () => { if (G.LeadIn(seat) != null) OpenLead(seat); else OpenPicker(seat); });
+                row.Add(f);
             }
-
-            if (e < cap)
-            {
-                double add = RpAt(e + 1) - RpAt(e);
-                double pay = EngineerPayAt(e + 1) - EngineerPayAt(e);
-                _nextLine.text = _frame == Frame.Compact
-                    ? G.RpPerWeek().ToString("0.0") + " RP/week now. The next engineer adds +" + add.ToString("0.0") + " for " + Game.Money(pay) + " a week."
-                    : "The next engineer adds +" + add.ToString("0.0") + " RP/week for " + Game.Money(pay) + " a week in salary.";
-                _nextLine.style.color = Theme.Text;
-            }
-            else
-            {
-                _nextLine.text = "The " + G.Facility.Name + " is full at " + cap + " engineers." + (next != null ? " The " + next.Name + " holds " + next.StaffCap + ": the next one there would add +" + (RpAt(e + 1) - RpAt(e)).ToString("0.0") + " RP/week." : "");
-                _nextLine.style.color = Theme.Warn;
-            }
-
-            var fresh = new VisualElement();
-            fresh.style.flexDirection = FlexDirection.Row;
-            fresh.style.alignItems = Align.Center;
-            fresh.style.marginTop = _frame == Frame.Compact ? 4 : 8;
-            fresh.style.flexWrap = Wrap.Wrap;
-            fresh.style.flexShrink = 0;
-            if (_hideFormula) fresh.style.display = DisplayStyle.None;
-            _formula.parent.Insert(_formula.parent.IndexOf(_formula), fresh);
-            _formula.RemoveFromHierarchy();
-            _formula = fresh;
-            int heads = e + 1;
-            AddTerm("4 × " + heads + "^0.55", (4 * Math.Pow(heads, 0.55)).ToString("0.00"), "Headcount: " + heads + " people (" + e + " engineers and you). The 0.55 power means each one adds less than the last.");
-            AddTerm("skill", "×" + (0.5 + 0.1 * G.S.Skill).ToString("0.00"), "0.5 + 0.1 × pool skill " + G.S.Skill.ToString("0.0") + ".");
-            AddTerm("morale", "×" + MoraleEff.ToString("0.00"), "Morale multiplies research directly.");
-            AddTerm("lab", "×" + (1 + 0.05 * G.S.LabLevel).ToString("0.00"), "Lab level " + G.S.LabLevel + ": +5% a level.");
-            if (G.LeadIn(0) != null) AddTerm("chief", "×1.10", G.LeadIn(0).Name + " in the Chief Engineer seat: +10%.");
-            else AddTerm("chief", "—", "No Chief Engineer: hire one for +10% research points.", true);
-            foreach (var c in _formula.Children()) c.style.marginRight = 6;
+            _leads.Add(row);
+            _leads.Add(Kit.Spacer());
+            var all = Kit.ActionButton("All seats", null, OpenSeats);
+            all.name = "company-seats";
+            all.style.marginTop = Theme.T.GapS;
+            _leads.Add(all);
         }
 
-        private void AddTerm(string name, string value, string tip, bool faint = false)
+        private void OpenLead(int seat)
         {
-            var chip = Kit.Row(6);
-            chip.style.paddingLeft = chip.style.paddingRight = 8;
-            chip.style.height = Layout.Touch ? 32 : 26;
-            chip.style.backgroundColor = Theme.Raised;
-            Kit.Radius(chip, 6);
-            chip.style.marginBottom = 4;
-            chip.Add(Kit.Dim(name, Theme.FsTiny));
-            chip.Add(Kit.Display(value, Theme.FsSmall, faint ? Theme.TextFaint : Theme.Teal));
-            Kit.Tip(chip, () => tip);
-            _formula.Add(chip);
+            var l = G.LeadIn(seat);
+            if (l == null) return;
+            var t = Theme.T;
+            var body = Row();
+            body.style.alignItems = Align.FlexStart;
+            body.Add(Kit.Portrait(Faces()[l], t.Hero * 0.8f, Theme.Lime, LeadInfo.Seats[seat].Icon));
+            var col = new VisualElement();
+            col.style.flexGrow = 1; col.style.flexShrink = 1; col.style.minWidth = 0;
+            col.style.marginLeft = t.Pad * 1.5f;
+            var stars = Kit.PicRow("icons/star", l.Skill / 2f, 5, 26);
+            col.Add(stars);
+            col.Add(Kit.Text(LeadInfo.SeatName(seat) + ": " + LeadInfo.SeatEffect(seat, l) + ".", Theme.Fs));
+            col.Add(TraitRow(l));
+            Label v;
+            col.Add(DeskUi.PicLine("icons/cash", "Pay each week", out v, () => "$1,500 and $250 more for each skill point. Skill " + l.Skill + " of 10."));
+            v.text = Game.Money(LeadInfo.Salary(l));
+            col.Add(DeskUi.PicLine("icons/calendar", "Here since", out v));
+            v.text = Game.DateString(l.HiredWeek);
+            VisualElement sheet = null;
+            var b = Kit.ActionButton("Find another", "icons/nav_company", () => { Shell.CloseModal(sheet); OpenPicker(seat); });
+            b.style.marginTop = t.Gap;
+            b.style.alignSelf = Align.FlexStart;
+            col.Add(b);
+            body.Add(col);
+            sheet = Shell.OpenSheet(l.Name, body, 640);
         }
 
-        // ---------------------------------------------------------------- lab level
-
-        /// <summary>The lab level card. compact = stacked for the 300 u column of the Compact Engineers pane.</summary>
-        private VisualElement BuildLab(bool compact)
+        private static VisualElement TraitRow(Lead l)
         {
-            var card = Kit.Card(18);
-            card.style.flexShrink = 0;
-            var h = Kit.Row(10);
-            h.style.marginBottom = Theme.Sp(10);
-            h.Add(Kit.Caps("Lab level"));
-            h.Add(Kit.Spacer());
-            _labTitle = Kit.Dim("", Theme.FsTiny);
-            _labTitle.style.flexShrink = 1;
-            h.Add(_labTitle);
-            card.Add(h);
-            _labPips = new Pips(4, compact ? 120 : 220, 14);
-            _labLine = Kit.Text("", Theme.FsSmall, Theme.Text);
-            _labLine.style.flexShrink = 1;
-            _labLine.style.flexGrow = 1;
-            _labCost = Kit.Display("", Theme.Fs, Theme.Text, true);
-            _labBuy = Kit.Button("Upgrade", BuyLab, Kit.BtnKind.Normal, true);
-            _labBuyWrap = DeskUi.Wrap(_labBuy, () => G == null || G.S.LabLevel >= LabCap ? "" : G.CanSpend(Defs.LabCost(G.S.LabLevel)) ? "Buy lab level " + (G.S.LabLevel + 1) + " for " + Game.Money(Defs.LabCost(G.S.LabLevel)) + "." : G.BelowFloor ? "Spending is frozen while cash is below the overdraft floor." : "It would take cash below the overdraft floor.");
-            Kit.Tip(_labPips, () => G == null ? "" : "Level " + G.S.LabLevel + " of " + LabCap + ". The cap is 2 × facility tier + 2, so a bigger facility allows more.");
-            if (!Layout.Touch) Kit.Tip(_labCost, () => G == null ? "" : "Level n costs $50k × 1.35^n. Paid once.");
-            if (compact && _frame == Frame.Compact)
+            var row = Row();
+            row.style.marginTop = row.style.marginBottom = Theme.T.GapS;
+            if (string.IsNullOrEmpty(l.Trait)) return row;
+            bool active;
+            string te = LeadInfo.TraitEffect(l, out active);
+            row.Add(Kit.Chip(LeadInfo.TraitIcon(l.Trait), l.Trait));
+            var x = Kit.Dim(te + (active ? "." : ". Comes in a later update."));
+            x.style.flexShrink = 1;
+            x.style.marginLeft = 8;
+            row.Add(x);
+            return row;
+        }
+
+        /// <summary>All six seats: what each does, who sits there, or the house it needs.</summary>
+        private void OpenSeats()
+        {
+            var body = new VisualElement();
+            var faces = Faces();
+            for (int i = 0; i < LeadInfo.Seats.Length; i++)
             {
-                // phone: level, price and Upgrade share the first line so the button is on screen without scrolling
-                _labPips.style.width = 84;
-                h.style.marginBottom = 0;
-                var one = Kit.Row(8);
-                one.Add(_labPips);
-                one.Add(Kit.Spacer());
-                one.Add(_labCost);
-                one.Add(_labBuyWrap);
-                card.Add(one);
-                _labLine.style.marginTop = 4;
-                card.Add(_labLine);
-                return card;
+                var info = LeadInfo.Seats[i];
+                bool open = LeadInfo.SeatOpen(i);
+                var l = open ? G.LeadIn(i) : null;
+                var row = Row();
+                row.style.minHeight = 60;
+                row.Add(Kit.Portrait(l != null ? faces[l] : "people/seat_empty", 52, null, info.Icon));
+                var col = new VisualElement();
+                col.style.flexShrink = 1; col.style.flexGrow = 1;
+                col.style.marginLeft = 12;
+                col.Add(Kit.Strong(info.Name + (l != null ? ": " + l.Name : "")));
+                col.Add(Kit.Dim(LeadInfo.SeatEffect(i, l) + "."));
+                row.Add(col);
+                if (!open) row.Add(Kit.Chip("icons/state_lock", info.Opens > 1 ? Defs.Facilities[info.Opens - 1].Name : "Later"));
+                body.Add(row);
             }
-            if (compact)
+            Shell.OpenSheet("Lead seats", body, 640);
+        }
+
+        // ---------------------------------------------------------------- hiring
+
+        private void BuildHire()
+        {
+            _hire.Clear();
+            var t = Theme.T;
+            _hire.Add(Candidates(-1, null));
+            var foot = Row();
+            foot.style.marginTop = t.GapS + 2;
+            foot.style.flexShrink = 0;
+            foot.style.justifyContent = Justify.Center;
+            var next = Kit.Chip("icons/calendar", "");
+            _newFaces = next.Q<Label>("text");
+            foot.Add(next);
+            _hire.Add(foot);
+            foot.style.minHeight = t.MinTarget;
+            Kit.Tip(foot, () => "Three people are open to joining. New ones come every 13 weeks, next on " + Game.DateString(G.S.CandidatesRefresh) + ". Hiring is free; pay starts this week.");
+        }
+
+        /// <summary>The people who want to join; seat -1: all, else only those for that seat.</summary>
+        private VisualElement Candidates(int seat, Action after)
+        {
+            var faces = Faces();
+            var list = new List<int>();
+            for (int i = 0; i < G.S.Candidates.Count; i++) if (seat < 0 || G.S.Candidates[i].Seat == seat) list.Add(i);
+            if (list.Count == 0) return Kit.Empty("people/seat_empty", "Nobody yet. New faces soon.");
+            // the amber button goes to the most skilled person for an empty seat
+            int best = -1;
+            foreach (int i in list)
             {
-                card.Add(_labLine);
-                var row = Kit.Row(10);
-                row.style.marginTop = 6;
-                row.Add(_labPips);
-                row.Add(Kit.Spacer());
-                row.Add(_labCost);
-                card.Add(row);
-                _labBuyWrap.style.marginTop = 6;
-                _labBuy.style.flexGrow = 1;
-                _labBuyWrap.style.flexDirection = FlexDirection.Row;
-                card.Add(_labBuyWrap);
-                return card;
+                var c = G.S.Candidates[i];
+                if ((c.Seat >= Defs.LeadSeats.Length || G.LeadIn(c.Seat) != null)) continue;
+                if (best < 0 || c.Skill > G.S.Candidates[best].Skill) best = i;
             }
-            var r = Kit.Row(16);
-            r.Add(_labPips);
-            r.Add(_labLine);
-            r.Add(_labCost);
-            r.Add(_labBuyWrap);
-            card.Add(r);
+            var row = Row();
+            row.style.alignItems = Align.Stretch;
+            row.style.flexGrow = 1;
+            row.style.flexShrink = 0;
+            for (int k = 0; k < list.Count; k++)
+            {
+                var c = Candidate(list[k], faces, list[k] == best, after);
+                c.style.flexGrow = 1; c.style.flexShrink = 1; c.style.flexBasis = 0;
+                c.style.minWidth = 0;
+                if (list.Count == 1) c.style.maxWidth = 420;
+                c.style.marginLeft = k == 0 ? 0 : Theme.T.Gap;
+                row.Add(c);
+                Tween.PopIn(c, 0.22f, 0.05f * k);
+            }
+            return row;
+        }
+
+        private VisualElement Candidate(int index, Dictionary<Lead, string> faces, bool best, Action after)
+        {
+            var l = G.S.Candidates[index];
+            var t = Theme.T;
+            var info = LeadInfo.Seats[Mathf.Clamp(l.Seat, 0, LeadInfo.Seats.Length - 1)];
+            var cur = l.Seat < Defs.LeadSeats.Length ? G.LeadIn(l.Seat) : null;
+            var card = Kit.Card();
+            card.name = "candidate-" + index;
+            var top = Row();
+            float size = _narrow ? 64 : Layout.Compact ? 92 : t.CardPic;
+            top.Add(Kit.Portrait(faces[l], size, null, info.Icon));
+            var col = new VisualElement();
+            col.style.flexShrink = 1; col.style.flexGrow = 1; col.style.minWidth = 0;
+            col.style.marginLeft = _narrow ? 6 : t.Gap + 2;
+            var name = Kit.Display(_narrow ? l.Name.Split(' ')[0] : l.Name, Theme.Fs, Theme.Text, true);
+            col.Add(name);
+            col.Add(Kit.Dim(info.Short));
+            col.Add(Kit.PicRow("icons/star", l.Skill / 2f, 5, _narrow ? 14 : Layout.Compact ? 18 : 22, 1));
+            top.Add(col);
+            Kit.Tip(top, () => l.Name + ", " + LeadInfo.SeatName(l.Seat) + ", skill " + l.Skill + " of 10. " + LeadInfo.SeatEffect(l.Seat, l) + "." + (cur != null ? " Now: " + cur.Name + ", skill " + cur.Skill + "." : ""));
+            card.Add(top);
+
+            var trait = Row();
+            trait.style.minHeight = t.MinTarget;
+            trait.style.justifyContent = Justify.Center;
+            if (_narrow) { trait.Add(Kit.Pic(LeadInfo.TraitIcon(l.Trait), 24)); }
+            else trait.Add(Kit.Chip(LeadInfo.TraitIcon(l.Trait), l.Trait));
+            bool active;
+            string te = LeadInfo.TraitEffect(l, out active);
+            Kit.Tip(trait, () => l.Trait + ": " + te + (active ? "." : ". This starts in a later update."));
+            card.Add(trait);
+            card.Add(Kit.Spacer());
+
+            bool frozen = G.BelowFloor;
+            var b = Kit.ActionButton(cur == null ? "Hire" : "Swap", null, () => Hire(l, after), best ? Kit.BtnKind.Primary : Kit.BtnKind.Normal, Game.Money(LeadInfo.Salary(l)) + (_narrow ? "" : " / wk"));
+            b.name = "hire-" + index;
+            b.SetEnabled(!frozen);
+            var wrap = DeskUi.Wrap(b, () => frozen ? "No hiring while money is below the lowest allowed." : cur == null ? "Hiring is free. The price is the pay each week." : l.Name + " would take the seat of " + cur.Name + ".");
+            card.Add(wrap);
             return card;
         }
 
-        private void BuyLab()
+        private void Hire(Lead l, Action after)
         {
-            string err;
-            if (G.BuyLabLevel(out err))
+            int index = G.S.Candidates.IndexOf(l);
+            if (index < 0) return;
+            var cur = l.Seat < Defs.LeadSeats.Length ? G.LeadIn(l.Seat) : null;
+            string face = Faces()[l];
+            Action go = () =>
             {
-                Sfx.Coin();
-                _labPips.Flash = 1;
-                Tween.To(0.6f, k => { _labPips.Flash = 1 - k; _labPips.Redraw(); }, Tween.OutCubic, null, 0, _labPips);
-                Session.Changed();
-            }
-            else { Sfx.Error(); Shell.Toast(err, Theme.Red, IconKind.Warn); }
-        }
-
-        private void RefreshLab()
-        {
-            int lvl = G.S.LabLevel, cap = LabCap;
-            _labPips.Count = cap; _labPips.Filled = lvl; _labPips.Redraw();
-            _labTitle.text = "Level " + lvl + " of " + cap + " in the " + G.Facility.Name;
-            if (lvl < cap)
-            {
-                double now = G.RpPerWeek();
-                double next = Defs.RpPerWeek(G.S.Engineers + 1, G.S.Skill, MoraleEff, lvl + 1, G.LeadIn(0) != null);
-                _labLine.text = "Each level adds 5% to research. Level " + (lvl + 1) + " adds +" + (next - now).ToString("0.0") + " RP/week, for good.";
-                _labCost.text = Game.Money(Defs.LabCost(lvl));
-                _labBuyWrap.style.display = DisplayStyle.Flex;
-                _labBuy.SetEnabled(G.CanSpend(Defs.LabCost(lvl)));
-            }
-            else
-            {
-                _labLine.text = "The lab is fitted out as far as the " + G.Facility.Name + " allows. A bigger facility raises the cap.";
-                _labCost.text = "";
-                _labBuyWrap.style.display = DisplayStyle.None;
-            }
-            _shownLab = lvl;
-        }
-
-        // ---------------------------------------------------------------- facility strip
-
-        private void RebuildFacility()
-        {
-            _facility.Clear();
-            _binders.Clear();
-            var cur = G.Facility;
-            var next = NextFacility;
-            bool compact = _frame == Frame.Compact;
-            var t = Theme.T;
-
-            // current
-            var now = Kit.Col(6);
-            if (!compact) { now.style.width = _frame == Frame.Wide ? 380 : 300; now.style.flexShrink = 0; }
-            now.Add(Kit.Caps("Your facility"));
-            var nm = Kit.Row(10);
-            nm.Add(new Icon(IconKind.Home, 26, Theme.Amber));
-            nm.Add(Kit.Display(cur.Name, Theme.FsTitle, Theme.Text, true));
-            now.Add(nm);
-            var chips = ChipRow();
-            chips.Add(FacChip(cur.StaffCap + " engineers", "Room for " + cur.StaffCap + " engineers (you and your leads do not count)."));
-            chips.Add(FacChip(cur.Bays + (cur.Bays == 1 ? " research bay" : " research bays"), "Research projects that can run at once."));
-            chips.Add(FacChip(Game.Money(cur.WeeklyCost) + "/wk", cur.Tier == 1 ? "Garage rent, paid every week." : "Upkeep: 0.2% of the purchase price a week."));
-            if (compact)
-            {
-                // one line on a phone, so the move button stays on screen
-                chips.style.flexShrink = 1; chips.style.flexGrow = 1;
-                chips.style.justifyContent = Justify.FlexEnd;
-                nm.Add(chips);
-            }
-            else now.Add(chips);
-            _facility.Add(now);
-
-            if (!compact)
-            {
-                var arrow = new VisualElement();
-                arrow.style.width = _frame == Frame.Wide ? 60 : 44; arrow.style.alignItems = Align.Center; arrow.style.justifyContent = Justify.Center;
-                arrow.style.flexShrink = 0;
-                arrow.Add(new Icon(IconKind.Arrow, 28, next != null ? Theme.Amber : Theme.TextFaint));
-                _facility.Add(arrow);
-            }
-
-            if (next == null) { _facility.Add(Kit.Dim("You run the largest facility there is.")); return; }
-
-            // next
-            var nx = Kit.Col(6);
-            nx.style.flexGrow = 1;
-            nx.style.flexShrink = 1;
-            nx.style.minWidth = 0;
-            if (compact)
-            {
-                nx.style.marginTop = t.Gap; nx.style.paddingTop = t.Gap;
-                nx.style.borderTopWidth = 1; nx.style.borderTopColor = Theme.Hairline;
-            }
-            else
-            {
-                nx.style.paddingLeft = 16; nx.style.paddingRight = 16;
-                nx.style.borderLeftWidth = 1; nx.style.borderLeftColor = Theme.Hairline;
-            }
-            var nh = Kit.Row(12);
-            nh.style.flexWrap = Wrap.Wrap;
-            nh.Add(Kit.Caps("Next: " + next.Name, Theme.Amber));
-            nh.Add(Kit.Spacer());
-            nh.Add(Kit.Dim("Costs " + Game.Money(next.Cost) + " · upkeep " + Game.Money(next.WeeklyCost) + "/wk", Theme.FsTiny));
-            nx.Add(nh);
-
-            bool inSlice = G.S.Facility == 1;
-            if (inSlice)
-            {
-                double target = 1_000_000;
-                var pr = Kit.Row(10);
-                if (Layout.Touch) pr.style.minHeight = t.MinTarget;   // a tap target for its tip
-                var bar = new Kit.Bar(Theme.Lime, 10);
-                bar.style.flexGrow = 1;
-                bar.style.minWidth = 60;
-                pr.Add(bar);
-                var pl = Kit.Display("", Theme.FsSmall, Theme.Text, true);
-                pl.style.flexShrink = 1;
-                pr.Add(pl);
-                nx.Add(pr);
-                float shown = -1;
-                _binders.Add(() =>
+                string err;
+                int at = G.S.Candidates.IndexOf(l);
+                if (at >= 0 && G.HireLead(at, out err))
                 {
-                    if (bar.panel == null) return;
-                    float v = (float)Math.Min(1, G.S.Life.Revenue / target);
-                    if (Math.Abs(v - shown) > 0.0005f)
-                    {
-                        float from = Mathf.Max(0, shown);
-                        shown = v;
-                        Tween.To(0.6f, k => bar.SetValue(Mathf.Lerp(from, v, k)), Tween.OutCubic, null, 0, bar);
-                    }
-                    pl.text = Game.Money(G.S.Life.Revenue) + " of " + Game.Money(target) + (compact ? " revenue" : " lifetime revenue");
-                    bar.SetColor(v >= 1 ? Theme.Lime : Theme.Amber);
-                });
-                Kit.Tip(pr, () => "The " + next.Name + " opens once your products have earned $1M in revenue, ever. You have " + Game.Money(G.S.Life.Revenue) + ".");
-            }
-            else nx.Add(Kit.Dim("Unlock: " + next.Unlock + ". The move opens after this part of the campaign.", Theme.FsSmall));
+                    Sfx.Stamp();
+                    Shell.Toast(l.Name.Split(' ')[0] + " joined!", Theme.Lime, face);
+                    after?.Invoke();
+                    Session.Changed();
+                    if (Shell.TopModal == null) Reward.Pop(_page ? _leads : _hire, face, "Welcome!", Theme.Lime, 56);
+                }
+                else { Sfx.Error(); Shell.Toast("That did not work", Theme.Red, "icons/state_warn"); }
+            };
+            if (cur == null) { go(); return; }
+            Shell.Alert("Replace " + cur.Name + "?",
+                l.Name + " has skill " + l.Skill + ", " + cur.Name + " has " + cur.Skill + ". The pay goes from " + Game.Money(LeadInfo.Salary(cur)) + " to " + Game.Money(LeadInfo.Salary(l)) + " a week.",
+                "Replace", go, "Keep " + cur.Name.Split(' ')[0]);
+        }
 
-            var gains = ChipRow();
-            gains.Add(FacChip(cur.StaffCap + " → " + next.StaffCap + " engineers", "More room on the RP curve."));
-            gains.Add(FacChip(cur.Bays + " → " + next.Bays + " research bays", "Run more research at once."));
-            gains.Add(FacChip("Lab cap " + (2 * cur.Tier + 2) + " → " + (2 * next.Tier + 2), "More lab levels to buy."));
-            foreach (var v in Defs.Venues) if (v.MinFacility == next.Tier) gains.Add(FacChip(v.Name + " launches", "A launch venue: +" + (v.P * 100).ToString("0") + " points of launch reach for " + Game.Money(v.Cost) + "."));
-            nx.Add(gains);
-            _facility.Add(nx);
+        private void OpenPicker(int seat)
+        {
+            VisualElement card = null;
+            var body = new VisualElement();
+            var info = LeadInfo.Seats[seat];
+            var say = Row();
+            say.Add(Kit.Pic(info.Icon, 40));
+            var x = Kit.Text(info.Effect + ".", Theme.Fs);
+            x.style.marginLeft = 10; x.style.flexShrink = 1;
+            say.Add(x);
+            body.Add(say);
+            var people = Candidates(seat, () => Shell.CloseModal(card));
+            people.style.marginTop = Theme.T.Gap;
+            body.Add(people);
+            var next = Kit.Chip("icons/calendar", "New faces " + Game.DateString(G.S.CandidatesRefresh));
+            next.style.alignSelf = Align.Center;
+            next.style.marginTop = Theme.T.Gap;
+            body.Add(next);
+            card = Shell.OpenSheet(info.Name, body, 900);
+            Intro.Show("i_lead");
+        }
 
-            var act = Kit.Col(6);
-            if (compact) { act.style.marginTop = t.Gap; act.style.alignItems = Align.Stretch; }
-            else { act.style.width = _frame == Frame.Wide ? 230 : 210; act.style.flexShrink = 0; act.style.justifyContent = Justify.Center; }
+        // ---------------------------------------------------------------- the house
+
+        private void BuildHouse()
+        {
+            _house.Clear();
+            _goal = null;
+            var t = Theme.T;
+            var cur = G.Facility;
+            var next = NextHouse;
+            float pic = _narrow || _builtArea.y < 325 ? 62 : Layout.Compact ? 92 : t.CardPic + 16;
+
+            var row = Row();
+            row.style.justifyContent = Justify.Center;
+            row.Add(Face(Kit.Pic(ArtKeys.Facility(cur.Tier), pic), cur.Name));
+            if (next == null) { _house.Add(row); return; }
+            var arrow = new Icon(IconKind.Arrow, 30, Theme.Amber);
+            arrow.style.marginLeft = arrow.style.marginRight = _narrow ? 4 : t.Pad;
+            row.Add(arrow);
             string why;
             bool can = G.CanUpgradeFacility(out why);
-            var move = Kit.Button(compact || _frame == Frame.Regular ? "Move to " + next.Name : "Move to the " + next.Name, () => Move(), can ? Kit.BtnKind.Primary : Kit.BtnKind.Normal);
-            move.SetEnabled(can);
-            act.Add(move);
-            var wl = Kit.Dim(can ? "Ready. You can move in this week." : why, Theme.FsTiny);
-            wl.style.unityTextAlign = compact ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
-            act.Add(wl);
-            _binders.Add(() =>
+            bool first = G.S.Facility == 1;    // the only move this part of the game has
+            var np = Kit.Pic(ArtKeys.Facility(next.Tier), pic);
+            var nf = Face(np, next.Name);
+            if (!can) np.style.opacity = 0.55f;
+            row.Add(nf);
+            _house.Add(row);
+
+            var gains = Row();
+            gains.style.justifyContent = Justify.Center;
+            gains.style.marginTop = t.GapS;
+            gains.Add(Chip("icons/nav_company", cur.StaffCap + "→" + next.StaffCap, Theme.Lime));
+            gains.Add(Chip("research/bay_busy", cur.Bays + "→" + next.Bays, Theme.Lime));
+            if (!_narrow) gains.Add(Chip(ArtKeys.LabLevel(3), (2 * cur.Tier + 2) + "→" + (2 * next.Tier + 2), Theme.Lime));
+            var tip = new VisualElement();
+            tip.style.minHeight = t.MinTarget;
+            tip.style.justifyContent = Justify.Center;
+            tip.Add(gains);
+            Kit.Tip(tip, () => "More engineers, more desks and more lab levels.");
+            _house.Add(tip);
+
+            if (first)
             {
-                string w;
-                bool c = G.CanUpgradeFacility(out w);
-                wl.text = c ? "Ready. You can move in this week." : w;
-            });
+                _goal = new Kit.PicProgress("icons/stat_sales", Theme.Amber, "");
+                _goal.style.minHeight = 28;
+                if (G.S.Life.Revenue >= 1e6) _goal.SetColor(Theme.Lime);
+                _house.Add(_goal);
+            }
+            _house.Add(Kit.Spacer());
+            var act = Row();
+            act.style.marginTop = t.GapS;
+            var move = Kit.ActionButton(can || first ? "Move" : "Later", can ? null : "icons/state_lock", Move, can ? Kit.BtnKind.Primary : Kit.BtnKind.Normal, first ? Game.Money(next.Cost) : null);
+            move.name = "company-move";
+            move.style.flexGrow = 1;
+            move.SetEnabled(can);
+            var wrap = DeskUi.Wrap(move, () => { string w; return G.CanUpgradeFacility(out w) ? "" : first ? w + "." : "The next house comes in a later update."; });
+            wrap.style.flexGrow = 1;
+            act.Add(wrap);
+            act.Add(Kit.Why(OpenHouseSheet));
+            _house.Add(act);
             if (can) Tween.Pulse(move, 0.05f, 0.5f);
-            _facility.Add(act);
-            Tween.FadeIn(_facility, 0.25f);
         }
 
-        /// <summary>A wrapping row: the chips carry their own right margin, so a wrapped line is not indented.</summary>
-        private static VisualElement ChipRow()
+        private void OpenHouseSheet()
         {
-            var r = new VisualElement();
-            r.style.flexDirection = FlexDirection.Row;
-            r.style.alignItems = Align.Center;
-            r.style.flexWrap = Wrap.Wrap;
-            return r;
-        }
-
-        private VisualElement FacChip(string text, string tip)
-        {
-            var c = Kit.Chip(text, Theme.TextDim);
-            if (Layout.Touch) c.style.height = 32;   // read-only chips that open their tip on tap
-            c.style.marginBottom = 4; c.style.marginRight = 8;
-            Kit.Tip(c, () => tip);
-            return c;
+            var cur = G.Facility;
+            var next = NextHouse;
+            var body = new VisualElement();
+            Label v;
+            body.Add(DeskUi.PicLine(ArtKeys.Facility(cur.Tier), cur.Name + (cur.Tier == 1 ? ", rent" : ", upkeep"), out v, null, 48));
+            v.text = Game.Money(cur.WeeklyCost) + " / wk";
+            if (next != null)
+            {
+                body.Add(DeskUi.PicLine(ArtKeys.Facility(next.Tier), next.Name + ", upkeep", out v, null, 48));
+                v.text = Game.Money(next.WeeklyCost) + " / wk";
+                body.Add(DeskUi.PicLine("icons/cash", "Price", out v)); v.text = Game.Money(next.Cost);
+                body.Add(DeskUi.PicLine("icons/stat_sales", "It opens at", out v)); v.text = next.Unlock;
+                body.Add(DeskUi.PicLine("icons/nav_company", "Engineers", out v)); v.text = cur.StaffCap + " → " + next.StaffCap;
+                body.Add(DeskUi.PicLine("research/bay_busy", "Research desks", out v)); v.text = cur.Bays + " → " + next.Bays;
+                body.Add(DeskUi.PicLine(ArtKeys.LabLevel(3), "Lab levels", out v)); v.text = (2 * cur.Tier + 2) + " → " + (2 * next.Tier + 2);
+                for (int i = 0; i < Defs.Venues.Length; i++)
+                    if (Defs.Venues[i].MinFacility == next.Tier)
+                    {
+                        body.Add(DeskUi.PicLine(ArtKeys.Venue(i), "New show: " + Defs.Venues[i].Name, out v, null, 48));
+                        v.text = Game.Money(Defs.Venues[i].Cost);
+                    }
+            }
+            Shell.OpenSheet("Your house", body, 560);
         }
 
         private void Move()
         {
             int from = G.S.Facility;
             string err;
-            if (!G.UpgradeFacility(out err)) { Sfx.Error(); Shell.Toast(err, Theme.Red, IconKind.Warn); return; }
+            if (!G.UpgradeFacility(out err)) { Sfx.Error(); Shell.Toast(Words.Short(err), Theme.Red, "icons/state_warn"); return; }
             Session.Changed();
             TierUp.Play(Shell, from, G.S.Facility, null);
+        }
+
+        // ---------------------------------------------------------------- the lab shelf
+
+        private void BuildLab()
+        {
+            _lab.Clear();
+            var t = Theme.T;
+            int lvl = G.S.LabLevel, cap = LabCap;
+            float total = _builtArea.x - 2 * t.Pad;
+            float w = Mathf.Floor(total * (_narrow ? 0.42f : 0.44f));
+            _lab.style.width = w;
+            float inner = w - 2 * t.CardPad;
+            int perRow = cap <= 4 ? (Layout.Compact ? 2 : 4) : cap <= 6 ? 3 : 6;
+            float pic = Mathf.Clamp(Mathf.Floor(inner / perRow) - 12, 36, Layout.Compact ? (_builtArea.y < 325 ? 56 : cap <= 4 ? 70 : 62) : t.CardPic);
+
+            var shelf = new VisualElement();
+            shelf.style.flexDirection = FlexDirection.Row;
+            shelf.style.flexWrap = Wrap.Wrap;
+            shelf.style.justifyContent = Justify.Center;
+            for (int i = 1; i <= cap; i++)
+            {
+                bool own = i <= lvl, next = i == lvl + 1;
+                var cell = new VisualElement();
+                cell.style.width = pic + 6; cell.style.height = pic + 6;
+                cell.style.marginLeft = cell.style.marginRight = 3;
+                cell.style.marginBottom = 4;
+                cell.style.alignItems = Align.Center;
+                cell.style.justifyContent = Justify.Center;
+                Kit.Radius(cell, 14);
+                cell.style.backgroundColor = ArtKeys.LabLevelGold(i) ? ArtKeys.Money : own || next ? Theme.W.CardLight : Theme.Well;
+                if (next) Kit.Border(cell, Theme.W.Accent, 3);
+                var p = Kit.Pic(ArtKeys.LabLevel(i), pic - 4);
+                p.style.opacity = own ? 1 : next ? 0.8f : 0.35f;
+                cell.Add(p);
+                if (!next)
+                {
+                    var c = Kit.Pic(own ? "icons/state_ok" : "icons/state_lock", 20);
+                    c.style.position = Position.Absolute;
+                    c.style.right = -3; c.style.bottom = -3;
+                    cell.Add(c);
+                }
+                shelf.Add(cell);
+            }
+            Kit.Tip(shelf, () => "Lab level " + G.S.LabLevel + " of " + LabCap + ". Each level adds 5% to research for good. A bigger house has room for 2 more.");
+            _lab.Add(shelf);
+            _lab.Add(Kit.Spacer());
+
+            var row = Row();
+            row.style.marginTop = t.GapS;
+            if (lvl < cap)
+            {
+                double cost = Defs.LabCost(lvl);
+                double gain = Defs.RpPerWeek(G.S.Engineers + 1, G.S.Skill, MoraleEff, lvl + 1, G.LeadIn(0) != null) - G.RpPerWeek();
+                bool can = G.CanSpend(cost);
+                row.Add(Chip("icons/rp", "+" + gain.ToString("0.0"), Theme.Lime));
+                string s;
+                bool moveIsAmber = G.CanUpgradeFacility(out s);
+                var b = Kit.ActionButton(_narrow ? "Buy" : "Upgrade", null, BuyLab, can && !moveIsAmber && !_page ? Kit.BtnKind.Primary : Kit.BtnKind.Normal, Game.Money(cost));
+                b.name = "company-lab-buy";
+                b.SetEnabled(can);
+                var wrap = DeskUi.Wrap(b, () => can ? "" : "Not enough money.");
+                wrap.style.flexGrow = 1;
+                row.Add(wrap);
+            }
+            else row.Add(Chip("icons/state_ok", "Full lab", Theme.Lime));
+            _lab.Add(row);
+        }
+
+        private void BuyLab()
+        {
+            string err;
+            if (!G.BuyLabLevel(out err)) { Sfx.Error(); Shell.Toast(Words.Short(err), Theme.Red, "icons/state_warn"); return; }
+            int lvl = G.S.LabLevel;
+            Sfx.Coin();
+            Session.Changed();
+            Reward.Pop(_lab, ArtKeys.LabLevel(lvl), "+5%", Theme.Lime, 56);
+        }
+
+        // ---------------------------------------------------------------- "?": points and people
+
+        /// <summary>Where the points come from, and how much each extra engineer adds (the curve bends, the hatched part needs a bigger house).</summary>
+        private void OpenTeamSheet()
+        {
+            var body = new VisualElement();
+            _curveParts = new ResearchRpCard();
+            _curveParts.Apply(ResearchModel.Simulate(G));
+            body.Add(_curveParts);
+            var well = Kit.Well(10);
+            well.style.marginTop = Theme.T.Gap;
+            _curve = new RpCurve();
+            _curve.style.height = Layout.Compact ? 150 : 200;
+            _curve.style.marginLeft = _curve.style.marginRight = 10;
+            well.Add(_curve);
+            var ends = Row();
+            ends.style.justifyContent = Justify.SpaceBetween;
+            int max = CurveMax();
+            ends.Add(Kit.Chip("people/founder", "only you"));
+            ends.Add(Kit.Chip("icons/nav_company", max + " engineers"));
+            well.Add(ends);
+            body.Add(well);
+            var line = Kit.Dim("Points a week for each team size. Every new engineer adds a little less.");
+            line.style.marginTop = 6;
+            body.Add(line);
+            Label v;
+            body.Add(DeskUi.PicLine("icons/fx_skill", "Team skill", out v, () => "The average of you and your engineers, 1 to 10. New people bring " + NewHireSkill.ToString("0.0") + " this year."));
+            v.text = G.S.Skill.ToString("0.0");
+            body.Add(DeskUi.PicLine("icons/cash", "Everyone's pay", out v, () => "An engineer earns $900 a week at skill 4, 12% more per skill point, and 3% more every year."));
+            v.text = Game.Money(G.WeeklyPayroll()) + " / wk";
+            FillCurve();
+            Shell.OpenSheet("Your team", body, 640);
+            _curve.Animate();
+            Intro.Show("i_why");
+        }
+
+        private int CurveMax()
+        {
+            var next = NextHouse;
+            int cap = G.Facility.StaffCap;
+            return Math.Max(G.S.Engineers, next != null ? Math.Min(next.StaffCap, cap + 8) : cap);
+        }
+
+        private void FillCurve()
+        {
+            if (_curve == null) return;
+            var rp = new List<float>();
+            for (int n = 0; n <= CurveMax(); n++) rp.Add((float)RpAt(n));
+            _curve.Set(rp, G.Facility.StaffCap, G.S.Engineers);
         }
     }
 }

@@ -73,10 +73,10 @@ namespace DeviceForge.Client.Screens
             string note = null;
             if (!existed)
             {
-                note = d.Name + " starts as a copy of " + p.Name + ". Improve it before you build.";
+                note = "A copy of " + p.Name + ". Make it better, then build it.";
                 int clear = g.CooldownEnds(d.PlannedPrice);
                 if (clear > g.S.Week)
-                    note += " Reviews mark down a second " + Defs.BandNames[(int)Market.BandOf(d.PlannedPrice, g.Year)] + " phone until " + SuccessorFlow.Month(clear) + ".";
+                    note += " Testers want a break from this kind of phone until " + SuccessorFlow.Month(clear) + ".";
             }
             ShowBench(d, note);
             return d;
@@ -103,22 +103,22 @@ namespace DeviceForge.Client.Screens
                 change(d);
                 _hint = MakeHint(d.Id, before, d, d.Clone(), label);
                 _hint.Before = before;
-                note = d.Name + ": " + what + ", est " + g.RateNow(d, d.PlannedPrice).R.ToString("0.0") + " (was " + g.RateNow(before, before.PlannedPrice).R.ToString("0.0") + "). "
-                    + NewWarning(g.Evaluate(before), g.Evaluate(d)) + (Layout.Safe.width < 720 ? "" : "White ticks: the old values. ") + "Undo takes it back.";   // the smallest board has room for four lines (Specs explains the ticks)
+                note = "Now " + what + ". Stars: " + g.RateNow(before, before.PlannedPrice).R.ToString("0.0") + " to " + g.RateNow(d, d.PlannedPrice).R.ToString("0.0") + ". "
+                    + NewWarning(g.Evaluate(before), g.Evaluate(d));
             }
             else if (change != null)
             {
                 DraftFix fit;
                 var controls = new List<BenchControl>();
                 var target = OnDraft(g, p.Design, change, d, controls, out fit);
-                note = d.Name + " opens as you left it. ";
+                note = "Still as you left it. ";
                 if (fit == DraftFix.Has) note += "It has this change already.";
-                else if (fit == DraftFix.NoGain) note += "As it is now, this change would not lift its score.";
+                else if (fit == DraftFix.NoGain) note += "This change would not lift its score.";
                 else
                 {
                     _hint = new BenchHint { DesignId = d.Id, Label = label, Target = target, Base = d.Clone() };
                     _hint.Controls.AddRange(controls);
-                    note += "Amber notches: where " + what + " would land.";
+                    note += "The amber marks show what " + what + " would do.";
                 }
             }
             ShowBench(d, note);
@@ -159,8 +159,8 @@ namespace DeviceForge.Client.Screens
         /// <summary>A sentence about a warning the change brings with it, or "".</summary>
         private static string NewWarning(BenchResult before, BenchResult after)
         {
-            if (after.ThrottleFactor < before.ThrottleFactor) return "It runs hot now: the chip slows to " + (after.ThrottleFactor * 100).ToString("0") + "%. ";
-            if (after.HotSpots > before.HotSpots) return "It runs warmer: " + (after.HotSpots == 1 ? "one hot spot" : after.HotSpots + " hot spots") + " to watch. ";
+            if (after.ThrottleFactor < before.ThrottleFactor) return "It runs hot now and the chip slows down. ";
+            if (after.HotSpots > before.HotSpots) return "It has a hot spot now. ";
             return "";
         }
 
@@ -261,17 +261,17 @@ namespace DeviceForge.Client.Screens
             if (h == null || h.Shown) return;
             h.Shown = true;
             if (h.Controls.Count == 0) return;
-            _issuesOpened.Add(h.DesignId);   // the suggestion comes first: a red issue does not take the panel over
             VisualElement first = null;
+            int tab = TabBody;
             var glow = new List<VisualElement>();
             foreach (var c in h.Controls)
             {
                 var e = ControlFor(c);
                 if (e == null) continue;
                 glow.Add(e);
-                if (first == null && e != _btnAuto) first = e;
+                if (first == null && e != _btnAuto) { first = e; tab = TabOf(c); }
             }
-            if (first != null && _compactTabs != null) SelectTab(TabShell);
+            if (first != null) SelectTab(tab);
             // after the slide-in and the layout of a page that was hidden
             Root.schedule.Execute(() =>
             {
@@ -289,15 +289,26 @@ namespace DeviceForge.Client.Screens
                 case BenchControl.Width: return _stW;
                 case BenchControl.Height: return _stH;
                 case BenchControl.Thickness: return _stT;
-                case BenchControl.Input: return _input;
+                case BenchControl.Input: return _inputRow;
                 case BenchControl.Screen: return _stDiag;
-                case BenchControl.Clock: return _stClock;
                 case BenchControl.Price: return _stPrice;
-                case BenchControl.Soc: return _tiers[0];
-                case BenchControl.Radio: return _tiers[1];
-                case BenchControl.Display: return _tiers[2];
-                case BenchControl.Cells: return _tiers[3];
+                case BenchControl.Clock: case BenchControl.Soc: return _bin.TileOf((int)PartKind.Soc);
+                case BenchControl.Radio: return _bin.TileOf((int)PartKind.Radio);
+                case BenchControl.Cells: return _bin.TileOf(BenchBin.Battery);
+                case BenchControl.Display: return _displayTile;
                 default: return _btnAuto;
+            }
+        }
+
+        /// <summary>The page a control is on.</summary>
+        private static int TabOf(BenchControl c)
+        {
+            switch (c)
+            {
+                case BenchControl.Input: case BenchControl.Screen: case BenchControl.Display: return TabScreen;
+                case BenchControl.Price: return TabCheck;
+                case BenchControl.Clock: case BenchControl.Soc: case BenchControl.Radio: case BenchControl.Cells: return TabParts;
+                default: return TabBody;
             }
         }
     }

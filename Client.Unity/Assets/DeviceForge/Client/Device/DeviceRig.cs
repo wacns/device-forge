@@ -378,6 +378,9 @@ namespace DeviceForge.Client
             };
         }
 
+        /// <summary>World-space middle of the power key on the top edge.</summary>
+        public Vector3 PowerKey { get { return Pivot.TransformPoint(P(Layout.AntennaX > Layout.W * 0.5f ? Layout.W * 0.3f : Layout.W * 0.7f, -0.6f, 0)); } }
+
         private static void SetLayer(Transform t, int layer)
         {
             t.gameObject.layer = layer;

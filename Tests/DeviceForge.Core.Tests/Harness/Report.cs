@@ -78,6 +78,12 @@ namespace DeviceForge.Core.Tests.Harness
             rep.Add("T5", "Bankrupt by end 2002: careless / greedy / cautious / random", P(car) + " / " + P(gr) + " / " + P(ca) + " / " + P(ra), "15-35% / <3% / <3% / <30%",
                 car >= 0.15 && car <= 0.35 && gr < 0.03 && ca < 0.03 && ra < 0.30);
 
+            // over-ordering has to hurt somewhere: the same bot, ordering more and more
+            var over = new List<string>();
+            foreach (double times in new[] { 3.0, 3.5, 4.0 })
+                over.Add("x" + times.ToString("0.0") + " " + P(Runner.PlayMany(BotKind.Careless, Math.Min(200, seeds), 1000, p => p.OrderMult = times).Count(r => r.Bankrupt) / (double)Math.Min(200, seeds)));
+            rep.Add("T5*", "Careless bot ordering 3 / 3.5 / 4 x its forecast: bankrupt", string.Join(" / ", over), "(diagnostic)", true);
+
             // ---- T6 focus group
             var player = all.SelectMany(r => r.Launch.Where(l => l.Owner < 0 && l.EstWidth > 0)).ToList();
             double inside = player.Count > 0 ? player.Count(l => Math.Abs(l.R - l.EstMid) <= l.EstWidth + 1e-9) / (double)player.Count : 0;

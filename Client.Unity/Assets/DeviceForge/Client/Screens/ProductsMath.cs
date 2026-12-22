@@ -44,7 +44,7 @@ namespace DeviceForge.Client.Screens
             double refP = Market.Ref((Band)b, Market.YearOf(week));
             double loyalty = p.Owner < 0 ? g.S.Loyalty[b] : g.S.Rivals[p.Owner].Loyalty[b];
             int age = week - p.LaunchWeek;
-            double handicap = Math.Abs(p.Band - b) == 1 ? Defs.SpilloverHandicap : 0;
+            double handicap = g.BandHandicap(p, b, price);
             return 0.9 * (reff - 5.5) - e * Math.Log(Math.Max(1, price) / refP) + loyalty + Fresh(age) + p.Bundle - handicap;
         }
 
@@ -54,22 +54,7 @@ namespace DeviceForge.Client.Screens
         /// </summary>
         public static double UnitsAtPrice(Game g, Product p, double price)
         {
-            double reff = p.Reff;
-            if (p.Review != null)
-            {
-                var band = (Band)p.Band;
-                int missing = Rating.MissingMustHaves(p.Design, g.Evaluate(p.Design), band, g.Year, null);
-                reff = Rating.ShelfAppeal(p.Review, p.Axis, price, band, g.FracYear, g.Medians(band), g.ValueMedian(band), missing);
-            }
-            int week = g.S.Week;
-            double total = 0;
-            for (int b = 0; b < 3; b++)
-            {
-                if (Math.Abs(p.Band - b) > 1) continue;
-                double w = Math.Max(0.0001, p.A) * Math.Exp(Utility(g, p, b, week, price, reff));
-                total += Demand(b, week) * w / (w + Rest(g, p, b, week));
-            }
-            return total;
+            return g.UnitsAtPrice(p, price);
         }
 
         /// <summary>
@@ -99,7 +84,6 @@ namespace DeviceForge.Client.Screens
             foreach (var p in g.S.Products)
             {
                 if (p == own || !g.OnSale(p) || p.LaunchWeek > week) continue;
-                if (Math.Abs(p.Band - b) > 1) continue;
                 rest += Weight(g, p, b, week);
             }
             return rest;
@@ -111,7 +95,6 @@ namespace DeviceForge.Client.Screens
             double total = 0;
             for (int b = 0; b < 3; b++)
             {
-                if (Math.Abs(p.Band - b) > 1) continue;
                 double w = Weight(g, p, b, week);
                 total += Demand(b, week) * w / (w + Rest(g, p, b, week));
             }
@@ -122,7 +105,6 @@ namespace DeviceForge.Client.Screens
         public static double LostTo(Game g, Product own, Product rival, int week)
         {
             int b = own.Band;
-            if (Math.Abs(rival.Band - b) > 1) return 0;
             double a = Weight(g, own, b, week);
             double rest = Rest(g, own, b, week);
             double wj = Weight(g, rival, b, week);
@@ -133,14 +115,16 @@ namespace DeviceForge.Client.Screens
         /// <summary>The live shelf-appeal parts that move week to week (Q, V, M), as Rating.ShelfAppeal computes them.</summary>
         public static void ShelfTerms(Game g, Product p, out double q, out double v, out double m)
         {
-            var band = (Band)p.Band;
-            var omega = Market.Omega(band, g.FracYear);
-            double qx = Rating.Qx(p.Axis, g.Medians(band), omega);
+            // judged as Sales does: by the buyers at its price, held inside the band it was launched in
+            var own = (Band)p.Band;
+            var shelf = g.ShelfAt(Math.Max(Market.Lo(own, g.Year), Math.Min(Market.Hi(own, g.Year), p.Price)));
+            double qx = Rating.Qx(p.Axis, shelf.Medians, shelf.Omega);
             q = Rating.Clamp(1.5 * Math.Log(Math.Max(1e-6, qx), 2), -2, 1.5);
-            double vm = g.ValueMedian(band);
-            double x = vm > 0 && p.Price > 0 ? (qx / p.Price) / vm : 1;
+            double x = shelf.ValueMedian > 0 && p.Price > 0 ? (qx / p.Price) / shelf.ValueMedian : 1;
             v = Rating.Clamp(2 * Math.Tanh(1.5 * (x - 1)), -2, 2);
-            int missing = Rating.MissingMustHaves(p.Design, g.Evaluate(p.Design), band, g.Year, null);
+            var b = g.Evaluate(p.Design);
+            double missing = Rating.MissingMustHaves(p.Design, b, shelf.Band, g.Year, null);
+            if (shelf.OtherShare > 0) missing += shelf.OtherShare * (Rating.MissingMustHaves(p.Design, b, (Band)shelf.OtherBand, g.Year, null) - missing);
             m = Math.Max(-1.8, -0.6 * missing);
         }
 
@@ -378,7 +362,7 @@ namespace DeviceForge.Client.Screens
             var rivals = new List<SalesTerm>();
             foreach (var rp in g.S.Products)
             {
-                if (rp.Owner < 0 || !g.OnSale(rp) || rp.LaunchWeek <= r.PeakWeek || Math.Abs(rp.Band - band) > 1) continue;
+                if (rp.Owner < 0 || !g.OnSale(rp) || rp.LaunchWeek <= r.PeakWeek) continue;
                 double lost = ProductsMath.LostTo(g, p, rp, r.LastWeek);
                 if (lost < 1) continue;
                 rivals.Add(new SalesTerm
@@ -404,7 +388,7 @@ namespace DeviceForge.Client.Screens
                 }
                 shelfTerm.Units = shelfUnits - used;
                 shelfTerm.Name = rivals.Count > 0 ? "Rest of the shelf" : "Rival shelf";
-                shelfTerm.Why = "Every other product listed in or next to " + Defs.BandNames[band] + ", and the price cuts, awareness and ageing of those already there.";
+                shelfTerm.Why = "Every other product near " + Defs.BandNames[band] + ", and the price cuts, awareness and ageing of those already there.";
                 r.Terms.Add(shelfTerm);
             }
             else

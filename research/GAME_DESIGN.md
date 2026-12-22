@@ -148,7 +148,7 @@ Each part adds points to one or two of five **axes**:
 | BUILD | Alloy Violet `#A47CFF` | Shell, thinness, mass, screen-to-body (E2 on) |
 | FEATURES | Lime `#9BD94C` | Radio (70%), camera, audio, extras, input, firmware |
 
-**Per-axis quality.** For each axis k, `r_k = min(2.0, a_k / Med_k,s)`. Here a_k is the device's axis points, and Med_k,s is the median of axis k over products launched in segment s in the last 52 weeks, the player's and rivals' together. The segment's **ideal weights** ω_k,s sum to 1. The **quality index** is `qx = Σ ω_k × r_k`, and the bench shows **Score index = 100 × qx** (100 means "at the segment median on what it values"). The 2.0 cap per axis stops one huge axis from carrying the device. (builder call) Each design carries a planned price, which defaults to the Ref of its target band, and the bench scores it against the band that price falls in. The Launch modal edits the same price.
+**Per-axis quality.** For each axis k, `r_k = min(2.0, a_k / Med_k,s)`. Here a_k is the device's axis points, and Med_k,s is the median of axis k over products launched in segment s in the last 52 weeks, the player's and rivals' together. The segment's **ideal weights** ω_k,s sum to 1. The **quality index** is `qx = Σ ω_k × r_k`, and the bench shows **Score index = 100 × qx** (100 means "at the segment median on what it values"). The 2.0 cap per axis stops one huge axis from carrying the device. STAMINA levels off sooner: above the median it counts as 1 + 0.5 × tanh((r − 1) / 0.5), so never more than 1.5. (builder call) Each design carries a planned price, which defaults to the Ref of its target band, and the bench scores it against the buyers at that price (§7.2, "Between two bands"). The Launch modal edits the same price.
 
 **Decision:** per-axis ratios replace the depth draft's single summed S against one bar. PERF grows faster than STAMINA or BUILD, so a summed bar turns into a processor contest. The per-axis version keeps 2000 and 2030 devices on one readable scale.
 
@@ -203,6 +203,7 @@ The **Process** track is the efficient lever. Each tier multiplies SoC heat and 
 - **Cooling** C = 0.010 W/cm² × outer surface × shell factor + thermal sheet bonus. A 50 × 115 × 18 mm ABS body gives 174 cm² × 0.010 × 0.8 = 1.40 W.
 - **Mass** g = shell (~~0.9~~ **0.20 g/cm²** for ABS (builder call): 0.9 would make Pip 1's shell alone 157 g and cut its BUILD by about 18%, contradicting §5.6) + parts + 18 g/Wh (NiMH) or 7 g/Wh (Li-ion). BUILD loses 1% per 5 g above the band's comfort mass: Value 140 g, Mainstream 120 g, Flagship 110 g in 2000, each falling 2 g a year.
   - (builder call) Part masses: SoC 2 g, radio 4 g, display 0.4 g/cm², camera 3 g, audio 2 g, extras as in §5.3, keypad full 6 g / compact 5 g / slider 8 g, firmware 0. The penalty is continuous: mass factor = max(0.5, 1 − 0.002 × max(0, mass − comfort)).
+- **Volume** cm³ = W × H × T. Above what a pocket takes (127 / 120 / 110 cm³ in Value / Mainstream / Flagship) the rating loses 0.025 per cm³, at most 1.5 (§8.1, C). This is what makes a big body a trade-off.
 - **Outer surface** (builder call) is the bounding box, 2 × (WH + WT + HT) in cm², ignoring corner radius (50 × 115 × 18 mm gives 174 cm²).
 - **BUILD** = shell points × (1 + 0.04 × (T_ref − T)), with T_ref = 20 mm until 2006, then −1 mm a year to a floor of 7 mm.
   - (builder call) Full composition: BUILD = (shell points + any other BUILD part points, such as the thermal sheet) × thinness factor × mass factor × the all-axis multipliers. From E2, **screen-to-body** STB = display area ÷ (W × H).
@@ -440,7 +441,7 @@ D_seg(t) is potential buyers per week in segment s:
 
 | Category | Unlock | D0 (buyers/wk) | G | k | y_mid | Mix V/M/F at unlock → keyframe |
 |---|---|---|---|---|---|---|
-| Handset | 2000 | 36,000 | 6.0 | 0.45 | 2008 | 45/40/15 → 35/40/25 (2012) → 33/40/27 (2024) |
+| Handset | 2000 | 38,000 | 6.0 | 0.45 | 2008 | 45/40/15 → 35/40/25 (2012) → 33/40/27 (2024) |
 | Media Player | 2002 | 12,000 | 3.0 | 0.6 | 2006 | 30/50/20; declines from 2011 |
 | Tablet | 2010 | 20,000 | 3.5 | 0.7 | 2013 | 30/45/25 |
 | Watch | 2015 | 15,000 | 3.0 | 0.6 | 2019 | 35/40/25 |
@@ -448,11 +449,11 @@ D_seg(t) is potential buyers per week in segment s:
 | Console | 2021 | 8,000 | 1.8 | 0.5 | 2024 | 20/50/30 |
 | AR Glasses | 2027 | 3,000 | 8.0 | 0.6 | 2032 | 10/40/50 |
 
-Handset Mainstream in 2000 is 36,000 × 0.40 = **14,400 buyers a week**.
+Handset Mainstream in 2000 is 38,000 × 0.40 = **15,200 buyers a week**.
 
 ### 7.2 Price bands and per-axis medians
 
-Bands are nominal USD, inflated 2% a year. A product is listed in its own band, and also in each adjacent band with a −1.2 utility handicap (spillover).
+Bands are nominal USD, inflated 2% a year. A product is listed in its own band, and is also seen in the neighbouring band with a utility handicap of up to −1.2 (spillover).
 
 | Category (year) | Value | Mainstream | Flagship | Ref V / M / F |
 |---|---|---|---|---|
@@ -468,7 +469,7 @@ Bands are nominal USD, inflated 2% a year. A product is listed in its own band, 
 |---|---|---|---|---|
 | Value | .12 / .14 / .30 / .14 / .30 | .12 / .20 / .28 / .12 / .28 | .14 / .22 / .26 / .12 / .26 | 14 / 15 / 30 / 14 / 28 |
 | Mainstream | .16 / .18 / .26 / .14 / .26 | .16 / .24 / .22 / .16 / .22 | .18 / .24 / .20 / .16 / .22 | 24 / 26 / 36 / 18 / 38 |
-| Flagship | .20 / .22 / .18 / .20 / .20 | .22 / .24 / .14 / .20 / .20 | .22 / .24 / .14 / .18 / .22 | 44 / 46 / 42 / 40 / 56 |
+| Flagship | .20 / .22 / .18 / .20 / .20 | .22 / .24 / .14 / .20 / .20 | .22 / .24 / .14 / .18 / .22 | 40 / 42 / 42 / 24 / 48 |
 
 These **trend** shifts appear on the Market board a year ahead ("SCREEN weight +6 points by 2008").
 
@@ -481,7 +482,9 @@ These **trend** shifts appear on the Market board a year ahead ("SCREEN weight +
 - Live V uses each counted product's launch qx and its current price.
 - Non-Handset categories use g^(y − unlock year) against their own Med0.
 
-(builder call) **Spillover.** In an adjacent band a product keeps its own-band R_eff, uses that band's e_s and Ref_s, and takes the −1.2 handicap.
+**Between two bands.** Buyers do not change at a dollar line. Between the reference prices of two neighbouring bands (on a log scale) a phone is judged partly by each: medians, ω, the value median, comfort mass, pocket size, loyalty, cooldown, expectation and must-haves all slide. At $149 the starter phone is judged 92% as Mainstream and 8% as Value. No $1 step moves a rating by more than 0.15 (tested), and a cheaper price never lowers V. A dearer band never expects less than a cheaper one. The band's name still changes at the edge.
+
+(builder call) **Spillover.** A product keeps one R_eff in every band and uses each band's e_s and Ref_s. The handicap slides with the price: 0 within 0.3 of a band's place on the price scale (Value 0, Mainstream 1, Flagship 2), 1.2 from 0.7 on, and out of sight beyond 1.
 
 ### 7.3 Utility and share (awareness counted once)
 
@@ -544,7 +547,7 @@ Four rivals at the start (the slice has three), and seven by 2021 through entran
 1. **Band** = argmax of weight × opportunity, where opportunity = D_b × (1 − leader share in b) / (1 + own products in b).
 2. **Tech** = on each track, the world frontier tier at (now − lag).
 3. **Design**: a greedy designer on the player's bench model buys points in order of ω-weighted points per dollar until qx reaches ambition × N(1, 0.06), then runs auto-arrange and the fit rules.
-4. **Price** = clamp(cost × markup, band), lowered toward the personality's value floor (x ≥ 1.1 Kobbel, 1.0 Echoline, 0.85 others), never below cost × 1.15.
+4. **Price** = clamp(cost × markup, band), lowered toward the personality's value floor (x ≥ 1.1 Kobbel, 1.0 Echoline, 0.85 others), never below cost × 1.34 (rivals keep 75% of the price, so they break even at 1.333).
 5. **Marketing**: launch tier and spend by personality, scaled by the rival's cash.
 
 **Reactions** (checked weekly; cooldown per rival = 8 weeks × (1 − meter/200)):
@@ -559,7 +562,7 @@ Four rivals at the start (the slice has three), and seven by 2021 through entran
 - **Starting products.** At New Game each rival's 2 starting products are generated by the rival designer from t1 parts against Med0. They have launch weeks spread over the 26 weeks before start, and their A is seeded at 0.35–0.55.
 - **Money.** Starting cash: Kobbel $3M, Vantine $5M, Echoline $3M, Ostrel $4M; entrants bring 2 × their first-year tooling and marketing. Weekly overhead is $8k + 1.5% of trailing-52-week revenue ÷ 52. "Burn" is overhead plus marketing.
 - **Marketing.** Launch venue p_launch: Kobbel 0.02, Echoline 0.02, Vantine 0.04, Ostrel 0.04, all at the matching venue cost. Weekly marketing as a share of the product's revenue: Kobbel 4%, Echoline 5%, Vantine 8%, Ostrel 6%. This drops to 0 while cash < 8 weeks of burn.
-- **Price.** "Lowered toward the value floor" means: if x at the markup price is below the personality floor, lower the price until x reaches the floor. The cost × 1.15 floor holds for every rival price, including price wars and cuts.
+- **Price.** "Lowered toward the value floor" means: if x at the markup price is below the personality floor, lower the price until x reaches the floor. The cost × 1.34 floor holds for every rival price, including price wars and cuts.
 - **Share-loss forecast.** The forecast is the units the share model gives that product this week with the player's products removed. "Share loss" therefore always means loss to the player, and the "lost to each rival" machinery is reused.
 - **Undercut** (Kobbel's price war) means a player Value product priced more than 15% below Kobbel's cheapest live Value product.
 - **Echoline's answer trigger** fires when a player product is in the top 2 of its band by units for 4 straight weeks and has not yet been cloned. The clone replaces Echoline's next scheduled release. Its designer targets that product's per-axis points ×0.95–1.0 with Echoline's lagged tiers.
@@ -591,7 +594,7 @@ The **"Where did my sales go?"** panel on each product decomposes last week's un
 | **F** Dealbreakers | −1.5 to +0.25 | 0.25 − 4.0 × Σ ω_k × max(0, 1 − r_k) | "SCREEN at 82% of the median, and Mainstream buyers weight it 18%: −0.13" (builder call: 4.0 × 0.18 × 0.18; it read −0.03) |
 | **M** Must-haves | −1.8 to 0 | −0.6 per missing must-have | "No colour display (expected in Mainstream since 2003): −0.6" |
 | **I** Innovation | 0 to +1 | +0.5 first-ever tier on sale in the market; +0.25 first use of a new tier in this line; +0.25 new form factor; **newcomer** +0.5 / +0.35 / +0.2 / +0.05 for the company's 1st–4th device in a category; cap +1 | "First Link-3 radio on sale: +0.5" |
-| **C** Context | −2 to +0.9 | cooldown −0.75 × max(0, 1 − weeks since the last same-band release in the category / 26); expectation −0.25 × max(0, average of the last 3 ratings in the line − 7); obsolete part −0.25 each (a tier ≥ 4 years old with 2+ newer tiers on sale; cap −0.75); throttling −0.25 / −0.5; defect reputation −0.3 if the last product's defect rate > 6%; no real upgrade −0.3; brand + loyalty (≤ +0.5); Lineage +0.1 per qualifying generation (≤ +0.4) | Each sub-term on its own row |
+| **C** Context | −2 to +0.9 | cooldown −0.75 × max(0, 1 − weeks since the last same-band release in the category / 26); expectation −0.25 × max(0, average of the last 3 ratings in the line − 7); obsolete part −0.25 each (a tier ≥ 4 years old with 2+ newer tiers on sale; cap −0.75); throttling −0.25 / −0.5; defect reputation −0.3 if the last product's defect rate > 6%; no real upgrade −0.3 (both phones on today's shelf; in full under +5%, fading to 0 at +10%); too big for a pocket −0.025 per cm³ over the limit (≤ −1.5, §5.4); brand + loyalty (≤ +0.5); Lineage +0.1 per qualifying generation (≤ +0.4) | Each sub-term on its own row |
 | **Hy** Hype check | −0.5 to 0 | −0.25 × max(0, hype − R_pre − 1), where R_pre is R without Hy and hype = the announced estimate midpoint + 0.5 × venue tier (0–4) | "Announced at the Arena as a revolution; it isn't: −0.25" |
 
 (builder call) **Clamps and definitions.**
@@ -617,7 +620,7 @@ The rival population was modelled as per-axis lognormal σ 0.15 around ambition 
 | Very strong: 1.5 × median at ref, first-ever tier, brand +0.3 | **8.7** | 8.5+ reachable for the top 10% of skilled-bot launches (T3) |
 | Pip 1 at $149 | **5.9** | 5.5 to 6.5 ✓ |
 
-The **Expo hit line is 8.0**. Monotonicity checks run in M0: more points at the same price never lower R, and a lower price never lowers V.
+The **Expo hit line is 8.0**. Monotonicity checks run in M0: more points at the same price never lower R, and a lower price never lowers V. The cases above are on the fixed medians of one band; in the game the starter phone at $149 rates 5.88.
 
 ### 8.3 The free breakdown
 
@@ -723,13 +726,29 @@ Worked example: O = $900k, Res = $1.0M (Fair). An ask of $1.10M costs 40 patienc
 
 ### 10.3 Dilemmas (`dilemmas.json`)
 
-At most 1 every 8 weeks (expected about 1 every 12), and none in the first 20 weeks except the scripted tutorial one. (builder call) Once 8 weeks have passed since the last dilemma, each week with at least one true trigger spawns one with p = 0.25, picking among the true triggers at random. "A rival due" in Crunch request means that rival's scheduled release falls within the next 8 weeks. Every option shows its cost and, where there is one, its probability. Consequences surface later in the news ("Because you recalled the Pip 4, Field Notes calls you 'the honest brand'"). Each card has a Painter2D vignette header.
+Money amounts are for a company with up to $6M of yearly revenue; they grow with it, × 5 at the most. An option the company cannot pay for is shown but cannot be picked. The last option is always free.
+
+At most 1 every 8 weeks (expected about 1 every 11), and none in the first 20 weeks or during the lesson's gentle start. (builder call) Once 8 weeks have passed since the last dilemma, each week with at least one true trigger spawns one with p = 0.25, picking among the true triggers by weight: base × how well it fits × how new it is to this company. Each story year has its own cards (below). "A rival due" in Crunch request means that rival's scheduled release falls within the next 8 weeks. Every option shows its cost and, where there is one, its probability. Consequences surface later in the news ("Because you recalled the Pip 4, Field Notes calls you 'the honest brand'"). Each card has a Painter2D vignette header.
 
 | Dilemma | Trigger | Options (costs and odds shown) | Milestone |
 |---|---|---|---|
-| **Defect story** | A product's defect rate > 6% | Recall ($ = units sold × 0.25 × unit cost; loyalty +0.02) / Repair programme (half the cost; 50%: loyalty −0.1) / Deny (free; 40%: scandal, brand −0.1 and C −0.5 next launch) | **M1** |
+| **Defect story** | A product's defect rate > 5%, from 5 weeks after launch | Recall ($ = units sold × 0.25 × unit cost; loyalty +0.02) / Repair programme (half the cost; 50%: loyalty −0.1) / Deny (free; 40%: scandal, brand −0.1 and C −0.5 next launch) | **M1** |
 | **Crunch request** | A prototype with ≤ 3 weeks left and a rival due in the same band | Crunch (−2 weeks; morale −0.1 for 12 weeks) / Hold | **M1** |
-| **Exam-season promo** | Weeks 30–34, a Value or Mainstream product on sale | Student discount (−10% price for 6 weeks, A +0.04) / Skip | **M1** (tutorial dilemma) |
+| **Exam-season promo** | Weeks 30–34, a Value or Mainstream product on sale | Student discount (−10% price for 6 weeks, A +0.04) / from the second year: help schools ($20k, loyalty +0.03) / from the third: a quiet mode ($25k, loyalty +0.04) / Skip. It names last year's answer | **M1** |
+| On the air (radio jingle) | 2000, a phone on sale | Give the tune away (A +0.05) / Sell it ($15k, A +0.01) / Keep it | **M1** |
+| Lost and found | 2000, 2,000 sold | Tell the papers ($10k, A +0.05) / Thank the driver ($1k, loyalty +0.02, comes back after 10 weeks) / Nothing | **M1** |
+| Battery bargain | 2000, a phone on sale | Buy all ($40k, batches −7% for 26 weeks) / A few for the lab ($6k, +6 RP) / Nothing | **M1** |
+| The secret game | 2000, a phone on sale | Show it (A +0.04, morale +0.05) / Polish it ($20k, loyalty +0.04) / Back to work (+8 RP, morale −0.05) | **M1** |
+| Bigger keys, please | 2001, a phone on sale | Big keys ($30k, loyalty +0.03, pays $60k after 12 weeks) / Teach a class (A +0.03, morale −0.03) / Nothing | **M1** |
+| Lights, camera | 2001, a phone on sale | Show all (A +0.07; 35%: loyalty −0.04) / Rehearse ($25k, A +0.04) / Nothing | **M1** |
+| A golden envelope | 2001, engineers | Bonus ($25k, morale +0.08) / Course ($35k, skill +0.4) / Trust them (40%: skill −0.3, morale −0.05) | **M1** |
+| Everybody hums | 2001, 5,000 sold | Free tunes ($30k, loyalty +0.05) / Sell tunes ($0.80 a phone sold, loyalty −0.03) / Nothing | **M1** |
+| Stuck at the port | 2001, a batch on its way | Plane ($35k) / Van (+1 week, morale −0.04) / Wait (+3 weeks) | **M1** |
+| The ice test | 2002, stock on the shelf | Enter (A +0.08; sure from 11 h of stamina, else 15% + 7% an hour) / A wool coat ($20k, A +0.04) / Nothing | **M1** |
+| Will it be in colour? | 2002, first half | Promise (A +0.06; after 26 weeks loyalty +0.06 if a colour phone is on sale, else −0.06) / Pay the lab ($40k, +15 RP) / Grey is fine (loyalty +0.01) | **M1** |
+| A place in history | 2002, first phone a year old | Give number one (loyalty +0.04, morale +0.05) / Birthday edition (+$45k, loyalty −0.01) / Nothing | **M1** |
+| Old phones pile up | 2002, a phone on sale | Take back ($40k, loyalty +0.05) / Open them up ($10k, +10 RP) / Say no (50%: loyalty −0.02) | **M1** |
+| Smoke! | 2002, 8 weeks on sale | Swap free ($45k, loyalty +0.05) / Warn ($12k, loyalty +0.01) / Look away (40%: loyalty −0.05) | **M1** |
 | Battery swelling | Battery adjacent to the SoC on a shipped design | Firmware throttle (PERF −10%, reviews updated) / Replacement programme ($) | M2 |
 | Prototype left in a café | A Flagship design in prototyping | Deny / Embrace (hype +0.5, Hy risk) / Sue the outlet ($100k, brand −0.02) | M2 |
 | Teardown exposé | A shipped part ≥ 3 tiers below the band median | Ignore (C −0.2 next launch) / Price cut 10% / Statement ($50k, 50%: neutralised) | M2 |
@@ -809,6 +828,14 @@ The **Tier-up** set piece plays on purchase (§13.3).
 - **Awards** (week 51; 5 per category): Device of the Year (top R), Best Value (top V), Design (top BUILD ratio with R ≥ 7), Innovator (most first-ever tiers), Comeback (largest R gain over the predecessor). Nominees show their numbers ("Vantine Sola won at 8.4; your Pip 4 was 8.1: V −0.3 at $279"). A win gives BrandAwareness +0.05, loyalty +0.03, +20% offer frequency for 26 weeks, and a trophy on the lab shelf.
 - **Year-end report**: a P&L waterfall, units by product, share by band against rivals, ratings against medians, charter progress, and the **"Next year" card**: must-haves arriving, rival releases due (to the precision Market Insight allows), and the tiers whose date gates open.
 
+### 11.4b The ending of the garage years (2002) and the shelf
+
+- After the year-end report of 2002 the story ends on one page: every phone in a row, the kindest and the harshest review, the best seller, the toughest rival (most units in the bands and weeks you sold in), awards, totals and a grade.
+- **Three marks:** Loved (a phone rated 7 or more), In the black (2002 made a profit), Giant slayer (outsold a rival in one band over one year).
+- **Grade** from 100 points: best rating 35 (4.5 to 8.5), average rating 15 (4.5 to 7.5), in the black 15, giant slayer 15, net worth 10 (up to $35M), awards 2.5 each up to 10. A+ from 88, A 75, B 58, C 40, else D; a bankrupt company gets a D. (30 seeds each) greedy bot 22 A and 8 B, cautious 8 A and 22 B, random mostly C and D.
+- **Two equal answers:** keep the company and play on, or close the book. A closed company stands still and can be opened again.
+- **The shelf** keeps the best phone of every company, also of closed and bankrupt ones, outside the saves.
+
 ### 11.5 Achievements (`achievements.json`)
 
 About 40, local only, each with a progress bar. Examples: *First Boot*; *Sold Out*; *A Battery-Shaped Board* (≥ 70% battery cells); *Cool Customer* (10 launches with the cool-and-quiet bonus); *Shelf Sweep* (top 3 in a band); *Never a Recall*; *Seven Generations*; *Kingmaker*. Sandbox mode and edited data files disable them, and the game says so before you start. There is no player XP level. **Decision:** mastery and lineage already provide use-to-unlock progress, so a second XP bar would duplicate them.
@@ -885,11 +912,15 @@ The first device funds the Workshop ($250k) and 4–6 tier-2/3 projects, so the 
 
 ### 12.3 Guided first hour (teaching through play; Pip the multimeter)
 
+**The start (decided after the first playtest).** No form. The game opens on the bench with Pip 1 missing one part, its radio. Then comes a choice of two finished phones that score the same: a big screen (2.0", 18 mm, 8.4 h, 5.95) or long talk (1.8", 22 mm, 11.6 h, 5.92). The company is "Pip & Co." until the player names it. The order of the lesson is: radio, choice, build, Li-ion, power on, price and batch, first sales, review, restock, second phone. Where the player stands is read from the game, never from a counter.
+
+**The gentle start** (lesson games only). Rivals hold their launches until the first phone is out (at most 40 weeks). Until 8 weeks after it there are no dilemmas, price wars, copies or bankruptcy. The shop next door puts the first phone in its window and sells at least about 700 a week for 8 weeks; the ticker says so.
+
 **Pip**, the founder's battered multimeter, speaks in one-line captions placed next to the thing it means. There are no text boxes and no walls. Every step is a real action, every step can be skipped, and Settings has "Pip: off".
 
 | # | Step (real action) | Pip says (example) | Teaches |
 |---|---|---|---|
-| 1 | Fill the three pulsing gaps on the starter board (radio on an edge, battery rectangle, display) | "Radios need an edge. Physics, not me." | Board, fit rules |
+| 1 | Fill the one pulsing gap on the starter board (the radio, on an edge) | "Radios need an edge. Physics, not me." | Board, fit rules |
 | 2 | Drag the battery's neighbour; watch the stamina gauge | "Every cell you take, the battery loses." | The core puzzle |
 | 3 | Pick a shell colour and compose the 4-note boot chime; Power-on plays | "Sketch's done. Let's make it real." | Ownership |
 | 4 | Drag the price dot on the demand curve | "Mainstream buyers notice price: −10% ≈ +16% units." | Bands, elasticity |
@@ -1163,7 +1194,7 @@ Three mix buses (UI, set piece, music) have sliders. Music in the slice is a sho
 
 **Which targets gate which milestone.**
 - **M0**: T1, T2, T4, T6, T7, T9 and T20, on 2000–2002.
-- **M1**: adds T3, T10 (peak week only), T12 (E1 frequency and accept-all) and T17. It also adds *slice-horizon* versions of T5 (careless bankrupt by end of 2002 in 15–35% of seeds) and T13 (no strategy above 1.5 × median net worth at end of 2002).
+- **M1**: adds T3, T10 (peak week only), T12 (E1 frequency and accept-all) and T17. It also adds *slice-horizon* versions of T5 (careless bankrupt by end of 2002 in 15–35% of seeds; missed on purpose since the body-size fix, see TUNING.md) and T13 (no strategy above 1.5 × median net worth at end of 2002).
 - **M2**: the full T5, T10 and T13, plus T8 to 2006.
 - **M3–M6**: T11 and T14–T19 as each era lands.
 
@@ -1194,7 +1225,7 @@ Three mix buses (UI, set piece, music) have sliders. Music in the slice is a sho
 |---|---|---|
 | 1 | Time scale | 1× = 12 s/week, 2× = 6 s, 3× = 2.5 s, Skip ≤ 0.25 s. 2000–2032 (2010 short start). Campaign 15–20 h; sessions 45–90 min (§3) |
 | 2 | Opening | $1.5M cash, −$750k floor. Pip 1 costs $65.3 and sells at $149. First batch 10k units, tooling $35k. Cash low $0.50M at week 9, $4.86M at week 53 (§12) |
-| 3 | D_seg(t) | D0 × logistic adoption × mix × season × shock × decline. Handset 36k buyers/week in 2000 (Mainstream 14.4k), G = 6. New categories use U0 = ln 5 for 2 years (§7.1) |
+| 3 | D_seg(t) | D0 × logistic adoption × mix × season × shock × decline. Handset 38k buyers/week in 2000 (Mainstream 15.2k), G = 6. New categories use U0 = ln 5 for 2 years (§7.1) |
 | 4 | RP | 4 × N^0.55 × (0.5 + 0.1 × skill) × morale × (1 + 0.05 × Lab), plus 10 × era per launch. 6.6/week in 2000, 64/week in 2032 (§6.4) |
 | 5 | Awareness counted twice | Now only the consideration weight A in the share (§7.3) |
 | 6 | Marketing → p | 0.04 × (1 − e^(−M/(0.3 × D))), saturating. Launch venues add p 0–0.10 for 4 weeks (§7.4) |

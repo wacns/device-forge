@@ -178,7 +178,7 @@ namespace DeviceForge.Core.Tests.Harness
                 else if (d.Type == (int)DilemmaType.DefectStory) pick = 0;
                 else if (d.Type == (int)DilemmaType.CrunchRequest) pick = 1;
                 else pick = 0;
-                G.ChooseDilemma(d.Id, pick);
+                if (!G.ChooseDilemma(d.Id, pick)) G.ChooseDilemma(d.Id, n - 1);   // cannot pay: the last option is free
             }
         }
 

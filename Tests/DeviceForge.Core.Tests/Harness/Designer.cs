@@ -44,9 +44,15 @@ namespace DeviceForge.Core.Tests.Harness
                 case PriceRule.Random: p = rng.Range(lo, Math.Min(hi, refP * 1.6)); break;
                 default:
                 {
-                    double qx = Rating.Qx(b.Axis, g.Medians(band), Market.Omega(band, g.FracYear));
-                    double vmed = g.ValueMedian(band);
-                    p = qx / (xTarget * vmed);
+                    // the dearest price in the band that still gives x: score per dollar against the shelf at that price
+                    double a = lo, z = hi;
+                    for (int i = 0; i < 20; i++)
+                    {
+                        double mid = Math.Sqrt(a * z);
+                        var shelf = g.ShelfAt(mid);
+                        if (Rating.Qx(b.Axis, shelf.Medians, shelf.Omega) / mid / shelf.ValueMedian > xTarget) a = mid; else z = mid;
+                    }
+                    p = a;
                     break;
                 }
             }

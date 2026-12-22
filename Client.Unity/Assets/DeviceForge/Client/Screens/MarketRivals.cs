@@ -8,399 +8,220 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.Screens
 {
     /// <summary>
-    /// The Market board's right column: the Coming strip (must-haves a year ahead, new tiers, the
-    /// season), one card per rival (§7.5) and the Wire history of headlines.
+    /// The Market's rivals (§7.5): the three bosses with one trait, their share and when they launch next, a sheet with the
+    /// rest behind each; and "Soon", the coming year as pictures on a line.
     /// </summary>
     public sealed partial class MarketScreen
     {
-        /// <summary>One flavour line per rival, under its personality (original text).</summary>
-        private static readonly string[] RivalFlavour =
+        private struct Trait { public string Pic, Words, Says; }
+
+        /// <summary>How each rival fights, in a picture and a few words, and what their boss says (original text).</summary>
+        private static readonly Trait[] Traits =
         {
-            "Chunky, bright shells at prices that sting. Lives in Value and fights for every unit.",
-            "Thin chamfered shells, priced like jewellery. Slow, careful launches aimed at Flagship.",
-            "Watches what sells, then ships its own take a few months later for a little less.",
+            new Trait { Pic = "icons/stat_price", Words = "Cuts prices", Says = "Bright shells, prices that sting. Undercut me and I start a price war." },
+            new Trait { Pic = "icons/axis_build", Words = "Fine and dear", Says = "I launch rarely, and I never cut a price. A special edition will do." },
+            new Trait { Pic = "icons/act_copy", Words = "Copies the best", Says = "Lovely phone you have there. Mine will look familiar, and cost less." },
         };
 
-        private void BuildRight(VisualElement col)
+        private static Trait TraitOf(int i) { return Traits[Mathf.Clamp(i, 0, Traits.Length - 1)]; }
+        private static string ShortName(int i) { return Defs.Rivals[i].Name.Split(' ')[0]; }
+
+        // ================================================================ the three bosses
+
+        private double BandShare(int rival, out int phones)
         {
-            BuildComing(col);
-            BuildRivalsWire(col);
+            double s = 0; phones = 0;
+            foreach (var p in _onShelf) if (p.Owner == rival) { s += p.LastShare; phones++; }
+            return s;
         }
 
-        private void BuildComing(VisualElement col)
+        /// <summary>About how many weeks until the rival's next launch, as far as anyone outside can tell (±8 weeks).</summary>
+        private int NextLaunch(int i)
         {
-            VisualElement h;
-            var coming = Section("Coming in the next 12 months", () => "Must-haves are announced a year before they apply. A product without one loses 0.6 rating for each, on the shelf as well as in new reviews.", out h);
-            _comingBody = new VisualElement();
-            _comingBody.style.marginTop = 8;
-            coming.Add(_comingBody);
-            col.Add(coming);
+            var rs = G.S.Rivals[i];
+            int left = rs.NextRelease - G.S.Week;
+            return left <= 0 ? 0 : Math.Max(1, left + Jitter(i, rs.NextRelease));
         }
 
-        /// <summary>The Rivals / Wire tabs, the rival cards and the Wire history.</summary>
-        private void BuildRivalsWire(VisualElement col)
-        {
-            VisualElement h;
-            _rightTabsHost = new VisualElement();
-            _rightTabsHost.style.marginBottom = 12;
-            _rightTabsHost.style.flexShrink = 0;
-            col.Add(_rightTabsHost);
-
-            _rivalsHost = new VisualElement();
-            _rivalsHost.style.flexShrink = 0;
-            col.Add(_rivalsHost);
-
-            _wireCard = Section("Wire", () => "The trade press: rival launches and moves, your sell-outs, scandals. Newest first. The strip along the bottom of the screen shows the latest line.", out h);
-            _wireCountLabel = Kit.Dim("", Theme.FsTiny);
-            h.Add(_wireCountLabel);
-            _wireBody = new VisualElement();
-            _wireBody.style.marginTop = 8;
-            _wireCard.Add(_wireBody);
-            col.Add(_wireCard);
-            ShowRightTab(RightTab, false);
-        }
-
-        /// <summary>Which pane the right column shows below the Coming strip: 0 rivals, 1 the Wire.</summary>
-        public static int RightTab;
-
-        /// <summary>Opens the Market board with the Wire history in view (for the bottom ticker).</summary>
-        public static void OpenWire(App.Shell shell)
-        {
-            if (Layout.Compact) { shell.OpenWire(); return; }   // no Wire column on Compact: the shell's Wire sheet
-            RightTab = 1;
-            RegularTab = 1;   // Regular: the Rivals pane holds the Rivals / Wire tabs
-            shell.Show(App.ScreenId.Market);
-        }
-
-        private VisualElement _rightTabsHost, _wireCard;
-        private int _rightTabShown = -1;
-
-        private void ShowRightTab(int tab, bool animate)
-        {
-            RightTab = Mathf.Clamp(tab, 0, 1);
-            if (_rightTabsHost == null || _wireCard == null) return;
-            if (_rightTabShown != RightTab)
-            {
-                _rightTabsHost.Clear();
-                _rightTabsHost.Add(Kit.Tabs(new[] { "Rivals", "Wire" }, RightTab, i => ShowRightTab(i, true)));
-            }
-            _rightTabShown = RightTab;
-            _rivalsHost.style.display = RightTab == 0 ? DisplayStyle.Flex : DisplayStyle.None;
-            _wireCard.style.display = RightTab == 1 ? DisplayStyle.Flex : DisplayStyle.None;
-            if (animate) Tween.FadeIn(RightTab == 0 ? _rivalsHost : _wireCard, 0.2f);
-        }
-
-        private static int WeeksUntilYear(int year, int week) { return (year - Defs.StartYear) * Defs.WeeksPerYear - week; }
-
-        // ================================================================ coming
-
-        private void RefreshComing(Band band)
-        {
-            _comingBody.Clear();
-            int y = G.Year, wk = G.S.Week;
-            int n = 0;
-
-            // must-haves arriving within a year, in this band
-            foreach (var m in Rating.MustHaves)
-            {
-                if (!m.Bands[(int)band] || m.Year <= y || m.Year > y + 1) continue;
-                int weeks = WeeksUntilYear(m.Year, wk);
-                var lacking = new List<string>();
-                foreach (var p in G.S.Products)
-                {
-                    if (p.Owner >= 0 || p.Stage > (int)ProductStage.Clearance) continue;
-                    int pb = p.LaunchCommitted || p.Stage >= (int)ProductStage.OnSale ? p.Band : (int)Market.BandOf(p.Design.PlannedPrice, y);
-                    if (pb != (int)band) continue;
-                    if (!m.Met(p.Design, G.Evaluate(p.Design))) lacking.Add(p.Name);
-                }
-                string sub = "Expected in " + Defs.BandNames[(int)band] + " from Jan " + m.Year + ". Without it: −0.6 rating.";
-                if (lacking.Count > 0) sub += " Missing on your " + string.Join(", ", lacking.ToArray()) + ".";
-                ComingItem(IconKind.Warn, lacking.Count > 0 ? Theme.Red : Theme.Warn, "Must-have: " + m.Name, sub, "in " + weeks + " wk", n++, null);
-            }
-
-            // new tiers whose date gate opens within a year
-            foreach (var tr in Defs.Tracks)
-                foreach (var td in Defs.TiersOf(tr.Id))
-                {
-                    if (td.Year != y + 1) continue;
-                    int weeks = WeeksUntilYear(td.Year, wk);
-                    var tdx = td; var trx = tr;
-                    ComingItem(IconKind.Flask, Theme.Teal, trx.Name + ": " + tdx.Name, null, "in " + weeks + " wk", n++,
-                        () => "New " + trx.Name + " tier " + tdx.Tier + ", " + tdx.Name + ": " + tdx.Effect + ". Open to research from Jan " + tdx.Year + ". Rivals use new tiers only after their usual lag of half a year to a year and a half.");
-                }
-
-            // the season
-            int woy = G.WeekOfYear;
-            if (woy < 40)
-                ComingItem(IconKind.Market, Theme.Warn, "Holiday season", null, "in " + (40 - woy) + " wk", n++, () => "Weeks 40 to 50: 35% more buyers in every band. Stock up before it starts: batches take " + Defs.ContractLeadWeeks + " weeks to arrive.");
-            else if (woy <= 50)
-                ComingItem(IconKind.Market, Theme.Warn, "Holiday season now", null, (51 - woy) + " wk left", n++, () => "35% more buyers until week 50, then the new-year lull (15% fewer) runs to week 8.");
-            else
-                ComingItem(IconKind.Market, Theme.Blue, "New-year lull", null, "in " + (53 - woy) + " wk", n++, () => "Weeks 1 to 8: 15% fewer buyers in every band.");
-
-            // must-haves already in force here
-            var inForce = new List<string>();
-            foreach (var m in Rating.MustHaves) if (m.Bands[(int)band] && m.Year <= y) inForce.Add(m.Name + " (since " + m.Year + ")");
-            var f = Kit.Text(inForce.Count > 0 ? "In force in " + Defs.BandNames[(int)band] + ": " + string.Join(", ", inForce.ToArray()) + "." : "No must-haves apply in " + Defs.BandNames[(int)band] + " yet.", Theme.FsTiny, Theme.TextFaint);
-            f.style.marginTop = 8;
-            _comingBody.Add(f);
-
-            if (n == 1)
-            {
-                var none = Kit.Text("No must-haves or new tiers arrive in the next 12 months.", Theme.FsTiny, Theme.TextFaint);
-                none.style.marginTop = 4;
-                _comingBody.Add(none);
-            }
-        }
-
-        private void ComingItem(IconKind icon, Color c, string title, string sub, string when, int index, Func<string> tip)
-        {
-            var row = HRow(Align.FlexStart);
-            row.style.marginTop = index == 0 ? 0 : Layout.Touch ? 0 : 8;
-            if (Layout.Touch) { row.style.minHeight = Theme.T.MinTarget; row.style.alignItems = Align.Center; }   // a tap opens the tip
-            var ic = new Icon(icon, 18, c);
-            if (!Layout.Touch) ic.style.marginTop = 2;
-            row.Add(ic);
-            var col = new VisualElement();
-            col.style.flexGrow = 1; col.style.flexShrink = 1; col.style.marginLeft = 10;
-            var top = HRow();
-            var t = Kit.Strong(title, Theme.FsSmall, Theme.Text);
-            t.style.flexShrink = 1;
-            top.Add(t);
-            top.Add(Kit.Spacer());
-            var w = Kit.Display(when.ToUpperInvariant(), Theme.FsTiny, c);
-            w.style.marginLeft = 8; w.style.whiteSpace = WhiteSpace.NoWrap; w.style.flexShrink = 0;
-            top.Add(w);
-            col.Add(top);
-            if (!string.IsNullOrEmpty(sub))
-            {
-                var s = Kit.Text(sub, Theme.FsTiny, Theme.TextDim);
-                s.style.marginTop = 2;
-                col.Add(s);
-            }
-            row.Add(col);
-            if (tip != null) Kit.Tip(row, tip);
-            _comingBody.Add(row);
-            if (_animate) Tween.FadeIn(row, 0.25f, 0.05f * index);
-        }
-
-        // ================================================================ rival cards
+        private bool Fighting(int i) { var rs = G.S.Rivals[i]; return rs.PriceWarUntil >= G.S.Week || (rs.CloneDue >= 0 && G.ProductById(rs.CloneTarget) != null); }
 
         private void RefreshRivals(Band band)
         {
-            _rivalsHost.Clear();
-            for (int i = 0; i < Defs.Rivals.Length && i < G.S.Rivals.Count; i++)
+            int n = Math.Min(Defs.Rivals.Length, G.S.Rivals.Count);
+            var sb = new System.Text.StringBuilder().Append(_band);
+            for (int i = 0; i < n; i++)
             {
-                var card = RivalCard(i, band);
-                _rivalsHost.Add(card);
-                if (_animate) Tween.FadeIn(card, 0.3f, 0.06f * i);
+                int ph;
+                sb.Append('|').Append((int)Math.Round(BandShare(i, out ph) * 100)).Append(',').Append(NextLaunch(i)).Append(',').Append(G.S.Rivals[i].Bankrupt).Append(',').Append(Fighting(i));
+            }
+            string sig = sb.ToString();
+            if (sig == _rivalsSig) return;
+            _rivalsSig = sig;
+            _rivals.Clear();
+            var row = HRow(Align.Stretch);
+            _rivals.Add(row);
+            for (int i = 0; i < n; i++)
+            {
+                var c = RivalCard(i);
+                if (i > 0) c.style.marginLeft = Theme.Gap;
+                row.Add(c);
+                if (_animate) Tween.SlideIn(c, 30, 0.3f, 0.05f * i);
             }
         }
 
-        private VisualElement RivalCard(int i, Band band)
+        private VisualElement RivalCard(int i)
         {
-            var def = Defs.Rivals[i];
+            var t = Theme.T;
             var rs = G.S.Rivals[i];
-            var c = Theme.OwnerColor(i, 0);
-            var card = Kit.Card(Layout.Wide ? 16 : 18);
-            card.style.marginBottom = Theme.Gap;
-            card.style.flexShrink = 0;
-            card.style.borderLeftWidth = 3; card.style.borderLeftColor = c;
-            if (_frame == Frame.Compact) { card.style.width = 300; card.style.marginRight = Theme.Gap; card.style.marginBottom = 0; }
-            else if (_frame == Frame.Regular) card.style.width = Length.Percent(49);
+            var tr = TraitOf(i);
+            var col = Theme.OwnerColor(i, 0);
+            var card = Kit.Card(18);
+            card.name = "rival-" + i;
+            card.AddToClassList("df-card--hover");
+            card.style.flexGrow = 1; card.style.flexShrink = 1; card.style.flexBasis = 0; card.style.minWidth = 0;
+            card.style.alignItems = Align.Center;
+            card.style.justifyContent = Justify.SpaceBetween;
+            if (Layout.Compact) card.style.minHeight = Mathf.Clamp(Shell.ContentSize.y - 78, 190, 280);
+            Kit.Click(card, () => OpenRival(i));
 
-            // ---- name, personality, status
-            var head = HRow();
-            head.Add(Kit.Dot(c, 12));
-            var nm = Kit.Display(def.Name, Theme.FsBig, c, true);
-            nm.style.marginLeft = 10;
-            head.Add(nm);
-            head.Add(Kit.Spacer());
-            if (rs.Bankrupt) head.Add(Kit.Chip("BANKRUPT", Theme.Red));
-            else if (rs.PriceWarUntil >= G.S.Week)
-            {
-                var pw = Kit.Chip("PRICE WAR · " + (rs.PriceWarUntil - G.S.Week) + " WK", Theme.Red);
-                Kit.Tip(pw, () => "You undercut " + def.Name + " in Value by more than 15%. It answered by pricing its cheapest Value model 3% under yours, and holds that for 12 weeks.");
-                head.Add(pw);
-            }
-            card.Add(head);
-            var pers = Kit.Strong(def.Personality, Theme.FsSmall, Theme.Text);
-            pers.style.marginTop = 6;
-            card.Add(pers);
-            if (i < RivalFlavour.Length)
-            {
-                var fl = Kit.Text(RivalFlavour[i], Theme.FsTiny, Theme.TextDim);
-                fl.style.marginTop = 2;
-                card.Add(fl);
-            }
-            var react = HRow(Align.FlexStart);
-            react.style.marginTop = 8;
-            react.style.backgroundColor = new Color(c.r, c.g, c.b, 0.08f);
-            Kit.Radius(react, 6);
-            Kit.Pad(react, 8);
-            var rIcon = new Icon(IconKind.Warn, 16, c);
-            react.Add(rIcon);
-            var rt = Kit.Text("How it fights: " + LowerFirst(def.Reaction) + ".", Theme.FsTiny, Theme.Text);
-            rt.style.marginLeft = 8; rt.style.flexShrink = 1;
-            react.Add(rt);
-            Kit.Tip(react, () => "Rivals answer when one of their products sells under 60% of what it would sell without you for 4 straight weeks, at most once every 8 weeks. Echoline instead copies a product of yours that stays in its band's top two for 4 weeks. A launch of yours rated a full point above a rival's best in a band also brings that rival's next launch forward.");
-            card.Add(react);
-
+            card.Add(Kit.Portrait(ArtKeys.Boss(i, Fighting(i)), Layout.Compact ? 88 : 150, col, ArtKeys.Emblem(i)));
+            var name = Kit.Display(ShortName(i), Theme.FsBig, Theme.Text, true);
+            name.style.marginTop = 4;
+            name.pickingMode = PickingMode.Ignore;
+            card.Add(name);
             if (rs.Bankrupt)
             {
-                var gone = Kit.Dim(def.Name + " has left the market.", Theme.FsSmall);
-                gone.style.marginTop = 10;
-                card.Add(gone);
-                AddRivalTicker(card, i);
+                card.style.opacity = 0.7f;
+                card.Add(SellUi.Verdict("icons/state_bad", "Closed down"));
                 return card;
             }
-
-            // ---- stats: cash, next launch, share here
-            var stats = HRow(Align.FlexStart);
-            stats.style.marginTop = 12;
-            stats.style.justifyContent = Justify.SpaceBetween;
-            var cash = SmallStat("Cash", CashBracket(rs.Cash), rs.Cash < 0 ? Theme.Red : Theme.Text);
-            Kit.Tip(cash, () => "A rough bracket from trade gossip, not their books. A rival pays about $8k a week plus 1.5% of its revenue in overheads, and goes under after 26 weeks below zero." + (rs.WeeksNegative > 0 ? " It has been in the red for " + rs.WeeksNegative + " weeks." : ""));
-            stats.Add(cash);
-
-            int left = rs.NextRelease - G.S.Week;
-            int mid = Math.Max(0, left + Jitter(i, rs.NextRelease));
-            int lo = Math.Max(0, mid - 8), hi = mid + 8;
-            string nextText = left <= 0 ? "any week" : mid <= 1 ? "~1 wk" : "~" + mid + " wk";
-            var next = SmallStat("Next launch", nextText, Theme.Text);
-            bool shortCash = rs.Cash < def.LaunchCost;
-            Kit.Tip(next, () => "Due in about " + mid + " weeks: somewhere between " + lo + " and " + hi + " weeks from now. Without inside sources, launch windows are only known to ±8 weeks. "
-                + def.Name + " launches about every " + def.CadenceWeeks + " weeks." + (shortCash ? " It may be too short of cash to launch on time." : ""));
-            stats.Add(next);
-
-            double share = 0; int nHere = 0;
-            foreach (var p in _onShelf) if (p.Owner == i) { share += p.LastShare; nHere++; }
-            var sh = SmallStat("Band share", nHere > 0 ? (share * 100).ToString("0") + "%" : "—", nHere > 0 ? c : Theme.TextFaint);
-            double shx = share; int nh = nHere;
-            Kit.Tip(sh, () => nh == 0 ? def.Name + " sells nothing in " + Defs.BandNames[_band] + " right now." : def.Name + " took " + (shx * 100).ToString("0.0") + "% of the units sold in " + Defs.BandNames[_band] + " last week with " + nh + " product" + (nh == 1 ? "" : "s") + ".");
-            stats.Add(sh);
-            card.Add(stats);
-
-            if (rs.CloneDue >= 0)
-            {
-                var target = G.ProductById(rs.CloneTarget);
-                if (target != null)
-                {
-                    var cl = HRow();
-                    cl.style.marginTop = 8;
-                    cl.Add(new Icon(IconKind.Warn, 16, Theme.Warn));
-                    var ct = Kit.Text("Working on a copy of your " + target.Name + ". Expect it at about 90% of your price.", Theme.FsTiny, Theme.Warn);
-                    ct.style.marginLeft = 8; ct.style.flexShrink = 1;
-                    cl.Add(ct);
-                    card.Add(cl);
-                }
-            }
-
-            // ---- brand awareness and loyalty per band
-            var bands = HRow(Align.FlexStart);
-            bands.style.marginTop = 12;
-            for (int b = 0; b < 3; b++)
-            {
-                int bb = b;
-                var bc = new VisualElement();
-                bc.style.flexGrow = 1; bc.style.flexBasis = 0;
-                if (b > 0) bc.style.marginLeft = 12;
-                var cap = Kit.Caps(Defs.BandNames[b], b == (int)band ? Theme.Text : Theme.TextFaint);
-                bc.Add(cap);
-                var bar = new Kit.Bar(c, 5);
-                bar.style.marginTop = 5;
-                float v = (float)rs.Brand[b];
-                if (_animate) { bar.SetValue(0); Tween.To(0.6f, t => bar.SetValue(v * t), Tween.OutCubic, null, 0.1f + 0.05f * b, bar); }
-                else bar.SetValue(v);
-                bc.Add(bar);
-                var nums = Kit.Display((rs.Brand[b] * 100).ToString("0") + "% aware" + (rs.Loyalty[b] >= 0.005 ? "\n+" + rs.Loyalty[b].ToString("0.00") + " loyal" : ""), Theme.FsTiny, b == (int)band ? Theme.TextDim : Theme.TextFaint);
-                nums.style.marginTop = 4;
-                bc.Add(nums);
-                Kit.Tip(bc, () => def.Name + " in " + Defs.BandNames[bb] + ": brand awareness " + (rs.Brand[bb] * 100).ToString("0") + "% (its new products start at half of it), loyalty " + rs.Loyalty[bb].ToString("0.00") + " of 0.5 (added straight to buyers' appeal for everything it sells there).");
-                bands.Add(bc);
-            }
-            card.Add(bands);
-
-            // ---- products on sale
-            var mine = new List<Product>();
-            foreach (var p in G.S.Products) if (p.Owner == i && G.OnSale(p) && p.Review != null) mine.Add(p);
-            mine.Sort((a, b) => a.Band != b.Band ? a.Band.CompareTo(b.Band) : a.Price.CompareTo(b.Price));
-            bool slim = _frame == Frame.Compact;   // a 300 u card: shelf appeal stays in the row's tip
-            float wName = slim ? 72 : 82, wPrice = slim ? 52 : 60, wScore = 52;
-            var ph = HRow();
-            ph.style.marginTop = 14;
-            void Head(string t, float w, bool title = false)
-            {
-                var l = Kit.Caps(t, title ? Theme.TextDim : Theme.TextFaint);
-                l.style.whiteSpace = WhiteSpace.NoWrap;
-                if (w > 0) { l.style.width = w; l.style.flexShrink = 0; }
-                if (!title) { l.style.letterSpacing = 0; l.style.unityTextAlign = TextAnchor.MiddleRight; }
-                ph.Add(l);
-            }
-            Head("On sale", wName + 16, true);
-            if (mine.Count > 0)
-            {
-                Head("Price", wPrice); Head("Review", wScore);
-                if (!slim) Head("Appeal", wScore);
-                ph.Add(Kit.Spacer());
-                Head("Units", 0);
-            }
-            card.Add(ph);
-            if (mine.Count == 0)
-            {
-                var none = Kit.Dim("Nothing on sale.", Theme.FsTiny);
-                none.style.marginTop = 4;
-                card.Add(none);
-            }
-            foreach (var p in mine)
-            {
-                var r = HRow();
-                r.style.marginTop = 5;
-                bool here = p.Band == (int)band;
-                var pn = Kit.Display(p.Name, Theme.FsSmall, here ? Theme.Text : Theme.TextDim, here);
-                pn.style.width = wName;
-                r.Add(pn);
-                var bt = Kit.Display(Defs.BandNames[p.Band].Substring(0, 1), Theme.FsTiny, here ? c : Theme.TextFaint, true);
-                bt.style.width = 16;
-                r.Add(bt);
-                var pr = Kit.Display(Game.Money(p.Price), Theme.FsSmall, Theme.Text);
-                pr.style.width = wPrice; pr.style.unityTextAlign = TextAnchor.MiddleRight;
-                r.Add(pr);
-                var rv = Kit.Display(p.Review.R.ToString("0.0"), Theme.FsSmall, Theme.RatingColor(p.Review.R), true);
-                rv.style.width = wScore; rv.style.unityTextAlign = TextAnchor.MiddleRight;
-                r.Add(rv);
-                var ra = Kit.Display(p.Reff.ToString("0.0"), Theme.FsTiny, Theme.RatingColor(p.Reff));
-                ra.style.width = wScore; ra.style.unityTextAlign = TextAnchor.MiddleRight;
-                if (!slim) r.Add(ra);
-                r.Add(Kit.Spacer());
-                var u = Kit.Display(LastUnits(p).ToString("N0") + "/wk", Theme.FsTiny, Theme.TextDim);
-                r.Add(u);
-                var pp = p;
-                Kit.Tip(r, () => pp.Name + " (" + Defs.BandNames[pp.Band] + "): " + Game.Money(pp.Price) + ", reviewed " + pp.Review.R.ToString("0.0") + ", shelf appeal now " + pp.Reff.ToString("0.0") + ", " + (pp.A * 100).ToString("0") + "% aware, " + LastUnits(pp).ToString("N0") + " units last week, " + (G.S.Week - pp.LaunchWeek) + " weeks on sale.");
-                card.Add(r);
-            }
-
-            AddRivalTicker(card, i);
+            bool war = rs.PriceWarUntil >= G.S.Week;
+            var v = war ? SellUi.Verdict("icons/state_warn", "Price war!") : Fighting(i) ? SellUi.Verdict("icons/state_warn", "Copying you!") : SellUi.Verdict(tr.Pic, tr.Words, Theme.FsSmall);
+            card.Add(v);
+            var figs = HRow();
+            figs.style.flexWrap = Wrap.Wrap; figs.style.justifyContent = Justify.Center;
+            figs.style.marginTop = t.GapS;
+            int phones;
+            double share = BandShare(i, out phones);
+            int next = NextLaunch(i);
+            var a = Kit.Chip("icons/stat_share", phones > 0 ? (share * 100).ToString("0") + "%" : "0%");
+            var b = Kit.Chip("icons/calendar", next <= 0 ? "any week" : "~" + next + " wk");
+            a.style.marginRight = 4;
+            figs.Add(a); figs.Add(b);
+            card.Add(figs);
             return card;
         }
 
-        private void AddRivalTicker(VisualElement card, int i)
+        // ================================================================ one rival
+
+        private void OpenRival(int i)
         {
-            var lines = new List<TickerItem>();
-            for (int k = G.S.Ticker.Count - 1; k >= 0 && lines.Count < 3; k--)
-                if (G.S.Ticker[k].Rival == i) lines.Add(G.S.Ticker[k]);
-            if (lines.Count == 0) return;
-            var cap = Kit.Caps("Latest");
-            cap.style.marginTop = 14;
-            card.Add(cap);
-            foreach (var t in lines)
+            if (G == null || i >= G.S.Rivals.Count) return;
+            using (Theme.Use(World.Market))
             {
-                var w = Kit.Display(Game.DateString(Math.Max(0, t.Week)).ToUpperInvariant(), 12, Theme.TextFaint);
-                w.style.marginTop = 6; w.style.whiteSpace = WhiteSpace.NoWrap;
-                card.Add(w);
-                var tx = Kit.Text(t.Text, Theme.FsTiny, Theme.TextDim);
-                tx.style.marginTop = 1;
-                card.Add(tx);
+                var t = Theme.T;
+                var def = Defs.Rivals[i];
+                var rs = G.S.Rivals[i];
+                var col = Theme.OwnerColor(i, 0);
+                var row = HRow(Align.FlexStart);
+
+                // ---- the boss, and what they say
+                var left = new VisualElement();
+                left.style.width = Layout.Compact ? 176 : 260; left.style.flexShrink = 0;
+                left.style.alignItems = Align.Center;
+                left.Add(Kit.Portrait(ArtKeys.Boss(i, Fighting(i)), t.Hero * 0.9f, col, ArtKeys.Emblem(i)));
+                var says = Kit.Well(10);
+                says.style.marginTop = t.Gap;
+                says.Add(Kit.Text("“" + TraitOf(i).Says + "”", Theme.FsSmall));
+                left.Add(says);
+                row.Add(left);
+
+                var right = new VisualElement();
+                right.style.marginLeft = t.Gap * 2; right.style.flexGrow = 1; right.style.flexShrink = 1; right.style.flexBasis = 0; right.style.minWidth = 0;
+                row.Add(right);
+
+                if (rs.Bankrupt) right.Add(SellUi.Verdict("icons/state_bad", "They have left the market", Theme.FsBig));
+                else
+                {
+                    var figs = HRow();
+                    figs.style.flexWrap = Wrap.Wrap;
+                    void Fig(string key, string v, Color c, Func<string> tip)
+                    {
+                        var s = new Kit.StatPill(key, v, tip, true);
+                        s.SetColor(c);
+                        s.style.minHeight = 44; s.style.marginRight = t.Gap; s.style.marginBottom = t.GapS;
+                        figs.Add(s);
+                    }
+                    int next = NextLaunch(i);
+                    Fig("icons/calendar", next <= 0 ? "any week" : "~" + next + " weeks", Theme.Text, () => "Their next phone, give or take 8 weeks: nobody outside knows for sure. They launch about every " + def.CadenceWeeks + " weeks." + (rs.Cash < def.LaunchCost ? " They may be too short of money to do it on time." : ""));
+                    Fig("icons/cash", CashBracket(rs.Cash), rs.Cash < 0 ? Theme.Red : Theme.Text, () => "A guess from gossip, not their books. A rival closes after half a year in the red." + (rs.WeeksNegative > 0 ? " They have been in the red for " + SellUi.Weeks(rs.WeeksNegative) + "." : ""));
+                    figs.Add(Kit.Why(() => "How they fight: " + LowerFirst(def.Reaction) + ". Rivals answer when one of their phones sells much less because of you, for 4 weeks in a row, and at most every 8 weeks. A launch of yours that beats their best by a full point also makes them hurry."));
+                    right.Add(figs);
+                    if (rs.PriceWarUntil >= G.S.Week) right.Add(SellUi.Verdict("icons/state_warn", "Price war for " + SellUi.Weeks(Math.Max(1, rs.PriceWarUntil - G.S.Week)), Theme.FsSmall));
+                    var target = rs.CloneDue >= 0 ? G.ProductById(rs.CloneTarget) : null;
+                    if (target != null) right.Add(SellUi.Verdict("icons/act_copy", "Copying your " + target.Name, Theme.FsSmall));
+
+                    // ---- how well they are known in each band
+                    var bands = Kit.Well(t.GapS + 2);
+                    bands.style.flexDirection = FlexDirection.Row;
+                    bands.style.marginTop = t.GapS;
+                    for (int b = 0; b < 3; b++)
+                    {
+                        int bb = b;
+                        var bc = new Kit.PicProgress(ArtKeys.Band(b), col, (rs.Brand[b] * 100).ToString("0") + "%");
+                        bc.Set((float)rs.Brand[b]);
+                        bc.style.flexGrow = 1; bc.style.flexBasis = 0; bc.style.minWidth = 0; bc.style.minHeight = 40;
+                        if (b > 0) bc.style.marginLeft = t.Gap;
+                        Kit.Tip(bc, () => (rs.Brand[bb] * 100).ToString("0") + "% of the " + BandWord[bb].ToLowerInvariant() + "-price buyers know them; a new phone of theirs starts at half of that. Fans: " + rs.Loyalty[bb].ToString("0.00") + " of 0.50.");
+                        bands.Add(bc);
+                    }
+                    right.Add(bands);
+
+                    // ---- their phones
+                    var mine = new List<Product>();
+                    foreach (var p in G.S.Products) if (p.Owner == i && G.OnSale(p) && p.Review != null) mine.Add(p);
+                    mine.Sort((x, y) => x.Price.CompareTo(y.Price));
+                    foreach (var p in mine)
+                    {
+                        var pp = p;
+                        var r = Kit.Well(4);
+                        r.style.flexDirection = FlexDirection.Row; r.style.alignItems = Align.Center;
+                        r.style.marginTop = t.GapS; r.style.minHeight = 44;
+                        r.Add(Kit.Pic(ArtKeys.RivalPhone(i), 38));
+                        var n = Kit.Display(p.Name, Theme.Fs, Theme.Text, true);
+                        n.style.marginLeft = 6; n.style.flexGrow = 1; n.style.flexBasis = 0; n.style.whiteSpace = WhiteSpace.NoWrap; n.style.overflow = Overflow.Hidden;
+                        r.Add(n);
+                        void F2(string key, string v, Color c, float w)
+                        {
+                            var s = new Kit.StatPill(key, v, null, false, t.ChipPic, Theme.FsSmall);
+                            s.SetColor(c); s.style.width = w;
+                            r.Add(s);
+                        }
+                        F2("icons/stat_price", Game.Money(p.Price), Theme.Text, 78);
+                        F2("icons/star", p.Review.R.ToString("0.0"), Theme.RatingColor(p.Review.R), 60);
+                        F2("icons/stat_sales", Game.Units(LastUnits(p)), Theme.Text, 74);
+                        Kit.Click(r, () => OpenPhone(pp));
+                        right.Add(r);
+                    }
+                    if (mine.Count == 0) right.Add(SellUi.Verdict("icons/fx_nothing", "Nothing on sale", Theme.FsSmall));
+                }
+
+                // ---- what they did last
+                int shown = 0;
+                for (int k = G.S.Ticker.Count - 1; k >= 0 && shown < 3; k--)
+                {
+                    var it = G.S.Ticker[k];
+                    if (it.Rival != i) continue;
+                    var r = HRow(Align.FlexStart);
+                    r.style.marginTop = shown == 0 ? t.Gap : t.GapS;
+                    r.Add(Kit.Pic("icons/news", t.ChipPic));
+                    var tx = Kit.Text(it.Text, Theme.FsSmall, Theme.TextDim);
+                    tx.style.marginLeft = 6; tx.style.flexShrink = 1;
+                    r.Add(tx);
+                    right.Add(r);
+                    shown++;
+                }
+                Shell.OpenSheet(def.Name, row, 760, true);
             }
         }
 
@@ -417,19 +238,6 @@ namespace DeviceForge.Client.Screens
             }
         }
 
-        private static VisualElement SmallStat(string label, string value, Color c)
-        {
-            var col = new VisualElement();
-            col.style.flexGrow = 1; col.style.flexBasis = 0;
-            var l = Kit.Caps(label);
-            l.style.whiteSpace = WhiteSpace.NoWrap;
-            col.Add(l);
-            var v = Kit.Display(value, Theme.Fs, c, true);
-            v.style.marginTop = 2; v.style.whiteSpace = WhiteSpace.NoWrap;
-            col.Add(v);
-            return col;
-        }
-
         private static string CashBracket(double cash)
         {
             if (cash < 0) return "In the red";
@@ -442,72 +250,132 @@ namespace DeviceForge.Client.Screens
             return "Over $25M";
         }
 
-        private static string LowerFirst(string s)
+        private static string LowerFirst(string s) { return string.IsNullOrEmpty(s) ? s : char.ToLowerInvariant(s[0]) + s.Substring(1); }
+
+        // ================================================================ soon
+
+        private struct SoonItem { public int Weeks; public string Pic, Title, Line, Why; public bool Bad; }
+
+        private static int WeeksUntilYear(int year, int week) { return (year - Defs.StartYear) * Defs.WeeksPerYear - week; }
+
+        private static string MustPic(string name)
         {
-            if (string.IsNullOrEmpty(s)) return s;
-            return char.ToLowerInvariant(s[0]) + s.Substring(1);
+            string n = name.ToLowerInvariant();
+            return n.Contains("colour") ? "parts/display_t3" : n.Contains("stamina") ? "icons/axis_stamina" : "icons/axis_features";
         }
 
-        // ================================================================ wire
+        private static string MustWord(string name) { return name.Contains("stamina") ? "8 hours of battery" : name; }
 
-        private TickerItem _wireLast;
-
-        private void RefreshWire()
+        private void RefreshSoon(Band band)
         {
-            var t = G.S.Ticker;
-            var last = t.Count > 0 ? t[t.Count - 1] : null;
-            if (_wireSeen >= 0 && ReferenceEquals(last, _wireLast) && _wireBody.childCount > 0) return;
-            int fresh = 0;
-            if (_wireSeen >= 0) { int at = _wireLast == null ? -1 : t.LastIndexOf(_wireLast); fresh = at < 0 ? Math.Min(3, t.Count) : t.Count - 1 - at; }
-            _wireSeen = t.Count;
-            _wireLast = last;
-            _wireBody.Clear();
-            int shown = Math.Min(30, t.Count);
-            _wireCountLabel.text = t.Count == 0 ? "" : "LAST " + shown;
-            if (t.Count == 0)
+            int y = G.Year, wk = G.S.Week, woy = G.WeekOfYear;
+            var list = new List<SoonItem>();
+            // what everyone will expect within a year, in this band
+            foreach (var m in Rating.MustHaves)
             {
-                _wireBody.Add(Kit.Dim("No headlines yet. Rival launches and moves will show up here.", Theme.FsSmall));
-                return;
-            }
-            for (int k = 0; k < shown; k++)
-            {
-                var item = t[t.Count - 1 - k];
-                var c = WireColor(item);
-                var row = HRow(Align.Stretch);
-                row.style.marginTop = k == 0 ? 0 : 8;
-                var bar = new VisualElement();
-                bar.style.width = 3; bar.style.backgroundColor = c; bar.style.flexShrink = 0;
-                Kit.Radius(bar, 1.5f);
-                row.Add(bar);
-                var col = new VisualElement();
-                col.style.marginLeft = 10; col.style.flexShrink = 1; col.style.flexGrow = 1;
-                var top = HRow();
-                top.Add(Kit.Display(Game.DateString(Math.Max(0, item.Week)).ToUpperInvariant(), 12, Theme.TextFaint));
-                if (item.Rival >= 0 && item.Rival < Defs.Rivals.Length)
+                if (!m.Bands[(int)band] || m.Year <= y || m.Year > y + 1) continue;
+                var lacking = new List<string>();
+                foreach (var p in G.S.Products)
                 {
-                    var who = Kit.Display(Defs.Rivals[item.Rival].Name.ToUpperInvariant(), Theme.FsTiny, c, true);
-                    who.style.marginLeft = 8;
-                    top.Add(who);
+                    if (p.Owner >= 0 || p.Stage > (int)ProductStage.Clearance) continue;
+                    int pb = p.LaunchCommitted || p.Stage >= (int)ProductStage.OnSale ? p.Band : (int)Market.BandOf(p.Design.PlannedPrice, y);
+                    if (pb == (int)band && !m.Met(p.Design, G.Evaluate(p.Design))) lacking.Add(p.Name);
                 }
-                col.Add(top);
-                var tx = Kit.Text(item.Text, Theme.FsTiny, item.Kind == 0 ? Theme.TextDim : Theme.Text);
-                tx.style.marginTop = 2;
-                col.Add(tx);
-                row.Add(col);
-                _wireBody.Add(row);
-                if (k < fresh) Tween.SlideIn(row, 30, 0.3f, 0.05f * k);
+                list.Add(new SoonItem
+                {
+                    Weeks = WeeksUntilYear(m.Year, wk), Pic = MustPic(m.Name), Title = MustWord(m.Name), Bad = lacking.Count > 0,
+                    Line = lacking.Count > 0 ? lacking[0] + " lacks it" : "Everyone will expect it",
+                    Why = "From January " + m.Year + " these buyers expect it. A phone without it loses 0.6 of its score, also one that is on sale already." + (lacking.Count > 0 ? " Missing on: " + string.Join(", ", lacking.ToArray()) + "." : ""),
+                });
             }
+            // new parts that open for research within a year
+            foreach (var tr in Defs.Tracks)
+                foreach (var td in Defs.TiersOf(tr.Id))
+                    if (td.Year == y + 1)
+                        list.Add(new SoonItem
+                        {
+                            Weeks = WeeksUntilYear(td.Year, wk), Pic = ArtKeys.Tier(tr.Id, td.Tier), Title = td.Name, Line = "New to research",
+                            Why = tr.Name + " step " + td.Tier + ", " + td.Name + ": " + td.Effect + ". Open to research from January " + td.Year + ". Rivals follow half a year to a year and a half later.",
+                        });
+            // the season
+            if (woy < 40) list.Add(new SoonItem { Weeks = 40 - woy, Pic = "icons/stat_buyers", Title = "Holidays", Line = "Many more buyers", Why = "Weeks 40 to 50: 35% more buyers everywhere. Have boxes ready: they take about " + Defs.ContractLeadWeeks + " weeks." });
+            else if (woy <= 50) list.Add(new SoonItem { Weeks = 0, Pic = "icons/stat_buyers", Title = "Holidays", Line = "Many more buyers", Why = "35% more buyers for " + SellUi.Weeks(51 - woy) + " more. Then it gets quiet until week 8." });
+            if (woy > 50 || woy <= 8) list.Add(new SoonItem { Weeks = woy <= 8 ? 0 : 53 - woy, Pic = "icons/fx_nothing", Title = "Quiet weeks", Line = "Fewer buyers", Why = "Weeks 1 to 8 of a year: 15% fewer buyers everywhere." });
+            list.Sort((a, b) => a.Weeks.CompareTo(b.Weeks));
+
+            var need = new List<string>();
+            foreach (var m in Rating.MustHaves) if (m.Bands[(int)band] && m.Year <= y) need.Add(m.Name);
+
+            var sb = new System.Text.StringBuilder().Append(_band);
+            foreach (var x in list) sb.Append('|').Append(x.Weeks).Append(x.Title).Append(x.Bad).Append(x.Line);
+            sb.Append(need.Count);
+            string sig = sb.ToString();
+            if (sig == _soonSig) return;
+            _soonSig = sig;
+            FillSoon(_soon, list, need);
+            if (_soon2 != null) FillSoon(_soon2, list, need);
         }
 
-        private Color WireColor(TickerItem item)
+        private void FillSoon(VisualElement host, List<SoonItem> list, List<string> need)
         {
-            switch (item.Kind)
+            var t = Theme.T;
+            host.Clear();
+            var sc = new ScrollView(ScrollViewMode.Horizontal);
+            sc.AddToClassList("df-scroll");
+            sc.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            sc.style.flexShrink = 0;
+            var row = sc.contentContainer;
+            row.style.flexDirection = FlexDirection.Row;
+            row.style.minWidth = Length.Percent(100);
+            host.Add(sc);
+            float w = Layout.Compact ? 132 : 190;
+            for (int i = 0; i < list.Count; i++)
             {
-                case 1: return item.Rival >= 0 ? Theme.OwnerColor(item.Rival, 0) : OwnerColor(-1);
-                case 2: return Theme.Lime;
-                case 3: return Theme.Red;
-                default: return Theme.TextFaint;
+                var x = list[i];
+                var c = new VisualElement();
+                c.style.width = w; c.style.flexShrink = 0;
+                c.style.alignItems = Align.Center;
+                var when = Kit.Chip(x.Weeks <= 0 ? "icons/state_ok" : "icons/calendar", x.Weeks <= 0 ? "now" : SellUi.Weeks(x.Weeks));
+                c.Add(when);
+                // the line that joins them: the calendar of the coming year
+                var line = new VisualElement();
+                line.pickingMode = PickingMode.Ignore;
+                line.style.alignSelf = Align.Stretch;
+                line.style.height = 20; line.style.justifyContent = Justify.Center; line.style.alignItems = Align.Center;
+                var bar = new VisualElement();
+                bar.style.position = Position.Absolute;
+                bar.style.top = 7; bar.style.height = 6; bar.style.left = i == 0 ? w / 2 : 0; bar.style.right = i == list.Count - 1 ? w / 2 : 0;
+                bar.style.backgroundColor = Theme.W.Line;
+                line.Add(bar);
+                line.Add(Kit.Dot(x.Bad ? Theme.Red : Theme.Accent, 16));
+                c.Add(line);
+                var card = new Kit.PicCard(x.Pic, x.Title, x.Line, null, false, t.CardPic);
+                card.style.alignSelf = Align.Stretch;
+                card.style.flexGrow = 1;
+                card.style.marginLeft = card.style.marginRight = t.GapS;
+                if (x.Bad)
+                {
+                    var bad = Kit.Pic("icons/state_bad", 24);
+                    bad.style.position = Position.Absolute; bad.style.right = 6; bad.style.top = 6;
+                    card.Add(bad);
+                }
+                string why = x.Why;
+                Kit.Tip(card, () => why);
+                c.Add(card);
+                row.Add(c);
+                if (_animate) Tween.SlideIn(c, 30, 0.3f, 0.05f * i);
             }
+            if (need.Count == 0) return;
+            var now = HRow();
+            now.style.flexWrap = Wrap.Wrap;
+            now.style.marginTop = t.Gap;
+            now.Add(Kit.Pic("icons/goal", t.StatPic));
+            var lab = Kit.Display("Needed now", Theme.Fs, Theme.Text, true);
+            lab.style.marginLeft = 6; lab.style.marginRight = t.Gap;
+            now.Add(lab);
+            foreach (var n in need) { var ch = Kit.Chip(MustPic(n), MustWord(n)); ch.style.marginRight = 6; now.Add(ch); }
+            Kit.Tip(now, () => "These buyers expect it already. Every one that is missing costs 0.6 of the score.");
+            host.Add(now);
         }
     }
 }

@@ -15,7 +15,7 @@ namespace DeviceForge.Core
         public double BatchCost(int units, double unitCost, bool rush)
         {
             double scale = Math.Max(0.80, Math.Pow(units / 10000.0, -0.06));
-            return units * unitCost * scale * (rush ? 1 + Defs.RushCost : 1);
+            return units * unitCost * scale * PartsFactorNow * (rush ? 1 + Defs.RushCost : 1);
         }
 
         public int LeadTime(int units, bool rush)
@@ -166,6 +166,7 @@ namespace DeviceForge.Core
             int arrival = Math.Max(p.Stage == (int)ProductStage.Prototyping ? p.ReadyWeek : S.Week + 1, S.Week + lead);
             p.Batches.Add(new Batch { Units = units, OrderWeek = S.Week, ArrivalWeek = arrival, UnitCost = cost / units, Remaining = cost - deposit, Rush = rush });
             p.Flags &= ~1;
+            if (OnSale(p)) S.TutorialMarks |= 1 << (int)TutorialStep.Restock;
             Ticker("Ordered " + Units(units) + " " + p.Name + " (" + Money(cost) + ", arrives " + DateString(arrival) + ")", 0);
             return true;
         }

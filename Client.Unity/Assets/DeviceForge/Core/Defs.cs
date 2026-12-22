@@ -330,17 +330,23 @@ namespace DeviceForge.Core
                 Mix2000 = .40, Mix2012 = .40, Mix2024 = .40 },
             new SegmentDef { Band = Band.Flagship,
                 Omega2000 = new[] { .20, .22, .18, .20, .20 }, Omega2010 = new[] { .22, .24, .14, .20, .20 }, Omega2020 = new[] { .22, .24, .14, .18, .22 },
-                Med0 = new[] { 44.0, 46, 42, 40, 56 }, Elasticity = 0.8, Ref2000 = 349, Lo2000 = 250, Hi2000 = double.PositiveInfinity, MassComfort2000 = 110,
+                Med0 = new[] { 40.0, 42, 42, 24, 48 }, Elasticity = 0.8, Ref2000 = 349, Lo2000 = 250, Hi2000 = double.PositiveInfinity, MassComfort2000 = 110,
                 Mix2000 = .15, Mix2012 = .25, Mix2024 = .27 },
         };
 
         public static readonly double[] AxisGrowth = { 1.24, 1.18, 1.06, 1.08, 1.14 };
-        public const double HandsetD0 = 36000, HandsetG = 6.0, HandsetK = 0.45, HandsetYMid = 2008;
+        public const double HandsetD0 = 38000, HandsetG = 6.0, HandsetK = 0.45, HandsetYMid = 2008;
         public const double SpilloverHandicap = 1.2;
         public const double ChannelCut = 0.25;
         /// <summary>The lowest a rival prices a phone, × its unit cost. Rivals keep 75% of the price, so they break even at 1 / 0.75 = 1.333.</summary>
         public const double RivalPriceFloor = 1.34;
         public static readonly double U0Mature = Math.Log(2);
+
+        // Body size (§5.4, §8.1): what a pocket takes in each band, and how reviewers mark what sticks out.
+        public static readonly double[] PocketCm3 = { 127, 120, 110 };
+        public const double BulkPerCm3 = 0.025, BulkMax = 1.5;
+        /// <summary>The most stamina can count, × the band's median.</summary>
+        public const double StaminaCap = 1.5;
 
         // Rating (§8.1).
         public const double RatingBase = 5.5;
@@ -395,7 +401,7 @@ namespace DeviceForge.Core
             new LoanDef { Name = "Large", Amount = 15_000_000, Rate = 0.12, Years = 5, MinRevenue = 30_000_000 },
         };
         public const double OverdraftRate = 0.18;
-        public const double OverdraftFloorMin = 650_000;   // §11.3 says $750k; tuned for T5 (TUNING.md)
+        public const double OverdraftFloorMin = 750_000;
         public const int InsolvencyWeeks = 8;
 
         // Production (§9).

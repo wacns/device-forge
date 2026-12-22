@@ -44,6 +44,7 @@ namespace DeviceForge.Core
         public int BatteryCells, DeadCells, PartCells;
         public double Wh, Draw, Hours, Heat, Cooling, Mass, Surface;
         public double ScreenAreaCm2, MaxFitDiagonal;
+        public double Volume;                 // cm3, the whole body: what a pocket has to hold
         public double UnitCost, PartsCost, AssemblyCost;
         public double[] Axis = new double[5];
         public double ThrottleFactor = 1;     // PERF multiplier
@@ -218,6 +219,7 @@ namespace DeviceForge.Core
             // ---- surface, cooling, battery
             double Wc = d.W / 10.0, Hc = d.H / 10.0, Tc = d.T / 10.0;
             r.Surface = 2 * (Wc * Hc + Wc * Tc + Hc * Tc);
+            r.Volume = Wc * Hc * Tc;
             r.Cooling = Defs.CoolingPerCm2 * r.Surface * Defs.ShellDissipation * (1 + tc.CoolingBonus);
             r.Wh = r.BatteryCells * 0.64 * Math.Max(0, (d.T - 5) / 10.0) * Defs.CellDensity(ct);
 
@@ -314,8 +316,7 @@ namespace DeviceForge.Core
 
             double shellPts = Defs.ShellCostPerCm2 * r.Surface * Defs.ShellRatio;
             double thin = 1 + 0.04 * (Defs.TRef(year) - d.T);
-            int band = (int)Market.BandOf(d.PlannedPrice, year);
-            double comfort = Defs.Segments[band].MassComfort2000 - 2 * (year - Defs.StartYear);
+            double comfort = Market.AtPrice(d.PlannedPrice, year, b => Defs.Segments[(int)b].MassComfort2000) - 2 * (year - Defs.StartYear);
             double massFactor = Math.Max(0.5, 1 - 0.002 * Math.Max(0, r.Mass - comfort));
             build = shellPts * thin * massFactor;
 
@@ -529,6 +530,17 @@ namespace DeviceForge.Core
         private static bool RectTouchesKind(int[] grid, int cols, int rows, int x, int y, int w, int h, List<Placement> placed, PartKind kind)
         {
             return TouchesKind(grid, cols, rows, x, y, w, h, placed, kind);
+        }
+
+        /// <summary>The socket the lesson's first phone waits with: its radio goes here.</summary>
+        public static Placement FirstSocket { get { return new Placement { Kind = (int)PartKind.Radio, X = 0, Y = 0, W = 2, H = 2 }; } }
+
+        /// <summary>Pip 1 with its radio still to put in: the first thing a new player does.</summary>
+        public static Design Pip1Unfinished()
+        {
+            var d = Pip1();
+            d.Parts.RemoveAll(p => p.Kind == (int)PartKind.Radio);
+            return d;
         }
 
         /// <summary>The guided starter "Pip 1" (§5.6): legal at Assembly t1, all tier-1 parts.</summary>

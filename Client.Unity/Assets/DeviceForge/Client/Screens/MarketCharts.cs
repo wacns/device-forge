@@ -114,10 +114,10 @@ namespace DeviceForge.Client.Screens
             _overlay.style.left = 0; _overlay.style.right = 0; _overlay.style.top = 0; _overlay.style.bottom = 0;
             _overlay.pickingMode = PickingMode.Ignore;
             Add(_overlay);
-            _xTitle = MarketDraw.TinyLabel(Theme.TextFaint);
-            _yTitle = MarketDraw.TinyLabel(Theme.TextFaint);
+            _xTitle = MarketDraw.TinyLabel(Theme.TextDim);
+            _yTitle = MarketDraw.TinyLabel(Theme.TextDim);
             _lineTag = MarketDraw.TinyLabel(Theme.TextDim);
-            _refTag = MarketDraw.TinyLabel(Theme.TextFaint);
+            _refTag = MarketDraw.TinyLabel(Theme.TextDim);
             _xTitle.style.letterSpacing = 1.5f; _yTitle.style.letterSpacing = 1.5f;
             _overlay.Add(_xTitle); _overlay.Add(_yTitle); _overlay.Add(_lineTag); _overlay.Add(_refTag);
 
@@ -185,7 +185,7 @@ namespace DeviceForge.Client.Screens
                 if (d.Tag == null)
                 {
                     d.Tag = MarketDraw.TinyLabel(d.C);
-                    d.Tag.style.backgroundColor = new Color(Theme.Panel.r, Theme.Panel.g, Theme.Panel.b, 0.8f);   // readable over the median line
+                    d.Tag.style.backgroundColor = new Color(Theme.Well.r, Theme.Well.g, Theme.Well.b, 0.8f);   // readable over the median line
                     Kit.Radius(d.Tag, 3);
                     if (d.Player) Fonts.ApplyDisplayBold(d.Tag);
                 }
@@ -217,8 +217,8 @@ namespace DeviceForge.Client.Screens
             int ny = Sparse && known ? Mathf.Clamp(Mathf.FloorToInt(pr0.height / 60), 2, 5) : 5;
             _xt = MarketDraw.NiceTicks(XMin, XMax, nx);
             _yt = MarketDraw.NiceTicks(YMin, YMax, ny);
-            Sync(_xLabels, _xt.Count, Theme.TextFaint);
-            Sync(_yLabels, _yt.Count, Theme.TextFaint);
+            Sync(_xLabels, _xt.Count, Theme.TextDim);
+            Sync(_yLabels, _yt.Count, Theme.TextDim);
             for (int i = 0; i < _xt.Count; i++) _xLabels[i].text = "$" + _xt[i].ToString("0");
             for (int i = 0; i < _yt.Count; i++) _yLabels[i].text = _yt[i].ToString("0");
         }
@@ -413,7 +413,7 @@ namespace DeviceForge.Client.Screens
             var c = DotPx(d);
             float rad = (d.Player ? 7.5f : 6f) * s;
             if (hot) Circle(p, c, 17 * s, new Color(d.C.r, d.C.g, d.C.b, 0.20f));
-            Circle(p, c, rad + 2, Theme.Panel);
+            Circle(p, c, rad + 2, Theme.Well);
             Circle(p, c, rad, d.C);
             if (d.Player) MarketDraw.Ring(p, c, rad + 4.5f, Theme.Text, 2);
             if (hot) MarketDraw.Ring(p, c, rad + (d.Player ? 8 : 4), d.C, 1.5f);
@@ -493,7 +493,7 @@ namespace DeviceForge.Client.Screens
             for (int i = 1; i < Values.Count; i++)
             {
                 if (Market.WeekOfYear(StartWeek + i) != 1) continue;
-                if (yi >= _years.Count) { var l = MarketDraw.TinyLabel(Theme.TextFaint); Add(l); _years.Add(l); }
+                if (yi >= _years.Count) { var l = MarketDraw.TinyLabel(Theme.TextDim); Add(l); _years.Add(l); }
                 var lab = _years[yi++];
                 lab.text = Market.YearOf(StartWeek + i).ToString();
                 lab.style.display = DisplayStyle.Flex;
@@ -578,7 +578,7 @@ namespace DeviceForge.Client.Screens
                 i++;
                 if (k <= 0) continue;
                 var c = new Vector2(X(t.Key, r), y - 13);
-                Circle(p, c, 4.5f * Tween.OutBack(k) + 1.5f, Theme.Panel);
+                Circle(p, c, 4.5f * Tween.OutBack(k) + 1.5f, Theme.Well);
                 Circle(p, c, 4.5f * Tween.OutBack(k), t.Value);
             }
         }

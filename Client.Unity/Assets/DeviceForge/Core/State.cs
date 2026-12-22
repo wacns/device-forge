@@ -67,7 +67,12 @@ namespace DeviceForge.Core
         public double[] Med = new double[5];   // medians used
         public double ValueX;       // x in the V term
         public double Cooldown, Expectation, Obsolete, Throttle, DefectRep, NoUpgrade, Brand;
+        public double Bulk;         // too big for a pocket: 0 or less, part of C
+        public double Volume;       // body volume in cm3
         public double Newcomer, FirstEver, NewTier;
+        public double[] Omega = new double[0];   // axis weights used (empty in reviews from before save 4: use Market.Omega)
+        public int OtherBand;       // the neighbour band that also judged it, when OtherShare is above 0
+        public double OtherShare;   // its part of the verdict (0 = judged by its own band alone)
         public double[] Persona = new double[3];
         public int Week;
         public double EstMid, EstWidth;   // focus group shown before launch
@@ -125,6 +130,7 @@ namespace DeviceForge.Core
         public double PromoFromPrice;        // the price before the discount
         public double PromoPrice;            // the discounted price (a manual reprice cancels the revert)
         public int FocusLevel;               // focus group bought for this product: 0 free, 1 panel, 2 study, 3 full trial (§8.5)
+        public int WindowUntil;              // first phone of a lesson game: the shop next door sells at least Game.WindowUnits a week until then (0 = no)
         public int CloneOf;                  // rival copy: the player product it was cloned from (0 = not a clone; ids start at 1)
     }
 
@@ -279,9 +285,17 @@ namespace DeviceForge.Core
         public int CreatedWeek;
         public int Deadline;
         public string Text = "";
+        public double Scale;          // how big the bills are for this company (0 in old saves: 1)
+        public int Variant;           // exam season: how many there were before (0, 1, 2)
     }
 
-    public enum DilemmaType { DefectStory = 0, CrunchRequest = 1, ExamPromo = 2 }
+    public enum DilemmaType
+    {
+        DefectStory = 0, CrunchRequest = 1, ExamPromo = 2,
+        RadioJingle = 3, LostPhone = 4, CellSale = 5, PocketGame = 6,                      // 2000
+        OlderHands = 7, FilmCrew = 8, JobOffer = 9, TuneCraze = 10, PartsJam = 11,         // 2001
+        ColdTest = 12, ColourTalk = 13, MuseumShelf = 14, TakeBack = 15, BadChargers = 16, // 2002
+    }
 
     [Serializable]
     public sealed class Loan
@@ -333,7 +347,7 @@ namespace DeviceForge.Core
     [Serializable]
     public sealed class GameState
     {
-        public int SaveVersion = 3;                   // 2: focus level, offer history, shelved RP, award log, share weeks, deals. 3: clone source, boot chime
+        public int SaveVersion = 4;                   // 2: focus level, offer history, shelved RP, award log, share weeks, deals. 3: clone source, boot chime. 4: lesson, cards, ending
         public ulong Seed;
         public ulong RngState, RngInc;
         public int Week;                       // 0 = week 1 of 2000
@@ -371,7 +385,7 @@ namespace DeviceForge.Core
         public List<Counterparty> Counterparties = new List<Counterparty>();
         public List<Dilemma> Dilemmas = new List<Dilemma>();
         public int LastDilemmaWeek = -100;
-        public List<int> DilemmasSeen = new List<int>();
+        public List<int> DilemmasSeen = new List<int>();       // before save 4; Game.FromState moves it to CardLog
 
         public List<Loan> Loans = new List<Loan>();
         public int InsolvencyStart = -1;
@@ -399,6 +413,18 @@ namespace DeviceForge.Core
         public List<ShareWeek> ShareWeeks = new List<ShareWeek>();      // last ShareWeeksKept weeks of sales by band and owner
         public List<DealRecord> Deals = new List<DealRecord>();        // closed or failed deals, newest last
         public int[] Chime = new int[0];                               // the player's boot chime as note indexes; empty = the standard tune
+
+        // added in save 4: zero and empty mean "none"
+        public string RunId = "";                              // tells companies apart on the shelf; empty: the seed does
+        public int TutorialMode;                               // TutorialModes
+        public int TutorialMarks;                              // steps the rules cannot see, one bit each (see Game.MarkTutorial)
+        public List<string> Seen = new List<string>();         // client: introductions already shown
+        public List<string> Goals = new List<string>();        // client: goals already stamped
+        public EraEndState EraEnd;                             // the 2002 ending: not yet, waiting, kept playing or closed
+        public List<CardRecord> CardLog = new List<CardRecord>();   // every event card answered, oldest first
+        public double PartsFactor;                             // batch price factor of a parts bargain, until PartsUntil
+        public int PartsUntil;
+        public double RpBank;                                  // research points waiting for a bay (gifts are never lost)
 
         public int NextId = 1;
     }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using DeviceForge.Client.App;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
@@ -8,12 +9,14 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.Screens
 {
     /// <summary>
-    /// The Reviews view (GAME_DESIGN §8.3, §8.4): a large modal over any screen with the headline ring,
-    /// the three outlets' cards, the waterfall from 5.5 with a hover tip per term, the top counterfactuals,
-    /// the axis breakdown and the shelf view. Opened with Flows.OpenReview(shell, productId).
+    /// The Reviews sheet (GAME_DESIGN §8.3, §8.4; docs/VISUAL.md §3.5) behind four picture tabs. Faces: the three reviewers,
+    /// their moods and the big star ring. Why: how 5.5 became the score, bar by bar, beside the five things buyers look at.
+    /// Next: up to three fixes as picture cards. Shelf: the phones around it. Opened with Flows.OpenReview(shell, productId).
     /// </summary>
     public static class ReviewView
     {
+        private const float SheetWidth = 1100;
+
         [AppInit]
         private static void Init(Shell shell)
         {
@@ -28,381 +31,236 @@ namespace DeviceForge.Client.Screens
             if (p == null) return;
             Session.SelectedProductId = p.Id;
             VisualElement card = null;
-            var root = Kit.Col();
             Action close = () => shell.CloseModal(card);
-            var f = ReviewFacts.For(g, p);
-            bool sheet = shell.IsSheet(1760);
-            bool tabs = ProductsUi.TabbedSheet(shell, 1760);
-            if (f == null) root.Add(NotYet(g, p, close, sheet));
-            else if (sheet) root.Add(BuildSheet(g, f, tabs, close));
-            else root.Add(Build(g, f, close));
-            if (sheet)
+            using (Theme.Use(World.Products))
             {
-                // Compact and Regular: a full-screen sheet; ✕ / Back close it (LAYOUT §4.5)
-                card = shell.OpenSheet(p.Name + " · Reviews", root, 1760, true);
-                return;
+                var f = ReviewFacts.For(g, p);
+                card = shell.OpenSheet(p.Name, f == null ? NotYet(g, p) : Build(shell, g, f, close), SheetWidth, true);
             }
-            card = shell.OpenModal(root, 1760);
-            card.style.backgroundColor = Theme.Hex(0x13161B);
-            card.style.paddingLeft = card.style.paddingRight = 28;
-            card.style.paddingTop = 22; card.style.paddingBottom = 22;
         }
 
-        /// <summary>The chips line under a sheet's title: maker, band, price, launch date.</summary>
-        private static VisualElement Chips(Game g, Product p, string kicker)
-        {
-            var head = Kit.Row(8);
-            head.style.flexWrap = Wrap.Wrap;
-            head.style.marginBottom = Theme.T.Gap;
-            head.Add(Kit.Chip(g.OwnerName(p.Owner), Theme.OwnerColor(p.Owner, g.S.CompanyColor)));
-            head.Add(Kit.Chip(Defs.BandNames[Mathf.Clamp(p.Band, 0, 2)], Theme.TextDim));
-            var price = Kit.Chip(Game.Money(p.Price), Theme.TextDim);
-            Kit.Tip(price, () => "Price today " + Game.Money(p.Price) + ". Reviews judged the launch price; shelf appeal uses today's.");
-            head.Add(price);
-            if (!string.IsNullOrEmpty(kicker)) head.Add(Kit.Caps(kicker, Theme.Amber));
-            return head;
-        }
+        private static float BodyH { get { return Layout.Compact ? Layout.Safe.height - Theme.T.SheetHeader - 2 * Theme.T.Pad : Mathf.Clamp(Layout.Safe.height - 320, 300, 560); } }
 
-        // ---------------------------------------------------------------- header
+        // ---------------------------------------------------------------- before the launch
 
-        private static VisualElement Header(Game g, Product p, Action close, string kicker)
+        private static VisualElement NotYet(Game g, Product p)
         {
-            var head = Kit.Row(14);
-            head.style.marginBottom = 16;
-            var dot = Kit.Dot(Theme.OwnerColor(p.Owner, g.S.CompanyColor), 14);
-            head.Add(dot);
-            var names = Kit.Col(2);
-            names.Add(Kit.Caps(kicker, Theme.Amber));
-            names.Add(Kit.Display(p.Name, Theme.FsTitle, Theme.Text, true));
-            head.Add(names);
-            head.Add(Kit.Fixed(8));
-            head.Add(Kit.Chip(g.OwnerName(p.Owner), Theme.OwnerColor(p.Owner, g.S.CompanyColor)));
-            head.Add(Kit.Chip(Defs.BandNames[Mathf.Clamp(p.Band, 0, 2)], Theme.TextDim));
-            var price = Kit.Chip(Game.Money(p.Price), Theme.TextDim);
-            Kit.Tip(price, () => "Price today " + Game.Money(p.Price) + ". Reviews judged the launch price; shelf appeal uses today's.");
-            head.Add(price);
-            head.Add(Kit.Spacer());
-            var x = new VisualElement();
-            x.AddToClassList("df-rail-btn");
-            x.style.width = 44; x.style.height = 44; x.style.marginBottom = 0;
-            x.Add(new Icon(IconKind.Close, 22));
-            Kit.Click(x, close);
-            Kit.Tip(x, () => "Close (Esc)");
-            head.Add(x);
-            return head;
-        }
-
-        private static VisualElement NotYet(Game g, Product p, Action close, bool sheet)
-        {
-            var col = Kit.Col(14);
-            col.Add(sheet ? Chips(g, p, "") : Header(g, p, close, "Reviews"));
-            col.Add(Kit.Text("No reviews yet: the " + p.Name + " is reviewed the week it goes on sale."));
+            var c = SellUi.Flex(false);
+            var faces = SellUi.Flex(true, Align.FlexEnd);
+            for (int i = 0; i < Defs.Personas.Length; i++)
+            {
+                var f = Kit.Portrait(ArtKeys.Persona(i), Theme.T.Hero * 0.7f, null, "icons/act_ask");
+                if (i > 0) f.style.marginLeft = Theme.T.Gap;
+                faces.Add(f);
+            }
+            c.Add(faces);
+            var l = Kit.Display("They write in launch week", Theme.FsBig, Theme.Text, true);
+            l.style.marginTop = Theme.T.Gap;
+            c.Add(l);
             if (p.Owner < 0 && p.Design != null)
             {
-                double mid = p.LaunchCommitted ? p.EstMid : g.FocusGroup(p.Design, p.Price > 0 ? p.Price : p.Design.PlannedPrice, 0).Key;
-                double w = p.LaunchCommitted ? p.EstWidth : 1.5;
-                var est = Kit.Row(10);
-                est.Add(Kit.Caps("Focus group"));
-                var v = Kit.Display((mid - w).ToString("0.0") + " – " + (mid + w).ToString("0.0"), Theme.FsBig, Theme.RatingColor(mid), true);
-                est.Add(v);
-                Kit.Tip(est, () => "The focus group's range (§8.5): centred near the true rating against today's market, ±" + w.ToString("0.0") + ". It narrows with paid panels on the Launch screen. Rival launches before yours can move the bar.");
-                col.Add(est);
+                var est = ProductsMath.Estimate(g, p, p.Price > 0 ? p.Price : p.Design.PlannedPrice);
+                var s = new Kit.StatPill("icons/star", SellUi.Range(est.Key, est.Value), () => "What the test group expects. A bigger test on the launch sheet guesses better. Rival launches before yours can still move it.", true, -1, Theme.FsBig);
+                s.SetColor(Theme.RatingColor(est.Key));
+                s.style.marginTop = Theme.T.Gap;
+                c.Add(s);
             }
-            if (!sheet) col.Add(Kit.Button("Close", close, Kit.BtnKind.Ghost));
-            return col;
+            return c;
         }
 
         // ---------------------------------------------------------------- the view
 
-        private static VisualElement Build(Game g, ReviewFacts f, Action close)
+        private static VisualElement Build(Shell shell, Game g, ReviewFacts f, Action close)
         {
             var p = f.P;
-            var rv = f.Rv;
-            var outer = Kit.Col();
-            outer.Add(Header(g, p, close, "Reviews · launched " + Game.DateString(rv.Week)));
-
-            var scroll = Kit.Scroll();
-            scroll.style.maxHeight = 860;
-            var body = scroll.contentContainer;
-            outer.Add(scroll);
-
-            // ---- row 1: the ring and the three cards
-            var top = Kit.Row(Theme.Gap, Align.Stretch);
-            var ringPanel = ReviewKit.Panel("Review");
-            ringPanel.style.width = 330;
-            ringPanel.style.alignItems = Align.Center;
-            var ring = new ReviewRing(200);
-            ring.Set(rv.R);
-            Kit.Tip(ring, () => "The launch review: 5.5 plus the seven terms, held between 1 and 10. It is the mean of the three outlets' scores. Frozen at launch.");
-            ringPanel.Add(ring);
-            ringPanel.Add(Kit.Fixed(-1, 14));
-            var stats = Kit.Row(22);
-            var shelf = Kit.Stat("Shelf appeal", p.Reff > 0 ? p.Reff.ToString("0.0") : rv.R.ToString("0.0"), Theme.RatingColor(p.Reff > 0 ? p.Reff : rv.R), Theme.FsBig);
-            Kit.Tip(shelf, () => "Shelf appeal (live): the launch rating with Quality, Value and Must-haves re-scored each week against today's market and price. Loyalty is left out (it counts directly in sales). This is what buyers weigh now.");
-            stats.Add(shelf);
-            var idx = Kit.Stat("Score index", (rv.Qx * 100).ToString("0"), Theme.Text, Theme.FsBig);
-            Kit.Tip(idx, () => "Score index at launch: 100 × \u03a3 weight × (axis / " + f.BandName + " median), each axis capped at 2×. 100 is the median device.");
-            stats.Add(idx);
-            ringPanel.Add(stats);
-            if (rv.EstWidth > 0)
+            var outer = new VisualElement();
+            var panes = new SellPanes(new[]
             {
-                bool inside = Math.Abs(rv.R - rv.EstMid) <= rv.EstWidth + 1e-6;
-                var est = Kit.Dim("Focus group said " + (rv.EstMid - rv.EstWidth).ToString("0.0") + "–" + (rv.EstMid + rv.EstWidth).ToString("0.0") + (inside ? ": inside the range" : ": outside the range"), Theme.FsTiny);
-                est.style.marginTop = 12;
-                est.style.unityTextAlign = TextAnchor.MiddleCenter;
-                Kit.Tip(est, () => "The estimate shown when the launch was committed (§8.5). Rival launches in between move the medians, so the true review can land outside it.");
-                ringPanel.Add(est);
-            }
-            top.Add(ringPanel);
-            var cards = Kit.Row(Theme.Gap, Align.Stretch);
-            cards.style.flexGrow = 1;
-            for (int i = 0; i < Defs.Personas.Length; i++)
+                new PicTab(ArtKeys.Persona(1), "Faces"), new PicTab("icons/act_ask", "Why"), new PicTab("icons/act_auto", "Next"), new PicTab("icons/nav_market", "Shelf"),
+            });
+            var bar = SellUi.Flex();
+            bar.style.marginBottom = Theme.T.Gap;
+            bar.Add(panes.Bar);
+            bar.Add(Kit.Spacer());
+            if (p.Owner >= 0) { var em = Kit.Pic(ArtKeys.Emblem(p.Owner), 36); em.style.marginRight = Theme.T.Gap; bar.Add(em); }
+            var price = new Kit.StatPill("icons/stat_price", Game.Money(p.Price), () => "Its price today, among the " + f.BandName + " phones. The reviewers judged the price at launch, " + Game.DateString(f.Rv.Week) + ".");
+            bar.Add(price);
+            if (Layout.Safe.width >= 700)
             {
-                var pc = new ReviewPersonaCard(f, i, 100);
-                pc.style.width = StyleKeyword.Auto;
-                pc.style.flexGrow = 1; pc.style.flexBasis = 0;
-                cards.Add(pc);
-                Tween.SlideIn(pc, 30, 0.32f, 0.05f * i);
+                var liked = new Kit.StatPill("icons/stat_appeal", (p.Reff > 0 ? p.Reff : f.Rv.R).ToString("0.0"), () => "How much buyers like it now: the review, judged again each week against today's phones and price.");
+                liked.style.marginLeft = Theme.T.Gap;
+                bar.Add(liked);
             }
-            top.Add(cards);
-            body.Add(top);
-            body.Add(Kit.Fixed(-1, Theme.Gap));
+            outer.Add(bar);
 
-            // ---- row 2: waterfall, counterfactuals and axes
-            var mid = Kit.Row(Theme.Gap, Align.Stretch);
-            var wfPanel = ReviewKit.Panel("Why " + rv.R.ToString("0.0") + ": the rating from 5.5, term by term");
-            wfPanel.style.flexGrow = 1;
-            var wf = new ReviewWaterfall(f, 330);
-            wfPanel.Add(wf);
-            wfPanel.Add(Kit.Dim((Layout.Touch ? "Tap a bar for its cause lines." : "Hover a bar for its cause lines.") + " Teal raises the rating, red lowers it.", Theme.FsTiny));
-            mid.Add(wfPanel);
-
-            var side = Kit.Col(Theme.Gap);
-            side.style.width = 520;
-            side.Add(CounterfactualPanel(f, close, false));
-            var axPanel = ReviewKit.Panel("Against the " + f.BandName + " median at launch");
-            for (int k = 0; k < 5; k++) axPanel.Add(ReviewKit.AxisRow(f, k));
-            side.Add(axPanel);
-            mid.Add(side);
-            body.Add(mid);
-            body.Add(Kit.Fixed(-1, Theme.Gap));
-
-            // ---- row 3: the shelf
-            var shelfPanel = ReviewKit.Panel("The shelf today: " + f.BandName + ", Score index against price");
-            var sv = new ReviewShelf(f, g.S.CompanyColor, 330);
-            shelfPanel.Add(sv);
-            var legend = Kit.Row(18);
-            legend.style.marginTop = 30;
-            legend.Add(LegendDot(Theme.Company(g.S.CompanyColor), g.S.CompanyName));
-            for (int i = 0; i < Defs.Rivals.Length; i++) legend.Add(LegendDot(Theme.Rival[i], Defs.Rivals[i].Name));
-            legend.Add(Kit.Dim("Dashed: the band's median score per dollar. Above it is better value.", Theme.FsTiny));
-            shelfPanel.Add(legend);
-            body.Add(shelfPanel);
-
-            wf.Reveal(0, false);
-            int n = wf.Count;
-            for (int i = 1; i <= n; i++)
-            {
-                int k = i;
-                wf.schedule.Execute(() => wf.Reveal(k)).StartingIn(250 + 70 * i);
-            }
-            return outer;
-        }
-
-        // ---------------------------------------------------------------- sheet (Compact and Regular)
-
-        /// <summary>
-        /// The Reviews sheet. Tabs (Compact, or a sheet under 600 tall): Reviews | Why x.x | What would move it | vs median |
-        /// Shelf. Otherwise today's layout without the inner scroll (the sheet scrolls): ring 260 + 3 paper cards, then the
-        /// waterfall beside the side lists, then the shelf.
-        /// </summary>
-        private static VisualElement BuildSheet(Game g, ReviewFacts f, bool tabs, Action close)
-        {
-            var p = f.P;
-            var rv = f.Rv;
-            var outer = Kit.Col();
-            if (!tabs) outer.Add(Chips(g, p, "Launched " + Game.DateString(rv.Week)));
-            const float gap = 16;   // a Wide value: Kit.Row / Col map it to the class
+            float h = BodyH - (Layout.Compact ? 52 : 48) - Theme.T.Gap;
+            panes.Add(Faces(shell, f, h, () => panes.Select(2)));
             ReviewWaterfall wf;
-            if (tabs)
-            {
-                var panes = new ProductsUi.Panes(new[] { "Reviews", "Why " + rv.R.ToString("0.0"), "What would move it", "vs median", "Shelf" });
-                // phone: price, band and launch week share the tab row, so the cards start a line higher
-                var bar = Kit.Row(12, Align.FlexStart);
-                panes.Bar.style.flexShrink = 1; panes.Bar.style.minWidth = 0;
-                bar.Add(panes.Bar);
-                bar.Add(Kit.Spacer());
-                if (Layout.Safe.width >= 780)
-                {
-                    var facts = Kit.Dim(Defs.BandNames[Mathf.Clamp(p.Band, 0, 2)] + " · " + Game.Money(p.Price) + " · " + Game.DateString(rv.Week), Theme.FsSmall);
-                    facts.style.flexShrink = 0; facts.style.whiteSpace = WhiteSpace.NoWrap;
-                    facts.style.height = Theme.T.MinTarget; facts.style.unityTextAlign = TextAnchor.MiddleRight;
-                    Kit.Tip(facts, () => "Band, today's price and launch week. Reviews judged the launch price; shelf appeal uses today's.");
-                    bar.Add(facts);
-                }
-                outer.Add(bar);
-                if (Layout.Safe.width >= 700)
-                {
-                    var top = Kit.Row(gap, Align.Stretch);
-                    top.Add(RingPanel(g, f, 170, 100));
-                    top.Add(Cards(f, gap));
-                    panes.Add(top);
-                }
-                else
-                {
-                    // smallest phones: beside the ring the cards were so narrow that words broke in half
-                    var top = Kit.Col(gap);
-                    top.Add(Cards(f, gap));
-                    var ring = RingPanel(g, f, 170, 100);
-                    ring.style.width = StyleKeyword.Auto;
-                    top.Add(ring);
-                    panes.Add(top);
-                }
-                float h = Mathf.Clamp(Layout.Safe.height - 225, 130, 300);
-                var wfp = WaterfallPanel(f, h, out wf);
-                panes.Add(wfp);
-                panes.Add(CounterfactualPanel(f, close, Layout.Safe.width >= 700));
-                panes.Add(AxisPanel(f));
-                panes.Add(ShelfPanel(g, f, Mathf.Clamp(Layout.Safe.height - 230, 160, 330)));
-                outer.Add(panes.Host);
-            }
-            else
-            {
-                var top = Kit.Row(gap, Align.Stretch);
-                top.Add(RingPanel(g, f, 260, 180));
-                top.Add(Cards(f, gap));
-                outer.Add(top);
-                outer.Add(Kit.Fixed(-1, Theme.T.Gap));
-                var mid = Kit.Row(gap, Align.Stretch);
-                var wfp = WaterfallPanel(f, 300, out wf);
-                wfp.style.flexGrow = 1; wfp.style.flexShrink = 1; wfp.style.minWidth = 0;
-                mid.Add(wfp);
-                var side = Kit.Col(gap);
-                side.style.width = 420; side.style.flexShrink = 0;
-                side.Add(CounterfactualPanel(f, close, false));
-                side.Add(AxisPanel(f));
-                mid.Add(side);
-                outer.Add(mid);
-                outer.Add(Kit.Fixed(-1, Theme.T.Gap));
-                outer.Add(ShelfPanel(g, f, 300));
-            }
+            panes.Add(Why(f, h, out wf));
+            panes.Add(Next(shell, f, close));
+            panes.Add(Shelf(g, f, h));
+            outer.Add(panes.Host);
+
+            // the bars build up when the tab is opened
             wf.Reveal(0, false);
-            int n = wf.Count;
-            for (int i = 1; i <= n; i++)
+            bool played = false;
+            panes.Changed += i =>
             {
-                int k = i;
-                wf.schedule.Execute(() => wf.Reveal(k)).StartingIn(250 + 70 * i);
-            }
+                if (i != 1 || played) return;
+                played = true;
+                for (int k = 1; k <= wf.Count; k++) { int n = k; wf.schedule.Execute(() => wf.Reveal(n)).StartingIn(70 * n); }
+            };
             return outer;
         }
 
-        private static VisualElement RingPanel(Game g, ReviewFacts f, float width, float ringSize)
-        {
-            var p = f.P;
-            var rv = f.Rv;
-            var ringPanel = ReviewKit.Panel("Review", 16);
-            ringPanel.style.width = width; ringPanel.style.flexShrink = 0;
-            ringPanel.style.alignItems = Align.Center;
-            var ring = new ReviewRing(ringSize);
-            ring.Set(rv.R);
-            Kit.Tip(ring, () => "The launch review: 5.5 plus the seven terms, held between 1 and 10. It is the mean of the three outlets' scores. Frozen at launch.");
-            ringPanel.Add(ring);
-            ringPanel.Add(Kit.Fixed(-1, 10));
-            var stats = Kit.Row(14);
-            stats.style.flexWrap = Wrap.Wrap; stats.style.justifyContent = Justify.Center;
-            var shelf = Kit.Stat(width < 200 ? "Appeal" : "Shelf appeal", p.Reff > 0 ? p.Reff.ToString("0.0") : rv.R.ToString("0.0"), Theme.RatingColor(p.Reff > 0 ? p.Reff : rv.R), Theme.FsBig);
-            Kit.Tip(shelf, () => "Shelf appeal (live): the launch rating with Quality, Value and Must-haves re-scored each week against today's market and price. Loyalty is left out (it counts directly in sales). This is what buyers weigh now.");
-            stats.Add(shelf);
-            var idx = Kit.Stat(width < 200 ? "Index" : "Score index", (rv.Qx * 100).ToString("0"), Theme.Text, Theme.FsBig);
-            Kit.Tip(idx, () => "Score index at launch: 100 × \u03a3 weight × (axis / " + f.BandName + " median), each axis capped at 2×. 100 is the median device.");
-            stats.Add(idx);
-            ringPanel.Add(stats);
-            if (rv.EstWidth > 0)
-            {
-                bool inside = Math.Abs(rv.R - rv.EstMid) <= rv.EstWidth + 1e-6;
-                var est = Kit.Dim("Focus group said " + (rv.EstMid - rv.EstWidth).ToString("0.0") + "–" + (rv.EstMid + rv.EstWidth).ToString("0.0") + (inside ? ": inside the range" : ": outside the range"), Theme.FsTiny);
-                est.style.marginTop = 10;
-                est.style.unityTextAlign = TextAnchor.MiddleCenter;
-                Kit.Tip(est, () => "The estimate shown when the launch was committed (§8.5). Rival launches in between move the medians, so the true review can land outside it.");
-                ringPanel.Add(est);
-            }
-            return ringPanel;
-        }
+        // ---------------------------------------------------------------- Faces
 
-        private static VisualElement Cards(ReviewFacts f, float gap)
+        private static VisualElement Faces(Shell shell, ReviewFacts f, float h, Action next)
         {
-            var cards = Kit.Row(gap, Align.Stretch);
-            cards.style.flexGrow = 1; cards.style.flexShrink = 1; cards.style.minWidth = 0;
+            var t = Theme.T;
+            var rv = f.Rv;
+            var row = SellUi.Flex(true, Align.Stretch);
+            float height = Mathf.Clamp(h, 178, 420);
             for (int i = 0; i < Defs.Personas.Length; i++)
             {
-                var pc = new ReviewPersonaCard(f, i, 100);
-                pc.style.width = StyleKeyword.Auto;
-                pc.style.flexGrow = 1; pc.style.flexBasis = 0; pc.style.flexShrink = 1; pc.style.minWidth = 0;
-                cards.Add(pc);
-                Tween.SlideIn(pc, 30, 0.32f, 0.05f * i);
+                int who = i;
+                var c = new ReviewPersonaCard(f, i, 160);
+                c.name = "review-face-" + i;
+                c.style.width = StyleKeyword.Auto;
+                c.style.flexGrow = 1; c.style.flexShrink = 1; c.style.flexBasis = 0; c.style.minWidth = 0;
+                c.style.minHeight = height;
+                if (i > 0) c.style.marginLeft = t.Gap;
+                Kit.Click(c, () => OpenPersona(shell, f, who));
+                row.Add(c);
+                Tween.SlideIn(c, 30, 0.32f, 0.05f * i);
             }
-            return cards;
+            var side = SellUi.Flex(false);
+            side.style.justifyContent = Justify.Center;
+            side.style.marginLeft = t.Gap * 2; side.style.flexShrink = 0;
+            var ring = new ReviewRing(Layout.Compact ? Mathf.Clamp(height - 70, 96, 130) : 190);
+            ring.Fill(rv.R, 0.7f);
+            Kit.Tip(ring, () => "The review: the three scores together. It never changes." + (rv.EstWidth > 0 ? " The test group had said " + SellUi.Range(rv.EstMid, rv.EstWidth) + (Math.Abs(rv.R - rv.EstMid) <= rv.EstWidth + 1e-6 ? "." : "; rivals moved the bar since.") : ""));
+            side.Add(ring);
+            if (f.P.Owner < 0)
+            {
+                var b = Kit.ActionButton("What helps?", "icons/act_auto", next, Kit.BtnKind.Primary);
+                b.name = "review-next";
+                b.style.marginTop = t.Gap;
+                side.Add(b);
+            }
+            row.Add(side);
+            return row;
         }
 
-        private static VisualElement WaterfallPanel(ReviewFacts f, float height, out ReviewWaterfall wf)
+        /// <summary>One reviewer's whole text: the portrait, three lines and how the score came about.</summary>
+        private static void OpenPersona(Shell shell, ReviewFacts f, int i)
         {
-            var wfPanel = ReviewKit.Panel("Why " + f.Rv.R.ToString("0.0") + ": the rating from 5.5, term by term", 16);
-            wf = new ReviewWaterfall(f, height);
-            wf.style.height = StyleKeyword.Auto; wf.style.minHeight = height; wf.style.flexGrow = 1;   // fill the panel beside a taller column
-            wfPanel.Add(wf);
-            wfPanel.Add(Kit.Dim((Layout.Touch ? "Tap a bar for its cause lines." : "Hover a bar for its cause lines.") + " Teal raises the rating, red lowers it.", Theme.FsTiny));
-            return wfPanel;
+            using (Theme.Use(World.Products))
+            {
+                var t = Theme.T;
+                var pd = Defs.Personas[i];
+                var l = ReviewLines.For(f, i);
+                double score = Math.Max(1, Math.Min(10, l.Score));
+                var row = SellUi.Flex(true, Align.FlexStart);
+                var pic = ReviewPersonaCard.PortraitTile(ArtKeys.Persona(i, score), i);
+                pic.style.width = t.Hero; pic.style.height = t.Hero; pic.style.flexGrow = 0; pic.style.flexShrink = 0;
+                row.Add(pic);
+                var c = new VisualElement();
+                c.style.marginLeft = t.Gap * 2; c.style.flexGrow = 1; c.style.flexShrink = 1; c.style.flexBasis = 0; c.style.minWidth = 0;
+                var head = SellUi.Flex();
+                head.Add(SellUi.Score(score));
+                var voice = Kit.Dim(pd.Voice, Theme.FsSmall);
+                voice.style.marginLeft = t.Gap; voice.style.flexShrink = 1;
+                head.Add(voice);
+                head.Add(Kit.Spacer());
+                head.Add(Kit.Why(ReviewPersonaCard.Sum(f, i)));
+                c.Add(head);
+                foreach (var s in new[] { "“" + l.Headline + "”", l.But, l.Closer })
+                {
+                    var x = Kit.Text(s, Theme.Fs);
+                    x.style.marginTop = t.Gap;
+                    c.Add(x);
+                }
+                row.Add(c);
+                shell.OpenSheet(pd.Name, row, 640, true);
+            }
         }
 
-        /// <summary>The suggestions. Each one the player can make today opens on the bench; the first of them explains its scores.</summary>
-        private static VisualElement CounterfactualPanel(ReviewFacts f, Action close, bool beside)
+        // ---------------------------------------------------------------- Why
+
+        private static VisualElement Why(ReviewFacts f, float h, out ReviewWaterfall wf)
         {
-            var p = f.P;
-            var cfPanel = ReviewKit.Panel("What would have moved it", Layout.Wide ? 20 : 16);
-            cfPanel.name = "review-moves";
-            var cfs = p.Owner < 0 ? f.Counterfactuals(3) : new System.Collections.Generic.List<ReviewFacts.Counterfactual>();
+            var t = Theme.T;
+            bool narrow = Layout.Safe.width < 680;
+            var row = SellUi.Flex(true, Align.Stretch);
+            if (narrow) row.style.flexDirection = FlexDirection.Column;
+            wf = new ReviewWaterfall(f, narrow ? 200 : Mathf.Clamp(h, 170, 420));
+            if (!narrow) { wf.style.flexGrow = 1.7f; wf.style.flexShrink = 1; wf.style.flexBasis = 0; wf.style.minWidth = 0; }
+            row.Add(wf);
+            var well = Kit.Well(t.GapS + 2);
+            well.style.justifyContent = Justify.SpaceAround;
+            if (narrow) well.style.marginTop = t.Gap;
+            else { well.style.marginLeft = t.Gap; well.style.flexGrow = 1; well.style.flexShrink = 1; well.style.flexBasis = 0; well.style.minWidth = 0; }
+            for (int k = 0; k < 5; k++)
+            {
+                var a = ReviewKit.AxisRow(f, k);
+                a.style.minHeight = Mathf.Min(44, (Mathf.Clamp(h, 170, 420) - 14) / 5);
+                well.Add(a);
+            }
+            row.Add(well);
+            return row;
+        }
+
+        // ---------------------------------------------------------------- Next
+
+        private static VisualElement Next(Shell shell, ReviewFacts f, Action close)
+        {
+            var row = SellUi.Flex(true, Align.Stretch);
+            row.name = "review-moves";
+            var cfs = f.P.Owner < 0 ? f.Counterfactuals(3) : new List<ReviewFacts.Counterfactual>();
             if (cfs.Count == 0)
-                cfPanel.Add(Kit.Dim(p.Owner < 0 ? "No single change found that lifts it by 0.05 or more. The design is near its best for this price." : "Counterfactuals are worked out for your own devices.", Theme.FsSmall));
+            {
+                row.style.justifyContent = Justify.Center;
+                row.Add(SellUi.Verdict(f.P.Owner < 0 ? "icons/state_ok" : "icons/state_lock", f.P.Owner < 0 ? "As good as it gets at this price" : "Only for your own phones", Theme.FsBig));
+                return row;
+            }
             for (int i = 0; i < cfs.Count; i++)
             {
-                bool lead = i == 0 && cfs[i].Free;
-                var row = !lead && cfs[i].OnBench ? ReviewKit.TryRowShort(f, cfs[i], close) : ReviewKit.CounterfactualRow(cfs[i]);
-                row.style.minHeight = Layout.Wide ? 0 : 56;
-                cfPanel.Add(row);
-                if (lead) cfPanel.Add(ReviewKit.TryRow(f, cfs[i], close, beside));
+                var c = ReviewKit.TryCard(shell, f, cfs[i], close, i == 0 && cfs[i].Free);
+                c.style.flexGrow = 1; c.style.flexShrink = 1; c.style.flexBasis = 0; c.style.minWidth = 0;
+                c.style.maxWidth = 360;
+                if (i > 0) c.style.marginLeft = Theme.T.Gap;
+                row.Add(c);
+                Tween.SlideIn(c, 30, 0.3f, 0.05f * i);
             }
-            if (cfs.Count > 0) cfPanel.Add(Kit.Dim(cfs[0].Free && !cfs[cfs.Count - 1].Free ? "What you can change today first, then best value for money." : "Best value for money first.", Theme.FsTiny));
-            return cfPanel;
+            return row;
         }
 
-        private static VisualElement AxisPanel(ReviewFacts f)
-        {
-            var axPanel = ReviewKit.Panel("Against the " + f.BandName + " median at launch", 16);
-            for (int k = 0; k < 5; k++) axPanel.Add(ReviewKit.AxisRow(f, k));
-            return axPanel;
-        }
+        // ---------------------------------------------------------------- Shelf
 
-        private static VisualElement ShelfPanel(Game g, ReviewFacts f, float height)
+        private static VisualElement Shelf(Game g, ReviewFacts f, float h)
         {
-            var shelfPanel = ReviewKit.Panel("The shelf today: " + f.BandName + ", Score index against price", 16);
-            var sv = new ReviewShelf(f, g.S.CompanyColor, height);
-            shelfPanel.Add(sv);
-            var legend = Kit.Row(14);
-            legend.style.marginTop = 30;
+            var well = Kit.Well(Theme.T.GapS + 2);
+            var legend = SellUi.Flex();
             legend.style.flexWrap = Wrap.Wrap;
-            legend.Add(LegendDot(Theme.Company(g.S.CompanyColor), g.S.CompanyName));
-            for (int i = 0; i < Defs.Rivals.Length; i++) legend.Add(LegendDot(Theme.Rival[i], Defs.Rivals[i].Name));
-            legend.Add(Kit.Dim("Dashed: the band's median score per dollar. Above it is better value.", Theme.FsTiny));
-            shelfPanel.Add(legend);
-            return shelfPanel;
-        }
-
-        private static VisualElement LegendDot(Color c, string name)
-        {
-            var r = Kit.Row(6);
-            r.Add(Kit.Dot(c, 10));
-            r.Add(Kit.Dim(name, Theme.FsTiny));
-            return r;
+            void Dot(string key, Color c, string name)
+            {
+                var r = SellUi.Flex();
+                r.style.marginRight = 14;
+                r.Add(Kit.Dot(c, 10));
+                var pic = Kit.Pic(key, Theme.T.ChipPic);
+                pic.style.marginLeft = 4;
+                r.Add(pic);
+                if (Layout.Safe.width >= 700) { var l = Kit.Dim(name, Theme.FsTiny); l.style.marginLeft = 4; r.Add(l); }
+                legend.Add(r);
+            }
+            Dot("icons/star", Theme.Company(g.S.CompanyColor), g.S.CompanyName);
+            for (int i = 0; i < Defs.Rivals.Length; i++) Dot(ArtKeys.Emblem(i), Theme.Rival[i], Defs.Rivals[i].Name);
+            legend.Add(Kit.Spacer());
+            legend.Add(Kit.Why("Every phone on this shelf today: further right costs more, higher up is better. Above the dashed line you get more for your money than usual."));
+            well.Add(legend);
+            well.Add(new ReviewShelf(f, g.S.CompanyColor, Mathf.Clamp(h - 60, 130, 420)));
+            return well;
         }
     }
 }

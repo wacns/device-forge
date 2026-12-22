@@ -17,11 +17,11 @@ namespace DeviceForge.Client.Screens
         public static BenchMarks Of(Game g, Design d)
         {
             var b = g.Evaluate(d);
-            var band = Market.BandOf(d.PlannedPrice, g.Year);
+            var shelf = g.ShelfAt(d.PlannedPrice);
             return new BenchMarks
             {
                 Cost = b.UnitCost, Heat = b.HeatRatio, Hours = b.Hours, Cells = b.BatteryCells,
-                Score = 100 * Rating.Qx(b.Axis, g.Medians(band), Market.Omega(band, g.FracYear)),
+                Score = 100 * Rating.Qx(b.Axis, shelf.Medians, shelf.Omega),
             };
         }
 
@@ -45,8 +45,7 @@ namespace DeviceForge.Client.Screens
     public sealed partial class BenchScreen
     {
         private readonly BenchHistory _hist = new BenchHistory();
-        private Button _btnUndo, _btnBefore;
-        private VisualElement _histRow;
+        private VisualElement _btnUndo, _btnBefore;
         private string _undoNote;
         private int _gesture = 1;             // one per press: a held stepper or a slider drag is one step
         private Design _boardPre;             // the design before the board's write
@@ -132,7 +131,7 @@ namespace DeviceForge.Client.Screens
             Sfx.Tick(0.8f);
             Kit.Haptic();
             // short enough for the smallest phone's strip
-            _undoNote = _hist.CanUndo ? "Undone: " + what : "All undone: as you opened it";
+            _undoNote = _hist.CanUndo ? "Undone: " + what : "Back to the start";
             _board.Say(_undoNote, Theme.TextDim, 2f);
         }
 
@@ -169,10 +168,12 @@ namespace DeviceForge.Client.Screens
 
         private void RefreshHistory()
         {
-            // a frozen design can never use them: the gauges get the room
-            if (_histRow != null) _histRow.style.display = _locked ? DisplayStyle.None : DisplayStyle.Flex;
-            _btnUndo?.SetEnabled(!_locked && _hist.CanUndo);
-            _btnBefore?.SetEnabled(!_locked && _hist.Changed);
+            // a frozen design can never use them
+            bool real = !_locked || _peeking;
+            if (_btnUndo != null) _btnUndo.style.display = real ? DisplayStyle.Flex : DisplayStyle.None;
+            if (_btnBefore != null) _btnBefore.style.display = real ? DisplayStyle.Flex : DisplayStyle.None;
+            Kit.BenchEnable(_btnUndo, !_locked && _hist.CanUndo);
+            Kit.BenchEnable(_btnBefore, _peeking || (!_locked && _hist.Changed));
             BenchMarks open = null, target = null;
             if (!_locked && _hist.Changed)
             {
@@ -198,39 +199,26 @@ namespace DeviceForge.Client.Screens
             _gauges.SetMarks(open, target);
         }
 
-        /// <summary>The Undo and Before buttons as a pair. Before always has its word; the picture goes where there is no room.</summary>
-        private VisualElement BuildHistoryButtons(bool roomy)
+        /// <summary>The Undo button and the Before button (press and hold to look at the design as it was opened).</summary>
+        private void MakeHistoryButtons()
         {
-            var row = Kit.Row(6);
-            row.style.flexShrink = 0;
-            _btnUndo = Kit.BenchToolButton(Kit.BenchGlyph.Undo, "", Undo);
-            Kit.BenchTip(_btnUndo, () => _hist.CanUndo
-                ? (Layout.Touch ? "" : "Ctrl+Z: ") + "takes back the last change (" + _hist.NextLabel + "). " + _hist.Count + (_hist.Count == 1 ? " step" : " steps") + " since you opened this design."
-                : "Nothing to take back since you opened this design.");
-            row.Add(_btnUndo);
-
-            _btnBefore = Kit.BenchToolButton(Kit.BenchGlyph.Before, "Before", null);
-            if (!roomy)
-            {
-                _btnBefore[0].style.display = DisplayStyle.None;
-                _btnBefore.style.paddingLeft = _btnBefore.style.paddingRight = 7;
-            }
+            _btnUndo = Kit.BenchTool("icons/act_undo", Undo, () => _hist.CanUndo
+                ? "Undo" + (Layout.Touch ? "" : " (Ctrl+Z)") + ": takes back the last change (" + _hist.NextLabel + ")."
+                : "Undo: nothing to take back.");
             // no tip on touch: its long-press would fight the hold. A short tap shows Before for a moment and the board says what it is.
-            if (!Layout.Touch) Kit.BenchTip(_btnBefore, () => _hist.Changed ? "Hold to see this design as it was when you opened it." : "Nothing has changed since you opened this design.");
+            _btnBefore = Kit.BenchTool("icons/act_compare", null, Layout.Touch ? (Func<string>)null : () => _hist.Changed ? "Before: hold to see this phone as it was when you opened it." : "Before: nothing has changed yet.");
             var b = _btnBefore;
             b.RegisterCallback<PointerDownEvent>(e =>
             {
-                if (e.button != 0) return;
+                if (e.button != 0 || !_hist.Changed) return;
+                b.CapturePointer(e.pointerId);
                 _peekDown = Time.unscaledTime;
                 _peekUntil = 0;
                 BeginPeek();
-            }, TrickleDown.TrickleDown);
-            b.RegisterCallback<PointerUpEvent>(_ => ReleasePeek(), TrickleDown.TrickleDown);
-            b.RegisterCallback<PointerCancelEvent>(_ => ReleasePeek(), TrickleDown.TrickleDown);
+            });
+            b.RegisterCallback<PointerUpEvent>(e => { ReleasePeek(); if (b.HasPointerCapture(e.pointerId)) b.ReleasePointer(e.pointerId); });
+            b.RegisterCallback<PointerCancelEvent>(_ => ReleasePeek());
             b.RegisterCallback<PointerCaptureOutEvent>(_ => ReleasePeek());
-            row.Add(b);
-            _histRow = row;
-            return row;
         }
 
         // ================================================================ Before
@@ -243,7 +231,7 @@ namespace DeviceForge.Client.Screens
             _peeking = true;
             _peekReal = _d;
             DropNote();
-            _btnBefore?.EnableInClassList("df-btn--selected", true);
+            if (_btnBefore != null) _btnBefore.style.backgroundColor = Theme.AmberDeep;
             var was = _hist.Opening.Clone();
             was.Name = _d.Name;
             // the usual refresh, on a frozen copy: every panel shows the old design and none can edit it
@@ -254,9 +242,8 @@ namespace DeviceForge.Client.Screens
             _gauges.Set(_s);
             RefreshBinOnly();
             RefreshControls();
-            RefreshIssues();
-            RefreshBottom();
-            RefreshEstChip();
+            RefreshCheck();
+            RefreshEstimate();
             _previewDirty = true;
         }
 
@@ -278,7 +265,7 @@ namespace DeviceForge.Client.Screens
         {
             if (!_peeking) return false;
             _peeking = false;
-            _btnBefore?.EnableInClassList("df-btn--selected", false);
+            if (_btnBefore != null) _btnBefore.style.backgroundColor = Theme.Raised2;
             _d = _peekReal;
             _peekReal = null;
             _locked = _d != null && _d.Locked;

@@ -16,18 +16,151 @@ namespace DeviceForge.Client.Screens
     {
         // ---------------------------------------------------------------- colours and formats
 
-        /// <summary>Each track takes the colour of the axis it mostly feeds; Process (heat) is copper.</summary>
-        public static Color TrackColor(TrackId t)
+        /// <summary>The track's category colour (docs/VISUAL.md §1.2).</summary>
+        public static Color TrackColor(TrackId t) { return ArtKeys.TrackColor(t); }
+
+        // plain names (docs/VISUAL.md §1.4): what a step is, not what the lab calls it. The lab's name is in the "?" sheet.
+        private static readonly string[] PlainTracks = { "Chip", "Cooling", "Radio", "Screen", "Battery", "Body" };
+        private static readonly string[][] PlainTiers =
+        {
+            new[] { "First chip", "Faster chip", "Quick chip", "Smart chip", "Turbo chip", "Super chip" },
+            new[] { "Warm chips", "Cool chips", "Cooler chips", "Coolest chips" },
+            new[] { "Voice radio", "Text radio", "Data radio", "Fast radio", "Wide radio" },
+            new[] { "Plain screen", "Grey screen", "Colour screen", "Bright screen", "Fine screen" },
+            new[] { "Nickel battery", "Lithium battery", "Strong lithium", "Slim lithium" },
+            new[] { "Hand built", "Slim body", "Short keys", "Tight body", "Slider body" },
+        };
+
+        public static string PlainTrack(TrackId t) { return PlainTracks[(int)t]; }
+        public static string PlainName(TrackId t, int tier)
+        {
+            var n = PlainTiers[(int)t];
+            return tier >= 1 && tier <= n.Length ? n[tier - 1] : PlainTracks[(int)t] + " " + tier;
+        }
+
+        /// <summary>What a step is good for, as one picture and a sign. Less is good for heat only.</summary>
+        public static string GainPicture(TrackId t, int tier)
         {
             switch (t)
             {
-                case TrackId.Silicon: return Theme.Amber;
-                case TrackId.Process: return Theme.Copper;
-                case TrackId.Radio: return Theme.Lime;
-                case TrackId.Display: return Theme.Teal;
-                case TrackId.Cells: return Theme.Blue;
-                default: return Theme.Violet;
+                case TrackId.Silicon: return "icons/axis_perf";
+                case TrackId.Process: return "icons/stat_heat";
+                case TrackId.Radio: return "icons/axis_features";
+                case TrackId.Display: return "icons/axis_screen";
+                case TrackId.Cells: return "icons/axis_stamina";
+                default: return tier == 3 ? "parts/input_compact" : tier == 5 ? "parts/input_slider" : tier == 2 || tier == 4 ? "parts/size_thick" : "icons/axis_build";
             }
+        }
+        public static string GainSign(TrackId t, int tier)
+        {
+            if (t == TrackId.Process) return "−";
+            if (t == TrackId.Assembly && (tier == 2 || tier == 4)) return "thin";
+            return t == TrackId.Assembly && (tier == 3 || tier == 5) ? "new" : "+";
+        }
+
+        /// <summary>One before-and-after figure of a step on the player's own phone.</summary>
+        public struct Gain
+        {
+            public string Key, Text;
+            /// <summary>1 better, -1 worse, 0 neither.</summary>
+            public int Good;
+        }
+
+        /// <summary>What a step does to the preview design, most important first.</summary>
+        public static List<Gain> Gains(Preview p, TrackId t, int tier)
+        {
+            var list = new List<Gain>();
+            var plain = new Gain { Key = GainPicture(t, tier), Text = GainSign(t, tier), Good = 1 };
+            if (t == TrackId.Assembly)
+            {
+                list.Add(plain);
+                if (tier == 2 || tier == 4) list.Add(new Gain { Key = "icons/stat_space", Text = "shrink a part", Good = 1 });
+                return list;
+            }
+            if (p == null) { list.Add(plain); return list; }
+            Action<string, double, double, string, string, string, double, bool> add = (key, was, now, pre, fmt, unit, eps, more) =>
+            {
+                double d = now - was;
+                if (Math.Abs(d) < eps) return;
+                list.Add(new Gain { Key = key, Text = pre + was.ToString(fmt) + "→" + pre + now.ToString(fmt) + unit, Good = (d > 0) == more ? 1 : -1 });
+            };
+            var a = p.Before; var b = p.After;
+            if (t == TrackId.Process) add("icons/stat_heat", a.Heat, b.Heat, "", "0.00", " W", 0.005, false);
+            if (t == TrackId.Cells) add("icons/axis_stamina", a.Hours, b.Hours, "", "0.0", " h", 0.05, true);
+            for (int k = 0; k < 5; k++) if (k != 2) add(ArtKeys.Axis(k), a.Axis[k], b.Axis[k], "", "0", "", 0.5, true);
+            if (t != TrackId.Cells) add("icons/axis_stamina", a.Hours, b.Hours, "", "0.0", " h", 0.05, true);
+            add("icons/stat_cost", a.UnitCost, b.UnitCost, "$", "0", "", 0.5, false);
+            if (t != TrackId.Process) add("icons/stat_heat", a.Heat, b.Heat, "", "0.00", " W", 0.005, false);
+            if (list.Count == 0) list.Add(plain);
+            return list;
+        }
+
+        /// <summary>A gain as a chip on its own dark well.</summary>
+        public static UnityEngine.UIElements.VisualElement GainChip(Gain g)
+        {
+            return Kit.Chip(g.Key, g.Text, g.Good > 0 ? Theme.Lime : g.Good < 0 ? Theme.Red : Theme.Text);
+        }
+
+        /// <summary>Weeks until the next desk is free, or -1.</summary>
+        public static int NextFree(BaySim sim)
+        {
+            int n = -1;
+            if (sim != null) foreach (var e in sim.Eta) if (e > 0 && (n < 0 || e < n)) n = e;
+            return n;
+        }
+
+        /// <summary>The cheapest step that can start now (affordable ones first); false when there is none.</summary>
+        public static bool FirstChoice(Game g, out TrackId track, out int tier)
+        {
+            track = TrackId.Cells; tier = 0;
+            double best = double.MaxValue;
+            for (int i = 0; i < Defs.TrackCount; i++)
+            {
+                var t = (TrackId)i;
+                int n = g.S.Tiers[i] + 1;
+                if (!Startable(g, t, n)) continue;
+                double c = g.ResearchCash(t, n);
+                if (!g.CanSpend(c)) c += 1e12;
+                if (c < best) { best = c; track = t; tier = n; }
+            }
+            return tier > 0;
+        }
+
+        /// <summary>Where a step stands, in one sentence.</summary>
+        public static string GateLine(Game g, TrackId t, TierDef td)
+        {
+            int owned = g.S.Tiers[(int)t];
+            if (td.Tier <= owned) return td.Tier == 1 ? "You knew this from day one." : "Done. Your phones can use it.";
+            int bay = BayOf(g, t);
+            if (bay >= 0 && g.S.Bays[bay].Tier == td.Tier)
+                return "On desk " + (bay + 1) + ": " + g.S.Bays[bay].RpDone.ToString("0") + " of " + td.Rp + " research points.";
+            var parts = new List<string>();
+            if (td.Tier > owned + 1) parts.Add("first invent " + PlainName(t, td.Tier - 1));
+            if (td.Year > g.Year) parts.Add("wait for " + td.Year);
+            if (td.MasteryUnits > 0)
+            {
+                long have = g.UnitsWithTier(t, td.Tier - 1);
+                if (have < td.MasteryUnits) parts.Add("sell " + Game.Units(td.MasteryUnits) + " phones with " + PlainName(t, td.Tier - 1) + " (" + Game.Units(have) + " so far)");
+            }
+            if (parts.Count == 0)
+            {
+                if (FreeBay(g) < 0) return "Ready, but every desk is busy.";
+                return g.CanSpend(g.ResearchCash(t, td.Tier)) ? "Ready to start." : "Ready, but there is not enough money.";
+            }
+            string line = string.Join(", ", parts) + ".";
+            return char.ToUpperInvariant(line[0]) + line.Substring(1);
+        }
+
+        public static string MasteryLine(Game g, TrackId t)
+        {
+            int lvl = g.MasteryLevel(t);
+            int top = g.S.Tiers[(int)t];
+            long units = g.UnitsWithTier(t, top) + (top > 1 ? g.UnitsWithTier(t, top - 1) : 0);
+            long[] th = { 20_000, 80_000, 250_000, 750_000, 2_000_000 };
+            string s = "Practice " + lvl + " of 5: −" + (2 * lvl) + "% unit cost and −" + (15 * lvl) + "% faults on these parts. "
+                + Game.Units(units) + " phones sold with your best two steps.";
+            if (lvl < 5) s += " Next star at " + Game.Units(th[lvl]) + ".";
+            return s;
         }
 
         public static Color A(Color c, float a) { return new Color(c.r, c.g, c.b, a); }
@@ -192,13 +325,13 @@ namespace DeviceForge.Client.Screens
             double share = FocusShare(g, t, out total);
             double sur = g.Surcharge(t) - 1;
             int open = g.OpenTracks();
-            string name = Defs.Track(t).Name;
-            if (total <= 0) return "No research cash spent in the last 52 weeks, so no focus surcharge yet.";
+            string name = PlainTrack(t).ToLowerInvariant();
+            if (total <= 0) return "No research money spent in the last 52 weeks, so nothing costs extra yet.";
             string head = sur > 0.0005
-                ? "+" + (sur * 100).ToString("0") + "% focus surcharge on " + name + " cash: "
-                : "No focus surcharge on " + name + ": ";
-            return head + (share * 100).ToString("0") + "% of the last 52 weeks' research cash (" + Game.Money(total) + ") went to " + name
-                + ". The fair share is " + (100.0 / open).ToString("0") + "% (" + open + " tracks have a tier open). Surcharge = share above the fair share, on cash only.";
+                ? "+" + (sur * 100).ToString("0") + "% extra on " + name + ": "
+                : "Nothing extra on " + name + ": ";
+            return head + (share * 100).ToString("0") + "% of the last 52 weeks' research money (" + Game.Money(total) + ") went there. "
+                + "A fair share is " + (100.0 / open).ToString("0") + "% (" + open + " roads are open). What is above it is added to the price.";
         }
 
         // ---------------------------------------------------------------- the design used for previews
@@ -232,10 +365,9 @@ namespace DeviceForge.Client.Screens
 
         public static double Score(Game g, Design d, BenchResult b, out Band band)
         {
-            band = Market.BandOf(d.PlannedPrice, g.Year);
-            var med = g.Medians(band);
-            var omega = Market.Omega(band, g.FracYear);
-            return 100 * Rating.Qx(b.Axis, med, omega);
+            var shelf = g.ShelfAt(d.PlannedPrice);   // judged at its price, as buyers do
+            band = shelf.Band;
+            return 100 * Rating.Qx(b.Axis, shelf.Medians, shelf.Omega);
         }
 
         public static Preview Compute(Game g, Design d, TrackId t, int tier)
@@ -264,22 +396,6 @@ namespace DeviceForge.Client.Screens
             p.ScoreAfter = Score(g, d2, p.After, out band);
             p.Band = band;
             return p;
-        }
-
-        /// <summary>"+4.1 Score index, +$2.10 unit cost, +0.06 W": the one-line summary of a preview.</summary>
-        public static string Summary(Preview p)
-        {
-            if (p == null) return "";
-            var parts = new List<string>();
-            double ds = p.ScoreAfter - p.ScoreBefore, dc = p.After.UnitCost - p.Before.UnitCost, dh = p.After.Heat - p.Before.Heat;
-            double dt = p.After.Hours - p.Before.Hours;
-            int dcell = p.After.BatteryCells - p.Before.BatteryCells;
-            if (Math.Abs(ds) >= 0.05) parts.Add(Kit.Signed(ds, "0.0") + " Score index");
-            if (Math.Abs(dc) >= 0.005) parts.Add((dc >= 0 ? "+$" : "−$") + Math.Abs(dc).ToString("0.00") + " unit cost");
-            if (Math.Abs(dh) >= 0.005) parts.Add(Kit.Signed(dh, "0.00") + " W");
-            if (Math.Abs(dt) >= 0.05) parts.Add(Kit.Signed(dt, "0.0") + " h stamina");
-            if (dcell != 0) parts.Add((dcell > 0 ? "+" : "−") + Math.Abs(dcell) + " cells");
-            return parts.Count == 0 ? "No change to this design as it stands" : string.Join(", ", parts);
         }
     }
 }

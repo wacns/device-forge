@@ -8,10 +8,10 @@ using UnityEngine.UIElements;
 
 namespace DeviceForge.Client.SetPieces
 {
-    /// <summary>A P&amp;L waterfall: a total bar, deltas stepping down, a result bar. Builds term by term.</summary>
+    /// <summary>Where the money went, as a waterfall: money in, costs stepping down, what is left. A picture under every bar; builds bar by bar.</summary>
     public sealed class PnlWaterfall : VisualElement
     {
-        public struct Step { public string Name; public double Value; public bool Total; public string Tip; }
+        public struct Step { public string Name, Pic; public double Value; public bool Total; public string Tip; }
 
         private sealed class Chart : Drawn
         {
@@ -31,7 +31,7 @@ namespace DeviceForge.Client.SetPieces
                 float Y(double v) { return r.yMax - (float)((v - lo) / (hi - lo)) * r.height; }
                 float bw = r.width / Steps.Count;
                 float zero = Y(0);
-                Line(p, new Vector2(r.xMin, zero), new Vector2(r.xMax, zero), Theme.TextFaint, 1);
+                Line(p, new Vector2(r.xMin, zero), new Vector2(r.xMax, zero), Theme.TextDim, 2);
                 run = 0;
                 for (int i = 0; i < Steps.Count; i++)
                 {
@@ -87,11 +87,9 @@ namespace DeviceForge.Client.SetPieces
                 v.style.opacity = 0;
                 _values.Add(v);
                 col.Add(v);
-                var n = Kit.Dim(s.Name, Theme.FsSmall);
-                n.style.unityTextAlign = TextAnchor.MiddleCenter;
-                col.Add(n);
+                col.Add(Kit.Pic(s.Pic, Layout.Compact ? 36 : 56));
                 var step = s;
-                if (!string.IsNullOrEmpty(s.Tip)) Kit.Tip(col, () => step.Tip);
+                Kit.Tip(col, () => step.Name + " " + Signed(step) + ". " + step.Tip);
                 _labels.Add(col);
             }
         }
@@ -121,8 +119,9 @@ namespace DeviceForge.Client.SetPieces
     }
 
     /// <summary>
-    /// The year-end report (§11.4, §13.2): a full-screen paged sequence. P&amp;L waterfall, units by
-    /// product, ratings against medians, then the "Next year" card. Next / click / → to page; Esc closes.
+    /// The year-end report (docs/VISUAL.md §3.10): four pages with one picture chart and one short sentence each: the money,
+    /// the phones on a podium, the makers as columns, and what next year brings. Next / tap / swipe / → to page; ✕ closes.
+    /// Every figure the old tables showed is in the tips and in the "All phones" sheet.
     /// </summary>
     public static class YearEnd
     {
@@ -132,11 +131,11 @@ namespace DeviceForge.Client.SetPieces
             Flows.Handlers[EventKind.YearEnd] = (sh, e) =>
             {
                 if (Session.G == null || Session.G.S.Years.Count == 0 || !Open(sh, Session.G.S.Years.Count - 1))
-                    sh.Toast(e.Text, Theme.Teal, IconKind.Finance, () => sh.Show(ScreenId.Finance));
+                    sh.Toast("The year is over", Theme.Teal, "icons/calendar", () => sh.Show(ScreenId.Finance));
             };
             Flows.OpenYearEnd = sh =>
             {
-                if (Session.G == null || Session.G.S.Years.Count == 0) { sh.Toast("The first year-end report arrives in the last week of December.", Theme.TextDim, IconKind.Finance); return; }
+                if (Session.G == null || Session.G.S.Years.Count == 0) { sh.Toast("Your first report comes in December", Theme.Amber, "icons/calendar"); return; }
                 Open(sh, Session.G.S.Years.Count - 1);
             };
         }
@@ -182,53 +181,57 @@ namespace DeviceForge.Client.SetPieces
             else if (!compact) { root.style.paddingLeft = root.style.paddingRight = 48; root.style.paddingTop = 32; root.style.paddingBottom = 24; }
             else { root.style.paddingLeft = root.style.paddingRight = touch ? 4 : Theme.T.Pad; root.style.paddingTop = 2; root.style.paddingBottom = touch ? 0 : 8; }
             stage.Safe.Add(root);
+            stage.Back.Add(new SceneArt(stage, "scenes/year_end", 640, 360, 0.5f, 0.35f, 0.32f));
+            stage.Back.Add(StageKit.Shade(false, stage.Screen.y, 0.7f));
 
-            var head = Kit.Row(16);
-            head.Add(Kit.Caps(g.S.CompanyName + " · year-end report", Theme.Amber));
+            // the year, four page pictures, ✕
+            var head = Kit.Row(8);
+            head.style.flexShrink = 0;
+            head.style.minHeight = 44;
+            head.Add(Kit.Pic("icons/calendar", compact ? 32 : 48));
+            head.Add(Kit.Display(rep.Year.ToString(), compact ? Theme.FsTitle : Theme.FsHuge, Theme.Text, true));
             head.Add(Kit.Spacer());
-            var dots = Kit.Row(8);
+            var dots = Kit.Row(compact ? 6 : 10);
             head.Add(dots);
+            head.Add(Kit.Spacer());
+            var x = Kit.IconButton(IconKind.Close, () => stage.Close(), null, Theme.Text);
+            x.name = "piece-close";
+            head.Add(x);
             root.Add(head);
 
             var page = new VisualElement();
             page.style.flexGrow = 1; page.style.flexShrink = 1;
-            page.style.marginTop = Theme.Sp(28);
+            page.style.marginTop = compact ? 4 : 16;
             root.Add(page);
 
-            // footer: [Close] (touch: iOS has no Back key) [See all] ... hint ... [Back] [[Next]] (Back beside Next off Wide)
+            // footer: [All phones] ... [Back] [[Next]]
             var foot = Kit.Row(12);
-            foot.style.marginTop = Theme.Sp(20);
+            foot.style.marginTop = compact ? 4 : 12;
             foot.style.flexShrink = 0;
             var back = Kit.Button("Back", null, Kit.BtnKind.Ghost);
             var next = Kit.Button("Next", null, Kit.BtnKind.Primary);
             next.style.minWidth = compact ? 112 : 160;
             var extra = Kit.Row(8);
-            if (touch) foot.Add(Kit.Button("Close", () => stage.Close(), Kit.BtnKind.Ghost));
-            if (stage.Wide && !compact) foot.Add(back);
             foot.Add(extra);
             foot.Add(Kit.Spacer());
-            var hintText = touch ? "Swipe or tap Next" : "Click or \u2192 for the next page \u00B7 Esc closes the report";
-            var hint = Kit.Caps(hintText, Theme.TextDim);
-            hint.style.flexShrink = 1;
-            if (!(compact && !touch && stage.W < 700)) foot.Add(hint);
-            foot.Add(Kit.Fixed(Theme.Sp(16)));
-            if (!(stage.Wide && !compact)) foot.Add(back);
+            foot.Add(back);
             foot.Add(next);
             root.Add(foot);
 
-            // rows that fit on a Compact page: the page area minus the title block, at 32 u a row plus gaps
-            float pageArea = stage.H - 15 - Theme.Sp(28) - Theme.Sp(20) - Theme.T.CtlH - 8;
-            int maxRows = compact ? Mathf.Clamp(Mathf.FloorToInt((pageArea - 60) / 34f), 3, 6) : Mathf.Clamp(Mathf.FloorToInt((pageArea - 190) / 50f), 4, 10);
-
             var pages = new List<Func<VisualElement>>
             {
-                () => PagePnl(g, rep, instant, compact),
-                () => PageUnits(stage, g, rep, instant, compact, maxRows, extra),
-                () => PageRatings(g, rep, instant, compact, compact ? maxRows : Mathf.Clamp(Mathf.FloorToInt((pageArea - 360) / 58f), 3, 10)),
-                () => PageNextYear(g, rep, index, compact),
+                () => PageMoney(g, rep, instant, compact),
+                () => PagePhones(stage, g, rep, instant, compact, extra),
+                () => PageMakers(g, rep, instant, compact),
+                () => PageNextYear(g, rep, compact),
             };
+            string[] pics = { "icons/nav_money", "icons/nav_products", "icons/nav_market", "icons/nav_research" };
             var dotEls = new List<VisualElement>();
-            for (int i = 0; i < pages.Count; i++) { var d = Kit.Dot(Theme.Hairline, 10); dotEls.Add(d); dots.Add(d); }
+            for (int i = 0; i < pages.Count; i++)
+            {
+                var d = Kit.Pic(pics[i], compact ? 28 : 40);
+                dotEls.Add(d); dots.Add(d);
+            }
 
             Action<int> show = null;
             show = i =>
@@ -247,12 +250,11 @@ namespace DeviceForge.Client.SetPieces
                 else Tween.SlideIn(el, (forward ? 80 : -80) * (compact ? 0.5f : 1f), 0.4f);
                 for (int k = 0; k < dotEls.Count; k++)
                 {
-                    dotEls[k].style.backgroundColor = k == i ? Theme.Amber : k < i ? Theme.TextDim : Theme.Hairline;
-                    dotEls[k].style.width = k == i ? 26 : 10;
+                    dotEls[k].style.opacity = k == i ? 1f : 0.4f;
+                    dotEls[k].style.scale = new Scale(Vector3.one * (k == i ? 1.15f : 0.85f));
                 }
                 back.style.visibility = i == 0 ? Visibility.Hidden : Visibility.Visible;
                 next.text = i == pages.Count - 1 ? "Done" : "Next";
-                if (touch) hint.style.visibility = i == pages.Count - 1 ? Visibility.Hidden : Visibility.Visible;   // there is no Next to tap
                 if (!stage.Relaying) Sfx.Whoosh();
             };
             pg.Next = () => show(pg.Current + 1);
@@ -302,67 +304,46 @@ namespace DeviceForge.Client.SetPieces
 
         // ---------------------------------------------------------------- pages
 
-        private static VisualElement PageTitle(string caps, string title, string sub, bool compact)
+        /// <summary>One sentence with a picture before it: the page's whole text.</summary>
+        private static VisualElement Say(string pic, string text, bool compact, Color? color = null)
         {
-            var c = Kit.Col(6);
-            c.style.flexShrink = 0;
-            c.Add(Kit.Caps(caps, Theme.TextDim));
-            c.Add(Kit.Display(title, compact ? Theme.FsTitle : Theme.FsHuge, Theme.Text, true));
-            if (!string.IsNullOrEmpty(sub))
-            {
-                var l = Kit.Text(sub, Theme.Fs, Theme.TextDim);
-                if (compact)
-                {
-                    // one line on Compact; the whole sentence is a tap / hover away
-                    l.style.whiteSpace = WhiteSpace.NoWrap;
-                    l.style.overflow = Overflow.Hidden;
-                    l.style.textOverflow = TextOverflow.Ellipsis;
-                    Kit.Tip(l, () => sub);
-                }
-                c.Add(l);
-            }
-            return c;
+            var r = new VisualElement();
+            r.style.flexDirection = FlexDirection.Row;
+            r.style.alignItems = Align.Center;
+            r.style.justifyContent = Justify.Center;
+            r.style.flexShrink = 0;
+            r.Add(Kit.Pic(pic, compact ? 48 : 88));
+            var l = Kit.Display(text, compact ? Theme.FsTitle : Theme.FsHuge, color ?? Theme.Text, true);
+            if (!compact) l.style.fontSize = Layout.Wide ? 44 : 34;
+            l.style.marginLeft = 10;
+            l.style.flexShrink = 1;
+            r.Add(l);
+            return r;
         }
 
-        private static VisualElement PagePnl(Game g, YearReport rep, bool instant, bool compact)
+        private static VisualElement PageMoney(Game g, YearReport rep, bool instant, bool compact)
         {
-            var p = Kit.Col(24);
-            string verdict = rep.Profit >= 0 ? "A profit of " + Game.Money(rep.Profit) + "." : "A loss of " + Game.Money(-rep.Profit) + ".";
-            p.Add(PageTitle("Page 1 · profit and loss", rep.Year + " in review", verdict + " " + Game.Units(rep.Units) + " devices sold, and " + Game.Money(rep.CashEnd) + " in the bank at the close.", compact));
-
-            var stats = Kit.Row(48);
-            stats.style.flexShrink = 0;
-            int fs = compact ? Theme.FsBig : Theme.FsTitle;
-            stats.Add(BigStat("Revenue", Game.Money(rep.Revenue), Theme.Teal, "What your products earned after the retailers' 25% cut, plus bulk orders.", fs));
-            stats.Add(BigStat("Profit", Game.Money(rep.Profit), rep.Profit >= 0 ? Theme.Lime : Theme.Red, "Revenue minus the cost of the units sold, payroll, research, marketing and everything else.", fs));
-            stats.Add(BigStat("Margin", rep.Revenue > 0 ? (rep.Profit / rep.Revenue * 100).ToString("0") + "%" : "—", Theme.Text, "Profit as a share of revenue.", fs));
-            stats.Add(BigStat(compact ? "Cash at close" : "Cash at year end", Game.Money(rep.CashEnd), rep.CashEnd >= 0 ? Theme.Text : Theme.Warn, "Cash in the bank on the last week of " + rep.Year + ".", fs));
-            p.Add(stats);
-
+            var p = new VisualElement();
+            bool up = rep.Profit >= 0;
+            p.Add(Say(up ? "people/pip_cheer" : "people/pip_worried", up ? "We earned " + Game.Money(rep.Profit) + "!" : "We lost " + Game.Money(-rep.Profit), compact));
             var steps = new List<PnlWaterfall.Step>
             {
-                new PnlWaterfall.Step { Name = "Revenue", Value = rep.Revenue, Total = true, Tip = "Sales after the retail cut, plus bulk orders." },
-                new PnlWaterfall.Step { Name = "Units sold", Value = -rep.Cogs, Tip = "The unit cost of every device sold (the stock itself was paid for when each batch was ordered and delivered)." },
-                new PnlWaterfall.Step { Name = "Payroll", Value = -rep.Payroll, Tip = "You, your engineers and your leads, plus any severance." },
-                new PnlWaterfall.Step { Name = "Research", Value = -rep.Research, Tip = "Cash paid to start research projects." },
-                new PnlWaterfall.Step { Name = "Marketing", Value = -rep.Marketing, Tip = "Weekly marketing, launch events, focus groups and the Expo stand." },
-                new PnlWaterfall.Step { Name = "Other", Value = -rep.Other, Tip = "Rent or upkeep, lab levels, tooling, interest, returns, holding costs and recalls." },
-                new PnlWaterfall.Step { Name = "Profit", Value = rep.Profit, Total = true, Tip = "What is left." },
+                new PnlWaterfall.Step { Name = "Money in", Pic = "icons/cash", Value = rep.Revenue, Total = true, Tip = "Sales after the shops' 25% share, plus bulk orders." },
+                new PnlWaterfall.Step { Name = "Making phones", Pic = "icons/stat_stock", Value = -rep.Cogs, Tip = "The unit cost of every phone sold." },
+                new PnlWaterfall.Step { Name = "Wages", Pic = "icons/nav_company", Value = -rep.Payroll, Tip = "You, your engineers and your leads, plus any severance." },
+                new PnlWaterfall.Step { Name = "Research", Pic = "icons/nav_research", Value = -rep.Research, Tip = "Cash paid to start research projects." },
+                new PnlWaterfall.Step { Name = "Ads", Pic = "research/market_posters", Value = -rep.Marketing, Tip = "Weekly ads, launch shows, test groups and the Expo stand." },
+                new PnlWaterfall.Step { Name = "Other", Pic = "research/facility_" + Mathf.Clamp(g.S.Facility, 1, 5), Value = -rep.Other, Tip = "Rent, lab levels, tooling, interest, returns, storage and recalls." },
+                new PnlWaterfall.Step { Name = "Left over", Pic = "icons/stat_profit", Value = rep.Profit, Total = true, Tip = "Profit" + (rep.Revenue > 0 ? ": " + (rep.Profit / rep.Revenue * 100).ToString("0") + "% of the money that came in" : "") + ". " + Game.Money(rep.CashEnd) + " in the bank at the end of " + rep.Year + "; " + Game.Units(rep.Units) + " phones sold." },
             };
-            // Wide: today's 380 u chart; elsewhere the chart fills what the page has left
-            var wf = new PnlWaterfall(steps, Layout.Wide && !compact ? 380 : 0);
-            p.Add(wf);
+            var well = StageKit.Panel(compact ? 8 : 20);
+            well.style.flexGrow = 1; well.style.flexShrink = 1; well.style.minHeight = 0;
+            well.style.marginTop = compact ? 4 : 16;
+            var wf = new PnlWaterfall(steps, 0);
+            well.Add(wf);
+            p.Add(well);
             wf.schedule.Execute(() => wf.Play(instant)).StartingIn(instant ? 0 : 350);
             return p;
-        }
-
-        private static VisualElement BigStat(string label, string value, Color c, string tip, int size = Theme.FsTitle)
-        {
-            var s = Kit.Col(4);
-            s.Add(Kit.Caps(label));
-            s.Add(Kit.Display(value, size, c, true));
-            Kit.Tip(s, () => tip);
-            return s;
         }
 
         /// <summary>Units a product sold in a calendar year (Weekly[i] is the week LaunchWeek + i).</summary>
@@ -379,32 +360,6 @@ namespace DeviceForge.Client.SetPieces
             return u;
         }
 
-        private static VisualElement PageUnits(SetPieceStage stage, Game g, YearReport rep, bool instant, bool compact, int maxRows, VisualElement footExtra)
-        {
-            var p = Kit.Col(20);
-            var rows = UnitRows(g, rep);
-            long mine = 0, all = 0;
-            foreach (var kv in rows) { all += kv.Value; if (kv.Key.Owner < 0) mine += kv.Value; }
-            string sub = all > 0 ? "You sold " + Game.Units(mine) + " of the " + Game.Units(all) + " handsets the tracked makers sold (" + (mine * 100.0 / all).ToString("0") + "%)." : "No handsets sold this year.";
-            p.Add(PageTitle("Page 2 · units by product", "Who sold what", sub, compact));
-
-            var list = Kit.Col(compact ? 6 : 10);
-            long max = rows.Count > 0 ? rows[0].Value : 1;
-            int n = Math.Min(maxRows, rows.Count);
-            for (int i = 0; i < n; i++) list.Add(UnitRow(g, rep, rows[i].Key, rows[i].Value, max, instant, i, compact));
-            if (rows.Count > n)
-            {
-                if (compact)
-                {
-                    // "+N more" opens the whole list in a sheet; the button sits in the footer (no room for a 44 u row)
-                    footExtra.Add(Kit.LinkButton("+ " + (rows.Count - n) + " more \u203A", () => AllUnits(stage, g, rep), Theme.Amber));
-                }
-                else list.Add(Kit.Dim("+ " + (rows.Count - n) + " more with smaller sales.", Theme.FsSmall));
-            }
-            p.Add(list);
-            return p;
-        }
-
         private static List<KeyValuePair<Product, long>> UnitRows(Game g, YearReport rep)
         {
             var rows = new List<KeyValuePair<Product, long>>();
@@ -417,267 +372,257 @@ namespace DeviceForge.Client.SetPieces
             return rows;
         }
 
-        /// <summary>One product's bar. Wide / Regular: two-line name block, 40 u. Compact: one line, 32 u (LAYOUT §4.10).</summary>
-        private static VisualElement UnitRow(Game g, YearReport rep, Product pr, long u, long max, bool instant, int i, bool compact)
-        {
-            bool me = pr.Owner < 0;
-            var col = Theme.OwnerColor(pr.Owner, g.S.CompanyColor);
-            var row = Kit.Row(14);
-            row.style.height = compact ? 32 : 40;
-            row.style.flexShrink = 0;
-            string meta = g.OwnerName(pr.Owner) + " · " + Defs.BandNames[Mathf.Clamp(pr.Band, 0, 2)] + " · " + Game.Money(pr.Price);
-            if (compact)
-            {
-                var name = Kit.Row(8);
-                name.style.width = 300; name.style.flexShrink = 1; name.style.overflow = Overflow.Hidden;
-                var nl = me ? Kit.Strong(pr.Name, Theme.Fs, Theme.Text) : Kit.Text(pr.Name, Theme.Fs, Theme.TextDim);
-                nl.style.whiteSpace = WhiteSpace.NoWrap; nl.style.flexShrink = 0;
-                name.Add(nl);
-                var ml = Kit.Text(meta, Theme.FsSmall, col);
-                ml.style.whiteSpace = WhiteSpace.NoWrap; ml.style.overflow = Overflow.Hidden; ml.style.textOverflow = TextOverflow.Ellipsis; ml.style.flexShrink = 1;
-                name.Add(ml);
-                row.Add(name);
-            }
-            else
-            {
-                var name = Kit.Col(0);
-                name.style.width = 300;
-                name.Add(me ? Kit.Strong(pr.Name, Theme.Fs, Theme.Text) : Kit.Text(pr.Name, Theme.Fs, Theme.TextDim));
-                name.Add(Kit.Text(meta, Theme.FsTiny, col));
-                row.Add(name);
-            }
-            var bar = new Kit.Bar(col, me ? (compact ? 14 : 18) : (compact ? 10 : 12), Theme.Raised);
-            bar.style.flexGrow = 1;
-            row.Add(bar);
-            var v = Kit.Display(Game.Units(u), Theme.Fs, me ? Theme.Text : Theme.TextDim, true);
-            v.style.width = compact ? 64 : 90; v.style.unityTextAlign = TextAnchor.MiddleRight;
-            row.Add(v);
-            float target = (float)u / max;
-            if (instant) bar.SetValue(target);
-            else Tween.To(0.6f, k => bar.SetValue(target * k), Tween.OutCubic, null, 0.25f + 0.07f * i, bar);
-            var prod = pr; long units = u;
-            Kit.Tip(row, () => prod.Name + " (" + g.OwnerName(prod.Owner) + "): " + Game.Units(units) + " units in " + rep.Year + ", " + Game.Units(prod.Units) + " since launch. Rated " + (prod.Review != null ? prod.Review.R.ToString("0.0") : "—") + ".");
-            return row;
-        }
+        private static string Face(Game g, int owner) { return owner < 0 ? "people/founder" : ArtKeys.Boss(owner); }
 
-        /// <summary>Compact "+N more": every product's units this year in a sheet over the report.</summary>
-        private static void AllUnits(SetPieceStage stage, Game g, YearReport rep)
+        /// <summary>The year's three best sellers on a podium, and the player's own best beside it when it is not among them.</summary>
+        private static VisualElement PagePhones(SetPieceStage stage, Game g, YearReport rep, bool instant, bool compact, VisualElement footExtra)
         {
+            var p = new VisualElement();
             var rows = UnitRows(g, rep);
-            var body = Kit.Col(6);
-            long max = rows.Count > 0 ? rows[0].Value : 1;
-            for (int i = 0; i < rows.Count; i++) body.Add(UnitRow(g, rep, rows[i].Key, rows[i].Value, max, true, i, true));
-            VisualElement card = null;
-            card = stage.Shell.OpenSheet("Who sold what in " + rep.Year, body, 720, true, new SheetAction("Done", () => stage.Shell.CloseModal(card), Kit.BtnKind.Primary));
+            int mine = rows.FindIndex(r => r.Key.Owner < 0);
+            string text = rows.Count == 0 ? "Nobody sold a phone" : mine == 0 ? "Our " + rows[0].Key.Name + " sold the most!" : mine > 0 ? "Our best phone: number " + (mine + 1) : "None of ours sold this year";
+            p.Add(Say(mine == 0 ? "people/pip_cheer" : mine > 0 ? "icons/trophy_device" : "people/pip_think", text, compact));
+
+            var stand = new VisualElement();
+            stand.style.flexDirection = FlexDirection.Row;
+            stand.style.alignItems = Align.FlexEnd;
+            stand.style.justifyContent = Justify.Center;
+            stand.style.flexGrow = 1; stand.style.flexShrink = 1; stand.style.minHeight = 0;
+            float area = stage.H - (compact ? 200 : 330);
+            float size = Mathf.Clamp(area * 0.62f, 74, 300);
+            float[] block = { Mathf.Clamp(area * 0.34f, 40, 200), Mathf.Clamp(area * 0.22f, 32, 130), Mathf.Clamp(area * 0.13f, 26, 80) };
+            Color[] metal = { Theme.Hex(0xE8A21E), Theme.Hex(0x9AA6C4), Theme.Hex(0xC07A45) };
+            var order = new List<int>();
+            foreach (int i in new[] { 1, 0, 2 }) if (i < rows.Count) order.Add(i);
+            if (mine > 2) order.Add(mine);
+            foreach (int i in order)
+            {
+                var pr = rows[i].Key;
+                long units = rows[i].Value;
+                var col = new VisualElement();
+                col.style.alignItems = Align.Center;
+                col.style.marginLeft = col.style.marginRight = compact ? 4 : 10;
+                if (i > 2) col.style.marginLeft = compact ? 24 : 60;
+                var still = StageKit.Still(pr.Design, size * (i == 0 ? 1f : 0.86f));
+                still.style.marginBottom = -size * 0.12f;   // the foot of the phone stands on the block
+                col.Add(still);
+                var b = new VisualElement();
+                b.style.width = compact ? 128 : 190; b.style.height = block[Mathf.Min(i, 2)];
+                b.style.borderTopLeftRadius = b.style.borderTopRightRadius = 10;
+                var mc = i > 2 ? Theme.W.CardLight : metal[i];
+                Kit.PaintGradient(b, mc, Color.Lerp(mc, Color.black, 0.45f));
+                b.style.alignItems = Align.Center;
+                b.style.justifyContent = Justify.Center;
+                var place = Kit.Display((i + 1).ToString(), Theme.FsBig, Theme.Text, true);
+                b.Add(place);
+                col.Add(b);
+                var name = new VisualElement();
+                name.style.flexDirection = FlexDirection.Row;
+                name.style.alignItems = Align.Center;
+                name.style.marginTop = 4;
+                name.Add(Kit.Portrait(Face(g, pr.Owner), compact ? 34 : 48, Theme.OwnerColor(pr.Owner, g.S.CompanyColor)));
+                var t = new VisualElement();
+                t.style.marginLeft = 6;
+                var nl = Kit.Strong(pr.Name, Theme.FsSmall);
+                nl.style.whiteSpace = WhiteSpace.NoWrap;
+                t.Add(nl);
+                var ul = Kit.Display(Game.Units(units), Theme.Fs, Theme.Text, true);
+                t.Add(ul);
+                name.Add(t);
+                col.Add(name);
+                Kit.Tip(col, () => Line(g, rep, pr, units));
+                if (!instant) Tween.PopIn(col, 0.35f, 0.15f + 0.18f * (order.Count - 1 - order.IndexOf(i)));
+                stand.Add(col);
+            }
+            p.Add(stand);
+            if (rows.Count > 0)
+            {
+                var all = Kit.ActionButton("All phones", "icons/stat_sales", () => AllPhones(stage, g, rep, rows));
+                all.name = "yearend-all";
+                footExtra.Add(all);
+            }
+            return p;
         }
 
-        private static VisualElement PageRatings(Game g, YearReport rep, bool instant, bool compact, int maxRows)
+        private static string Line(Game g, YearReport rep, Product pr, long units)
         {
-            var p = Kit.Col(20);
-            var launched = new List<Product>();
-            var rivals = new List<Product>();
-            var byBand = new List<double>[3] { new List<double>(), new List<double>(), new List<double>() };
-            foreach (var pr in g.S.Products)
+            int band = Mathf.Clamp(pr.Band, 0, 2);
+            string s = pr.Name + " by " + g.OwnerName(pr.Owner) + ", " + Defs.BandNames[band] + ", " + Game.Money(pr.Price) + ".\n" + Game.Units(units) + " sold in " + rep.Year + ", " + Game.Units(pr.Units) + " since launch.";
+            if (pr.Review == null) return s;
+            s += "\nScore " + pr.Review.R.ToString("0.0");
+            if (pr.LaunchWeek < 0 || Market.YearOf(pr.LaunchWeek) != rep.Year) return s + ".";
+            double med = BandMedian(g, rep.Year, band, pr.Review.R);
+            double d = pr.Review.R - med;
+            return s + (Math.Abs(d) < 0.05 ? ", right at" : ", " + Math.Abs(d).ToString("0.0") + (d > 0 ? " above" : " below")) + " the middle of this year's " + Defs.BandNames[band] + " launches (" + med.ToString("0.0") + ").";
+        }
+
+        /// <summary>The middle score of every phone launched in a band in a year.</summary>
+        private static double BandMedian(Game g, int year, int band, double none)
+        {
+            var list = new List<double>();
+            foreach (var q in g.S.Products)
+                if (q.Review != null && q.LaunchWeek >= 0 && Market.YearOf(q.LaunchWeek) == year && Mathf.Clamp(q.Band, 0, 2) == band) list.Add(q.Review.R);
+            return list.Count > 0 ? Market.Median(list) : none;
+        }
+
+        /// <summary>Every phone of the year in a sheet: maker, phone, units as a bar, score. Phones launched this year show their band's middle score as a line.</summary>
+        private static void AllPhones(SetPieceStage stage, Game g, YearReport rep, List<KeyValuePair<Product, long>> rows)
+        {
+            var body = new VisualElement();
+            long max = rows[0].Value;
+            foreach (var kv in rows)
             {
-                if (pr.Review == null || pr.LaunchWeek < 0 || Market.YearOf(pr.LaunchWeek) != rep.Year) continue;
-                byBand[Mathf.Clamp(pr.Band, 0, 2)].Add(pr.Review.R);
-                (pr.Owner < 0 ? launched : rivals).Add(pr);
-            }
-            rivals.Sort((a, b) => b.Review.R.CompareTo(a.Review.R));
-            p.Add(PageTitle("Page 3 · ratings", "Against the field", launched.Count == 0 ? "You launched nothing in " + rep.Year + ". The field moved on without you." : "Each launch against the median rating of every handset launched in its band this year.", compact));
-            var list = Kit.Col(compact ? 6 : 14);
-            // the player's launches first, then the rivals' by rating, so the page shows the field it talks about
-            int mineCount = launched.Count;
-            var all = new List<Product>(launched);
-            foreach (var q in rivals) if (compact || all.Count < maxRows) all.Add(q);
-            int i = 0;
-            foreach (var pr in all)
-            {
-                bool me = pr.Owner < 0;
-                var ownerCol = Theme.OwnerColor(pr.Owner, g.S.CompanyColor);
-                if (i == mineCount && mineCount > 0) 
-                {
-                    var rl = Kit.Caps("The rivals' launches", Theme.TextDim);
-                    rl.style.paddingTop = compact ? 2 : 14;
-                    list.Add(rl);
-                }
-                int band = Mathf.Clamp(pr.Band, 0, 2);
-                double med = byBand[band].Count > 0 ? Market.Median(byBand[band]) : pr.Review.R;
-                double r = pr.Review.R;
-                var row = Kit.Row(16);
-                row.style.height = compact ? 32 : 44; row.style.flexShrink = 0;
-                if (compact)
-                {
-                    var nm = Kit.Row(8);
-                    nm.style.width = 260; nm.style.flexShrink = 1; nm.style.overflow = Overflow.Hidden;
-                    var nl = me ? Kit.Strong(pr.Name, Theme.Fs) : Kit.Text(pr.Name, Theme.Fs, Theme.TextDim); nl.style.whiteSpace = WhiteSpace.NoWrap; nl.style.flexShrink = 0;
-                    nm.Add(nl);
-                    var ml = Kit.Text((me ? "" : g.OwnerName(pr.Owner) + " · ") + Defs.BandNames[band] + (me ? " · " + Game.DateString(pr.LaunchWeek) : ""), Theme.FsSmall, me ? Theme.TextDim : ownerCol);
-                    ml.style.whiteSpace = WhiteSpace.NoWrap; ml.style.overflow = Overflow.Hidden; ml.style.textOverflow = TextOverflow.Ellipsis; ml.style.flexShrink = 1;
-                    nm.Add(ml);
-                    row.Add(nm);
-                }
-                else
-                {
-                    var nm = Kit.Col(0);
-                    nm.style.width = Layout.Wide ? 340 : 320; nm.style.flexShrink = 0;
-                    nm.Add(me ? Kit.Strong(pr.Name, Theme.Fs) : Kit.Text(pr.Name, Theme.Fs, Theme.TextDim));
-                    var sub = Kit.Text((me ? "" : g.OwnerName(pr.Owner) + " · ") + Defs.BandNames[band] + " · launched " + Game.DateString(pr.LaunchWeek), Theme.FsTiny, me ? Theme.TextDim : ownerCol);
-                    sub.style.whiteSpace = WhiteSpace.NoWrap; sub.style.overflow = Overflow.Hidden; sub.style.textOverflow = TextOverflow.Ellipsis;
-                    nm.Add(sub);
-                    row.Add(nm);
-                }
-                var bar = new Kit.Bar(me ? Theme.RatingColor(r) : ownerCol, me ? (compact ? 12 : 16) : 8, Theme.Raised);
+                var pr = kv.Key; long units = kv.Value;
+                var row = new VisualElement();
+                row.style.flexDirection = FlexDirection.Row;
+                row.style.alignItems = Align.Center;
+                row.style.height = 52;
+                row.Add(Kit.Portrait(Face(g, pr.Owner), 40, Theme.OwnerColor(pr.Owner, g.S.CompanyColor)));
+                row.Add(StageKit.Still(pr.Design, 48));
+                var nl = pr.Owner < 0 ? Kit.Strong(pr.Name, Theme.Fs) : Kit.Text(pr.Name, Theme.Fs, Theme.TextDim);
+                nl.style.width = Layout.Compact ? 150 : 200; nl.style.flexShrink = 0;
+                nl.style.whiteSpace = WhiteSpace.NoWrap; nl.style.overflow = Overflow.Hidden; nl.style.textOverflow = TextOverflow.Ellipsis;
+                nl.AddToClassList("df-ellipsis");
+                row.Add(nl);
+                var bar = new Kit.Bar(Theme.OwnerColor(pr.Owner, g.S.CompanyColor), 14);
                 bar.style.flexGrow = 1;
-                bar.SetMarker((float)(med / 10));
+                bar.SetValue((float)units / Math.Max(1, max));
                 row.Add(bar);
-                var rv = Kit.Display(r.ToString("0.0"), Theme.FsBig, Theme.RatingColor(r), true);
-                rv.style.width = compact ? 44 : 60; rv.style.unityTextAlign = TextAnchor.MiddleRight;
-                row.Add(rv);
-                double d = r - med;
-                bool level = Math.Abs(d) < 0.05;   // it would read "+0.0"
-                var dl = Kit.Display(level ? "at the median" : (d >= 0 ? "+" : "−") + Math.Abs(d).ToString("0.0") + " vs median", Theme.FsSmall, level ? Theme.TextDim : d >= 0 ? Theme.Lime : Theme.Red);
-                dl.style.width = compact ? 116 : 150;
-                row.Add(dl);
-                float target = (float)(r / 10);
-                if (instant) bar.SetValue(target);
-                else Tween.To(0.7f, k => bar.SetValue(target * k), Tween.OutCubic, null, 0.3f + 0.07f * Mathf.Min(i, 8), bar);
-                int cnt = byBand[band].Count;
-                Kit.Tip(row, () => pr.Name + " rated " + r.ToString("0.0") + ". The white line is the " + Defs.BandNames[band] + " median, " + med.ToString("0.0") + ", across " + cnt + " launches in " + rep.Year + ".");
-                list.Add(row);
-                i++;
+                var ul = Kit.Display(Game.Units(units), Theme.Fs, Theme.Text, true);
+                ul.style.width = 74; ul.style.unityTextAlign = TextAnchor.MiddleRight;
+                row.Add(ul);
+                if (pr.Review != null)
+                {
+                    var s = new Kit.StatPill("icons/star", pr.Review.R.ToString("0.0"), null, true);
+                    s.SetColor(Theme.RatingColor(pr.Review.R));
+                    s.style.marginLeft = 10;
+                    s.style.width = 82;
+                    row.Add(s);
+                }
+                Kit.Tip(row, () => Line(g, rep, pr, units));
+                body.Add(row);
             }
-            if (!compact && all.Count > 0) list.Add(Kit.Dim("The white line on each bar is the median rating of its band in " + rep.Year + ".", Theme.FsSmall));
-            if (compact)
-            {
-                // more launches than the page holds scroll (rare: one company rarely ships more than 6 in a year)
-                var sc = Kit.Scroll();
-                sc.style.flexShrink = 1;
-                sc.Add(list);
-                p.Add(sc);
-            }
-            else p.Add(list);
-            return p;
+            using (Theme.Use(World.Stage)) stage.Shell.OpenSheet("All phones " + rep.Year, body, 820, true);
         }
 
-        private static VisualElement PageNextYear(Game g, YearReport rep, int index, bool compact)
+        /// <summary>The makers as columns: a face on top, as high as the phones it sold. The rivals' plans are in the tips.</summary>
+        private static VisualElement PageMakers(Game g, YearReport rep, bool instant, bool compact)
         {
-            var p = Kit.Col(20);
-            p.Add(PageTitle("Page 4 · next year", (rep.Year + 1) + " ahead", "What changes when the calendar turns.", compact));
-            var row = Kit.Row(Theme.Gap, Align.Stretch);
-
-            var card = Kit.Card(24);
-            card.style.flexGrow = 1; card.style.flexBasis = 0;
-            card.style.borderTopWidth = 3; card.style.borderTopColor = Theme.Amber;
-            card.Add(Kit.Caps("Next year", Theme.Amber));
-            card.Add(Kit.Fixed(-1, Theme.Sp(10)));
-            if (rep.Notes.Count == 0) card.Add(Kit.Text("No new must-haves and no research tiers open next year. A year to polish what you have.", Theme.Fs, Theme.TextDim));
-            int k = 0;
-            foreach (var n in rep.Notes)
-            {
-                var line = Kit.Row(12);
-                line.style.marginBottom = Theme.Sp(10);
-                bool must = n.StartsWith("From ");
-                line.Add(new Icon(must ? IconKind.Warn : IconKind.Flask, Theme.T.Icon, must ? Theme.Warn : Theme.Teal));
-                var t = Kit.Text(n, Theme.Fs);
-                t.style.flexShrink = 1;
-                line.Add(t);
-                Kit.Tip(line, () => must ? "A must-have: devices in those bands without it lose rating points from then on." : "A research tier whose date gate opens. Start it from the Research screen.");
-                card.Add(line);
-                Tween.SlideIn(line, 30, 0.3f, 0.2f + 0.08f * k++);
-            }
-            row.Add(card);
-
-            var side = Kit.Col(Theme.Gap);
-            if (compact) { side.style.flexGrow = 1; side.style.flexBasis = 0; }
-            else side.style.width = 520;
-            var aw = Kit.Card(20);
-            aw.Add(Kit.Caps("Awards"));
-            aw.Add(Kit.Fixed(-1, Theme.Sp(8)));
-            if (rep.Awards.Count == 0) aw.Add(Kit.Text("No trophies this year.", Theme.Fs, Theme.TextDim));
-            foreach (var a in rep.Awards)
-            {
-                var l = Kit.Row(10);
-                l.Add(new Icon(IconKind.Trophy, Theme.T.Icon, Theme.Amber));
-                var at = Kit.Text(a, Theme.Fs);
-                at.style.flexShrink = 1;
-                l.Add(at);
-                aw.Add(l);
-            }
-            side.Add(aw);
-            var rv = Kit.Card(20);
-            rv.Add(Kit.Caps("Rivals to watch"));
-            rv.Add(Kit.Fixed(-1, Theme.Sp(8)));
-            for (int i = 0; i < g.S.Rivals.Count && i < Defs.Rivals.Length; i++)
-            {
-                var rs = g.S.Rivals[i];
-                if (rs.Bankrupt) continue;
-                var l = Kit.Row(10);
-                l.style.marginBottom = Theme.Sp(6);
-                l.Add(Kit.Dot(Theme.OwnerColor(i, 0), 10));
-                l.Add(Kit.Strong(Defs.Rivals[i].Name, Theme.FsSmall));
-                l.Add(Kit.Spacer());
-                l.Add(Kit.Dim(rs.NextRelease > g.S.Week ? "next model " + Season(rs.NextRelease) : "a model is due any week", Theme.FsSmall));
-                var def = Defs.Rivals[i];
-                Kit.Tip(l, () => def.Name + ", " + def.Personality.ToLowerInvariant() + ". " + def.Reaction + ".");
-                rv.Add(l);
-            }
-            side.Add(rv);
-            row.Add(side);
-            if (compact)
-            {
-                // two columns that scroll together when the notes run long
-                var sc = Kit.Scroll();
-                sc.style.flexShrink = 1;
-                sc.Add(row);
-                p.Add(sc);
-            }
-            else
-            {
-                p.Add(row);
-                var lu = LineUp(g, rep);
-                if (lu != null) p.Add(lu);
-            }
-            return p;
-        }
-
-        /// <summary>Tablet and desktop, page 4: the player's best sellers of the year, as studio renders. Null when nothing sold.</summary>
-        private static VisualElement LineUp(Game g, YearReport rep)
-        {
-            var mine = UnitRows(g, rep).FindAll(kv => kv.Key.Owner < 0 && kv.Key.Design != null);
-            if (mine.Count == 0 || SetPiece.Preview == null) return null;
-            var card = Kit.Card(20);
-            card.style.flexGrow = 1; card.style.flexShrink = 1; card.style.flexBasis = 0; card.style.minHeight = 0; card.style.maxHeight = 340;
-            // it only takes what the page has left: a sliver is worse than nothing
-            card.RegisterCallback<GeometryChangedEvent>(e => card.style.visibility = e.newRect.height < 150 ? Visibility.Hidden : Visibility.Visible);
-            card.style.overflow = Overflow.Hidden;
-            card.Add(Kit.Caps(mine.Count > 1 ? "The devices that got you here" : "The device that got you here", Theme.TextDim));
-            var row = Kit.Row(24);
-            row.style.flexGrow = 1; row.style.flexShrink = 1; row.style.minHeight = 0;
+            var p = new VisualElement();
+            var units = new long[1 + Defs.Rivals.Length];
+            foreach (var kv in UnitRows(g, rep)) if (kv.Key.Owner + 1 < units.Length) units[kv.Key.Owner + 1] += kv.Value;
+            var order = new List<int>();
+            long all = 0, max = 1;
+            for (int i = 0; i < units.Length; i++) { order.Add(i); all += units[i]; max = Math.Max(max, units[i]); }
+            order.Sort((a, b) => units[b] != units[a] ? units[b].CompareTo(units[a]) : a.CompareTo(b));
+            int me = order.IndexOf(0);
+            string text = units[0] == 0 ? "We sold nothing this year" : me == 0 ? "We sold the most of all!" : Defs.Rivals[order[me - 1] - 1].Name + " is just ahead of us";
+            p.Add(Say(units[0] == 0 ? "people/pip_sad" : me == 0 ? "people/pip_cheer" : ArtKeys.Boss(order[me - 1] - 1, true), text, compact));
+            var row = new VisualElement();
+            row.style.flexDirection = FlexDirection.Row;
+            row.style.alignItems = Align.FlexEnd;
             row.style.justifyContent = Justify.Center;
-            for (int i = 0; i < Mathf.Min(3, mine.Count); i++)
+            row.style.flexGrow = 1; row.style.flexShrink = 1; row.style.minHeight = 0;
+            row.style.marginTop = 6;
+            float face = compact ? 64 : 110;
+            foreach (int i in order)
             {
-                var pr = mine[i].Key;
-                var tile = Kit.Row(16);
-                tile.style.alignSelf = Align.Stretch; tile.style.flexShrink = 1;
-                var img = new VisualElement();
-                float size = Layout.Wide ? 260 : mine.Count > 2 ? 160 : 220;
-                img.style.width = size; img.style.alignSelf = Align.Stretch;
-                img.style.backgroundImage = new StyleBackground(SetPiece.Preview.Thumbnail(pr.Design, SetPiece.ShellColor(pr.Design), 512));
-                img.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Contain);
-                img.style.backgroundRepeat = new BackgroundRepeat(Repeat.NoRepeat, Repeat.NoRepeat);
-                img.style.backgroundPositionX = new BackgroundPosition(BackgroundPositionKeyword.Center);
-                img.style.backgroundPositionY = new BackgroundPosition(BackgroundPositionKeyword.Center);
-                tile.Add(img);
-                var col = Kit.Col(4);
-                col.Add(Kit.Display(pr.Name, Theme.FsBig, Theme.Text, true));
-                col.Add(Kit.Text(Game.Units(mine[i].Value) + " sold in " + rep.Year, Theme.FsSmall, Theme.TextDim));
-                if (pr.Review != null) col.Add(Kit.Display("Rated " + pr.Review.R.ToString("0.0"), Theme.FsSmall, Theme.RatingColor(pr.Review.R)));
-                tile.Add(col);
-                row.Add(tile);
+                int owner = i - 1;
+                bool gone = owner >= 0 && owner < g.S.Rivals.Count && g.S.Rivals[owner].Bankrupt;
+                var c = Theme.OwnerColor(owner, g.S.CompanyColor);
+                var col = new VisualElement();
+                col.style.alignItems = Align.Center;
+                col.style.justifyContent = Justify.FlexEnd;
+                col.style.alignSelf = Align.Stretch;
+                col.style.width = compact ? 120 : 170;
+                col.style.marginLeft = col.style.marginRight = compact ? 6 : 14;
+                col.Add(Kit.Portrait(owner < 0 ? "people/founder" : ArtKeys.Boss(owner, gone || me == 0), face, owner < 0 ? Theme.Amber : c));
+                var hold = new VisualElement();
+                hold.style.flexGrow = 0; hold.style.flexShrink = 1;
+                hold.style.width = compact ? 84 : 120;
+                hold.style.height = Length.Percent(4 + 48f * units[i] / max);
+                hold.style.marginTop = 4;
+                hold.style.borderTopLeftRadius = hold.style.borderTopRightRadius = 10;
+                Kit.PaintGradient(hold, c, Color.Lerp(c, Color.black, 0.45f));
+                hold.style.transformOrigin = new TransformOrigin(Length.Percent(50), Length.Percent(100));
+                if (!instant) Tween.To(0.7f, k => hold.style.scale = new Scale(new Vector3(1, k, 1)), Tween.OutBack, null, 0.2f, hold);
+                col.Add(hold);
+                var u = Kit.Display(Game.Units(units[i]), Theme.Fs, Theme.Text, true);
+                col.Add(u);
+                var nl = Kit.Dim(owner < 0 ? g.S.CompanyName : Defs.Rivals[owner].Name, Theme.FsSmall);
+                nl.style.unityTextAlign = TextAnchor.MiddleCenter;
+                nl.style.whiteSpace = WhiteSpace.NoWrap;
+                col.Add(nl);
+                long mine = units[i];
+                Kit.Tip(col, () =>
+                {
+                    string s = g.OwnerName(owner) + ": " + Game.Units(mine) + " phones, " + (all > 0 ? (mine * 100.0 / all).ToString("0") : "0") + "% of all the makers sold.";
+                    if (owner < 0 || owner >= g.S.Rivals.Count) return s;
+                    if (gone) return s + "\nOut of business.";
+                    var def = Defs.Rivals[owner];
+                    var rs = g.S.Rivals[owner];
+                    return s + "\n" + def.Personality + ". " + def.Reaction + ".\n" + (rs.NextRelease > g.S.Week ? "Next phone " + Season(rs.NextRelease) + "." : "A new phone is due any week.");
+                });
+                row.Add(col);
             }
-            card.Add(row);
-            return card;
+            p.Add(row);
+            return p;
+        }
+
+        private static VisualElement PageNextYear(Game g, YearReport rep, bool compact)
+        {
+            var p = new VisualElement();
+            var cards = new List<VisualElement>();
+            float w = compact ? 116 : 168, pic = compact ? 72 : 112;
+            Action<string, string, string, Color, string> add = (key, title, badge, tile, tip) =>
+            {
+                var c = new Kit.PicCard(key, title, null, null, false, pic, tile);
+                c.style.width = w;
+                c.style.marginLeft = c.style.marginRight = compact ? 5 : 8;
+                c.style.marginBottom = compact ? 6 : 14;
+                var b = Kit.Pic(badge, compact ? 28 : 40);
+                b.style.position = Position.Absolute;
+                b.style.right = -6; b.style.top = -6;
+                c.Add(b);
+                Kit.Tip(c, () => tip);
+                cards.Add(c);
+            };
+            foreach (var m in Rating.MustHaves)
+                if (m.Year == rep.Year + 1)
+                    add(m.Name.StartsWith("Colour", StringComparison.Ordinal) ? ArtKeys.Display(3) : m.Name.StartsWith("Camera", StringComparison.Ordinal) ? "parts/part_unknown" : "icons/axis_stamina", m.Name, "icons/state_warn", Theme.Red,
+                        "Buyers " + (m.Bands[0] && m.Bands[1] && m.Bands[2] ? "" : "of " + Bands(m.Bands) + " phones ") + "expect this from " + m.Year + ". A phone without it loses score.");
+            foreach (var t in Defs.Tracks)
+                foreach (var td in Defs.TiersOf(t.Id))
+                    if (td.Year == rep.Year + 1 && td.Tier > g.S.Tiers[(int)t.Id])
+                    {
+                        var tr = t; var tier = td;
+                        add(ArtKeys.Tier(t.Id, td.Tier), td.Name, "icons/state_new", ArtKeys.TrackColor(t.Id), tr.Name + " " + tier.Name + ": " + tier.Effect + ". Opens in " + tier.Year + ". Start it on the Research screen.");
+                    }
+            int news = cards.Count;
+            foreach (var a in rep.Awards)
+                add(ExpoNight.TrophyFor(a), "Our prize", "icons/state_ok", ArtKeys.Money, a);
+            p.Add(Say(news > 0 ? "people/pip_wow" : "people/pip_happy", news > 0 ? (rep.Year + 1) + " brings new things!" : (rep.Year + 1) + ": time to polish", compact));
+            var wrap = new VisualElement();
+            wrap.style.flexDirection = FlexDirection.Row;
+            wrap.style.flexWrap = Wrap.Wrap;
+            wrap.style.justifyContent = Justify.Center;
+            wrap.style.paddingTop = 10;
+            for (int i = 0; i < cards.Count; i++) { wrap.Add(cards[i]); Tween.PopIn(cards[i], 0.3f, 0.15f + 0.1f * i); }
+            var sc = Kit.Scroll();
+            sc.style.flexShrink = 1;
+            if (cards.Count == 0) sc.Add(Kit.Empty("scenes/ev_research", "No new parts next year"));
+            else sc.Add(wrap);
+            sc.contentContainer.style.flexGrow = 1;
+            sc.contentContainer.style.justifyContent = Justify.Center;
+            p.Add(sc);
+            return p;
+        }
+
+        private static string Bands(bool[] on)
+        {
+            var l = new List<string>();
+            for (int i = 0; i < 3; i++) if (on[i]) l.Add(Defs.BandNames[i]);
+            return string.Join(" and ", l);
         }
 
         private static string Season(int week)

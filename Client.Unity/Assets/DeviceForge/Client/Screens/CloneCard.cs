@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using DeviceForge.Client.App;
-using DeviceForge.Client.SetPieces;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
 using UnityEngine;
@@ -10,9 +9,9 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.Screens
 {
     /// <summary>
-    /// The clone card: a rival's copy of one of your phones went on sale. Both boards are drawn, with the price and the
-    /// five axis scores in two columns between them, and three answers: a successor, a price change, or nothing.
-    /// The copy aims for the same scores with its own layout, so the text never says it copied the board.
+    /// The clone card: a rival's copy of one of your phones went on sale. The two phones stand side by side with their
+    /// prices, the five things buyers look at compared between them, and three answers: a successor, a price change, or
+    /// nothing. The copy aims for the same scores with its own layout, so the text never says it copied the board.
     /// Open(shell, id of the copy) returns the card, or null when there is nothing to show.
     /// </summary>
     public static class CloneCard
@@ -34,7 +33,6 @@ namespace DeviceForge.Client.Screens
 
             VisualElement card = null;
             Action close = () => shell.CloseModal(card);
-            string rival = g.OwnerName(copy.Owner);
             bool narrow = Layout.Safe.width < 720;
 
             // ---- the answers. A phone that already follows this one is opened, never doubled
@@ -45,14 +43,15 @@ namespace DeviceForge.Client.Screens
             var draft = SuccessorFlow.Draft(g, mine);
             int mineId = mine.Id, nextId = next != null ? next.Id : -1;
             var leave = new SheetAction("Leave it", close, Kit.BtnKind.Ghost);
-            var price = new SheetAction(narrow ? "Change price" : "Change my price", () => { close(); OpenProduct(shell, mineId); });
-            var successor = new SheetAction(next != null ? "See the " + next.Name : draft != null ? "Finish " + draft.Name : "Start a successor", () =>
+            var price = new SheetAction("My price", () => { close(); OpenProduct(shell, mineId); });
+            var successor = new SheetAction(next != null ? "See " + next.Name : draft != null ? "Finish " + draft.Name : "Beat them", () =>
             {
                 close();
                 if (nextId >= 0) OpenProduct(shell, nextId); else SuccessorFlow.Start(mineId);
             }, Kit.BtnKind.Primary);
 
-            card = shell.OpenSheet(narrow ? mine.Name + " was copied" : rival + " copied your " + mine.Name, Body(g, mine, copy, rival), CardWidth, true, leave, price, successor);
+            using (Theme.Use(World.Market))
+                card = shell.OpenSheet("Copied!", Body(shell, g, mine, copy), CardWidth, true, leave, price, successor);
             var x = card.Q("sheet-close");
             if (narrow && x != null) x.style.display = DisplayStyle.None;   // "Leave it" does the same: the title gets the room
             leave.Button.name = "clone-leave";
@@ -68,138 +67,120 @@ namespace DeviceForge.Client.Screens
             if (Flows.OpenProduct != null) Flows.OpenProduct(shell, id); else shell.Show(ScreenId.Products);
         }
 
-        private static VisualElement Body(Game g, Product mine, Product copy, string rival)
+        private static VisualElement Body(Shell shell, Game g, Product mine, Product copy)
         {
-            var col = Kit.Col(0);
-            col.name = "clone-card";
-            var myColor = Theme.OwnerColor(mine.Owner, g.S.CompanyColor);
-            var theirColor = Theme.OwnerColor(copy.Owner, g.S.CompanyColor);
-
-            var intro = Kit.Text(Intro(mine, copy), Theme.Fs);
-            intro.style.marginBottom = Theme.T.Gap;
-            col.Add(intro);
-
-            // phones: board | scores | board, so everything fits one screen. The boards take what the header and text leave
-            float side = Layout.Compact ? Mathf.Clamp(Layout.Safe.width * 0.21f, 118, 170) : Layout.Wide ? 236 : 210;
-            float tall = Layout.Compact ? Mathf.Clamp(Layout.Safe.height - 206, 140, 230) : 290;
-            var row = Kit.Row(16, Align.Stretch);
-            row.Add(BoardColumn(g, mine, "Yours", myColor, side, tall));
-            var table = Table(mine, copy, myColor, theirColor);
-            table.style.flexGrow = 1; table.style.flexShrink = 1; table.style.flexBasis = 0; table.style.minWidth = 0;
-            row.Add(table);
-            row.Add(BoardColumn(g, copy, rival, theirColor, side, tall));
-            col.Add(row);
-            return col;
+            var t = Theme.T;
+            var row = SellUi.Flex(true, Align.Stretch);
+            row.name = "clone-card";
+            float side = Layout.Compact ? Mathf.Clamp(Layout.Safe.width * 0.24f, 140, 190) : 250;
+            float tall = Layout.Compact ? Mathf.Clamp(Layout.Safe.height - t.SheetHeader - 2 * t.Pad, 190, 300) : 360;
+            row.Add(Side(g, mine, side, tall));
+            var mid = Kit.Well(t.Gap);
+            mid.name = "clone-scores";
+            mid.style.flexGrow = 1; mid.style.flexShrink = 1; mid.style.flexBasis = 0; mid.style.minWidth = 0;
+            mid.style.marginLeft = mid.style.marginRight = t.Gap;
+            mid.style.justifyContent = Justify.SpaceAround;
+            for (int k = 0; k < 5; k++) mid.Add(Line(g, mine, copy, k));
+            mid.Add(SellUi.Flex());
+            var foot = mid[mid.childCount - 1];
+            foot.style.justifyContent = Justify.Center;
+            foot.Add(Kit.Why(() => SellUi.OpenWhy(shell, "The two phones", "icons/act_copy", Compare(mine, copy), Inside(g, mine), Inside(g, copy))));
+            row.Add(mid);
+            row.Add(Side(g, copy, side, tall));
+            return row;
         }
 
-        /// <summary>The price gap and who leads where, from the same whole numbers the table shows.</summary>
-        private static string Intro(Product mine, Product copy)
+        /// <summary>A phone on its maker's colour, with the boss or the player's star, its name and its price.</summary>
+        private static VisualElement Side(Game g, Product p, float w, float h)
         {
-            double diff = mine.Price > 0 ? (mine.Price - copy.Price) / mine.Price * 100 : 0;
-            string s = "The " + copy.Name + " chases your buyers at " + (Math.Abs(diff) < 0.5 ? "your price" : Math.Abs(diff).ToString("0") + "% " + (diff > 0 ? "less" : "more")) + ". ";
-            var ahead = new List<string>();
-            int lead = 0;
-            for (int k = 0; k < 5; k++)
-            {
-                int a = (int)Math.Round(mine.Axis[k]), b = (int)Math.Round(copy.Axis[k]);
-                if (b > a) ahead.Add(Defs.AxisNames[k] + ", " + b + " to " + a);
-                else if (a > b) lead++;
-            }
-            string[] n = { "none", "one", "two", "three", "four", "five" };
-            int level = 5 - lead - ahead.Count;
-            if (ahead.Count == 0) return s + (lead == 5 ? "You lead on all five scores." : lead == 0 ? "All five scores are level." : "You lead on " + n[lead] + " scores, the rest are level.");
-            if (ahead.Count == 5) return s + "It beats you on all five scores.";
-            s += ahead.Count == 1 ? "It beats you on " + ahead[0] + "." : ahead.Count == 2 ? "It beats you on " + ahead[0] + ", and " + ahead[1] + "." : "It beats you on " + n[ahead.Count] + " of the five scores.";
-            if (lead == 0) return s;
-            return s + " You lead on " + (level == 0 ? "the other " + n[lead] : n[lead]) + ".";
+            var t = Theme.T;
+            bool mine = p.Owner < 0;
+            var col = Theme.OwnerColor(p.Owner, g.S.CompanyColor);
+            var tile = new VisualElement();
+            tile.name = mine ? "clone-mine" : "clone-copy";
+            tile.style.width = w; tile.style.height = h; tile.style.flexShrink = 0;
+            tile.style.alignItems = Align.Center;
+            tile.style.justifyContent = Justify.SpaceBetween;
+            tile.style.paddingTop = tile.style.paddingBottom = 8;
+            Kit.Radius(tile, t.Radius);
+            Kit.PaintGradient(tile, Color.Lerp(col, Theme.Well, 0.2f), Color.Lerp(col, Theme.Well, 0.65f));
+            tile.style.backgroundColor = Theme.Well;
+            var name = Kit.Display(p.Name, Theme.FsBig, Theme.Text, true);
+            name.style.whiteSpace = WhiteSpace.NoWrap;
+            tile.Add(name);
+            tile.Add(SellUi.Phone(p.Design, h - 92));   // the real two bodies: they are meant to look alike
+            var price = new Kit.StatPill("icons/stat_price", Game.Money(p.Price), null, true, -1, Theme.FsBig);
+            tile.Add(price);
+            var who = mine ? (VisualElement)Kit.Pic("icons/star", 40) : Kit.Portrait(ArtKeys.Boss(p.Owner), 64, col, ArtKeys.Emblem(p.Owner));
+            who.style.position = Position.Absolute;
+            who.style.bottom = 44;
+            if (mine) who.style.left = 8; else who.style.right = 8;
+            tile.Add(who);
+            return tile;
         }
 
-        private static VisualElement BoardColumn(Game g, Product p, string who, Color color, float width, float height)
+        /// <summary>One of the five things: two bars that start in the middle, the picture between them, a tick on the better side.</summary>
+        private static VisualElement Line(Game g, Product mine, Product copy, int k)
         {
-            var c = new VisualElement();
-            c.style.width = width; c.style.flexShrink = 0;
-            var cap = Kit.Caps(who, color);
-            cap.style.unityTextAlign = TextAnchor.MiddleCenter;
-            c.Add(cap);
-            var board = new PowerOnBoard { Glow = color, Battery = Theme.Blue, Progress = 1 };
-            board.name = p.Owner < 0 ? "clone-board-mine" : "clone-board-copy";
-            try { board.Result = g.Evaluate(p.Design); } catch (Exception e) { Debug.LogWarning("Clone card board: " + e.Message); }
-            board.style.height = height;
-            board.style.marginTop = 4;
-            c.Add(board);
-            var b = board.Result;
-            if (b != null)
+            int a = (int)Math.Round(mine.Axis[k]), b = (int)Math.Round(copy.Axis[k]);
+            float top = Mathf.Max(1, Mathf.Max(a, b));
+            var r = SellUi.Flex();
+            r.style.minHeight = Layout.Compact ? 34 : 48;
+            VisualElement Half(int v, Color c, bool left, bool better)
             {
-                var note = Kit.Text("Battery " + b.BatteryCells + " cells" + (Layout.Compact ? "\n" : ", ") + b.DeadCells + " unused", Theme.FsTiny, Theme.Blue);
-                note.style.unityTextAlign = TextAnchor.UpperCenter;
-                note.style.marginTop = 4;
-                c.Add(note);
-                string size = p.Design.W.ToString("0") + " × " + p.Design.H.ToString("0") + " × " + p.Design.T.ToString("0.#") + " mm";
-                string line = "The " + p.Name + "'s board, " + size + ": " + b.BatteryCells + " battery cells (blue), " + b.DeadCells + " unused.";
-                Kit.Tip(c, () => line);
+                var h = SellUi.Flex();
+                h.style.flexGrow = 1; h.style.flexBasis = 0;
+                h.style.flexDirection = left ? FlexDirection.RowReverse : FlexDirection.Row;
+                var track = new VisualElement();
+                track.style.flexGrow = 1; track.style.flexBasis = 0; track.style.height = 14;
+                track.style.flexDirection = left ? FlexDirection.RowReverse : FlexDirection.Row;
+                var bar = new VisualElement();
+                bar.style.height = 14; bar.style.width = Length.Percent(100 * v / top);
+                bar.style.backgroundColor = c;
+                bar.style.opacity = better || a == b ? 1f : 0.55f;
+                Kit.Radius(bar, 5);
+                track.Add(bar);
+                h.Add(track);
+                var n = Kit.Display(v.ToString(), Theme.FsSmall, Theme.Text, better);
+                n.style.width = 30; n.style.flexShrink = 0;
+                n.style.unityTextAlign = left ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
+                h.Add(n);
+                return h;
             }
-            return c;
-        }
-
-        private static VisualElement Table(Product mine, Product copy, Color myColor, Color theirColor)
-        {
-            var t = new VisualElement();
-            t.name = "clone-scores";
-            t.style.justifyContent = Justify.Center;
-            t.Add(Line(Head(mine.Name, myColor), Kit.Caps(""), Head(copy.Name, theirColor)));
-            var priceRow = Line(Number(Dollars(mine.Price), Theme.Text, true), Kit.Caps("Price", Theme.TextDim), Number(Dollars(copy.Price), Theme.Text, true));
-            // touch: the rows are too low to hit one by one, so the whole table carries one tip
-            const string about = "Today's prices, and each phone's points at launch.";
-            if (!Layout.Touch) Kit.Tip(priceRow, () => about);
-            string all = about;
-            t.Add(priceRow);
-            for (int k = 0; k < 5; k++)
-            {
-                int a = (int)Math.Round(mine.Axis[k]), b = (int)Math.Round(copy.Axis[k]);
-                var r = Line(Number(a.ToString(), a >= b ? Theme.Text : Theme.TextDim, a > b), Kit.Caps(Defs.AxisNames[k], Theme.Axis[k]), Number(b.ToString(), b >= a ? Theme.Text : Theme.TextDim, b > a));
-                string tip = Defs.AxisNames[k] + ": " + mine.Name + " " + a + ", " + copy.Name + " " + b + (a == b ? ". Level." : ". " + (a > b ? "Yours is ahead." : "The copy is ahead."));
-                all += "\n" + tip;
-                if (!Layout.Touch) Kit.Tip(r, () => tip);
-                t.Add(r);
-            }
-            if (Layout.Touch) Kit.Tip(t, () => all);
-            return t;
-        }
-
-        /// <summary>One table row: your value, what it is, their value. The outer cells share the width, so both columns line up.</summary>
-        private static VisualElement Line(Label left, Label mid, Label right)
-        {
-            var r = new VisualElement();
-            r.style.flexDirection = FlexDirection.Row;
-            r.style.alignItems = Align.Center;
-            r.style.minHeight = Layout.Compact ? 28 : 36;
-            r.style.borderBottomWidth = 1; r.style.borderBottomColor = Theme.Hairline;
-            foreach (var l in new[] { left, right })
-            {
-                l.style.flexGrow = 1; l.style.flexShrink = 1; l.style.flexBasis = 0; l.style.minWidth = 0;
-                l.style.unityTextAlign = TextAnchor.MiddleCenter;
-            }
-            r.Add(left);
-            mid.style.width = Layout.Compact ? 84 : 104; mid.style.flexShrink = 0;
-            mid.style.unityTextAlign = TextAnchor.MiddleCenter;
-            r.Add(mid);
-            r.Add(right);
+            r.Add(Half(a, Theme.OwnerColor(mine.Owner, g.S.CompanyColor), true, a > b));
+            var pic = Kit.Pic(ArtKeys.Axis(k), Theme.T.StatPic + 6);
+            pic.style.marginLeft = pic.style.marginRight = 6;
+            r.Add(pic);
+            r.Add(Half(b, Theme.OwnerColor(copy.Owner, g.S.CompanyColor), false, b > a));
+            string word = ReviewFacts.AxisWords[k];
+            Kit.Tip(r, () => char.ToUpperInvariant(word[0]) + word.Substring(1) + ": yours " + a + ", the copy " + b + (a == b ? ". Level." : a > b ? ". You are ahead." : ". The copy is ahead."));
             return r;
         }
 
-        private static Label Head(string name, Color c)
+        /// <summary>The price gap and who leads where, from the same whole numbers the bars show.</summary>
+        private static string Compare(Product mine, Product copy)
         {
-            var l = Kit.Display(name, Theme.Fs, c, true);
-            l.style.whiteSpace = WhiteSpace.NoWrap;
-            l.style.overflow = Overflow.Hidden;
-            l.style.textOverflow = TextOverflow.Ellipsis;
-            l.AddToClassList("df-ellipsis");
-            return l;
+            double diff = mine.Price > 0 ? (mine.Price - copy.Price) / mine.Price * 100 : 0;
+            string s = "The " + copy.Name + " chases your buyers at " + (Math.Abs(diff) < 0.5 ? "your price" : Math.Abs(diff).ToString("0") + "% " + (diff > 0 ? "less" : "more")) + ".";
+            var ahead = new List<string>(); var lead = new List<string>();
+            for (int k = 0; k < 5; k++)
+            {
+                int a = (int)Math.Round(mine.Axis[k]), b = (int)Math.Round(copy.Axis[k]);
+                if (b > a) ahead.Add(ReviewFacts.AxisWords[k]); else if (a > b) lead.Add(ReviewFacts.AxisWords[k]);
+            }
+            if (lead.Count > 0) s += " You lead in " + string.Join(", ", lead) + ".";
+            if (ahead.Count > 0) s += " It leads in " + string.Join(", ", ahead) + ".";
+            return s;
         }
 
-        private static Label Number(string text, Color c, bool bold) { return Kit.Display(text, Theme.Fs, c, bold); }
-
-        /// <summary>Whole dollars, with the cents of a shelf price ($133.99) rounded as everywhere else in the game.</summary>
-        private static string Dollars(double v) { return Game.Money(v); }
+        private static string Inside(Game g, Product p)
+        {
+            try
+            {
+                var b = g.Evaluate(p.Design);
+                return p.Name + ": " + p.Design.W.ToString("0") + " × " + p.Design.H.ToString("0") + " × " + p.Design.T.ToString("0.#") + " mm, " + b.BatteryCells + " battery cells, " + b.DeadCells + " unused.";
+            }
+            catch (Exception e) { Debug.LogWarning("Clone card: " + e.Message); return ""; }
+        }
     }
 }

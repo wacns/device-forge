@@ -38,6 +38,62 @@ namespace DeviceForge.Core
             return Band.Value;
         }
 
+        /// <summary>
+        /// How far a price sits between two bands. Buyers do not change at a dollar line: between the reference
+        /// prices of two neighbouring bands, a phone is judged partly by each. <paramref name="other"/> is the
+        /// neighbour (equal to the band when it does not count) and <paramref name="share"/> its part, 0 to about 0.55.
+        /// The position runs on a log scale from one reference price to the next, so it has no step at a band edge.
+        /// </summary>
+        public static void Between(double price, int year, out Band band, out Band other, out double share)
+        {
+            band = BandOf(price, year); other = band; share = 0;
+            if (price <= 0) return;
+            for (int lo = 0; lo < 2; lo++)
+            {
+                double a = Ref((Band)lo, year), b = Ref((Band)(lo + 1), year);
+                if (price <= a || price >= b) continue;
+                double t = Math.Log(price / a) / Math.Log(b / a);
+                if ((int)band == lo) { other = (Band)(lo + 1); share = t; }
+                else { other = (Band)lo; share = 1 - t; }
+                return;
+            }
+        }
+
+        /// <summary>The price a buyer at this price has in mind: the price itself between the outer reference prices, else the nearest of them.</summary>
+        public static double RefAt(double price, int year) { return Math.Max(Ref(Band.Value, year), Math.Min(Ref(Band.Flagship, year), price)); }
+
+        /// <summary>Where a price sits on the scale of bands: 0 at the Value reference price, 1 at Mainstream's, 2 at Flagship's, sliding on a log scale between.</summary>
+        public static double Position(double price, int year)
+        {
+            for (int lo = 0; lo < 2; lo++)
+            {
+                double a = Ref((Band)lo, year), b = Ref((Band)(lo + 1), year);
+                if (price <= a) return lo;
+                if (price < b) return lo + Math.Log(price / a) / Math.Log(b / a);
+            }
+            return 2;
+        }
+
+        /// <summary>
+        /// How much a phone at this price is held back in a band's shop window (utility points, §7.3): nothing near the
+        /// band's own reference price, the full spillover handicap by the next one, and out of sight beyond. A slide, not
+        /// a step, so moving a price by a dollar never moves a phone to another set of buyers at once.
+        /// </summary>
+        public static double Handicap(double price, Band b, int year)
+        {
+            double d = Math.Abs(Position(price, year) - (int)b);
+            double h = Defs.SpilloverHandicap * Rating.Clamp((d - 0.3) / 0.4, 0, 1);
+            return d > 1 ? h + 12 * (d - 1) : h;
+        }
+
+        /// <summary>A per-band figure read at a price, with no step at a band edge.</summary>
+        public static double AtPrice(double price, int year, Func<Band, double> f)
+        {
+            Band b, o; double w;
+            Between(price, year, out b, out o, out w);
+            return w <= 0 ? f(b) : f(b) * (1 - w) + f(o) * w;
+        }
+
         /// <summary>ω_k,s: linear between the 2000, 2010 and 2020 keyframes, flat after 2020.</summary>
         public static double[] Omega(Band b, double fy)
         {

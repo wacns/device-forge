@@ -14,9 +14,10 @@ namespace DeviceForge.Core.Tests
         private readonly ITestOutputHelper _out;
         public CoreFeatureTests(ITestOutputHelper o) { _out = o; }
 
-        private static readonly JsonSerializerOptions Json = new JsonSerializerOptions { IncludeFields = true };
+        internal static readonly JsonSerializerOptions JsonFields = new JsonSerializerOptions { IncludeFields = true };
+        private static readonly JsonSerializerOptions Json = JsonFields;
 
-        private static GameState RoundTrip(GameState s) { return JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(s, Json), Json); }
+        internal static GameState RoundTrip(GameState s) { return JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(s, Json), Json); }
 
         // ------------------------------------------------------------ miniaturise (§6.3)
 
@@ -410,7 +411,7 @@ namespace DeviceForge.Core.Tests
             g.S.Offers.Add(new Offer { Id = g.S.NextId++, Type = (int)OfferType.Liquidator, Counterparty = "Clearline Surplus", ProductId = -1, Opening = 10, Reservation = 11, LastCounter = 10, Units = 100, Deadline = g.S.Week + 2, CreatedWeek = g.S.Week });
             var node = JsonNode.Parse(JsonSerializer.Serialize(g.S, Json)).AsObject();
             node["SaveVersion"] = 1;
-            foreach (var f in new[] { "ShelvedRp", "AwardLog", "ShareWeeks", "Deals", "Chime" })
+            foreach (var f in new[] { "ShelvedRp", "AwardLog", "ShareWeeks", "Deals", "Chime", "RunId", "Seen", "Goals", "CardLog" })
                 if (asNull) node[f] = null; else node.Remove(f);
             foreach (var o in node["Offers"].AsArray())
             {
@@ -421,7 +422,7 @@ namespace DeviceForge.Core.Tests
             foreach (var r in node["Rivals"].AsArray()) if (asNull) r["Telegraphed"] = 0; else r.AsObject().Remove("Telegraphed");
             var s = JsonSerializer.Deserialize<GameState>(node.ToJsonString(), Json);
             var g2 = Game.FromState(s);
-            Assert.Equal(3, g2.S.SaveVersion);
+            Assert.Equal(4, g2.S.SaveVersion);
             Assert.NotNull(g2.S.Chime); Assert.Empty(g2.S.Chime);
             Assert.All(g2.S.Products, p => Assert.Equal(0, p.CloneOf));
             Assert.NotNull(g2.S.ShelvedRp); Assert.NotNull(g2.S.AwardLog); Assert.NotNull(g2.S.ShareWeeks); Assert.NotNull(g2.S.Deals);

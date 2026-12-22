@@ -2,22 +2,35 @@ using UnityEngine;
 
 namespace DeviceForge.Client.UI
 {
-    /// <summary>Design tokens (GAME_DESIGN §14.2). Every colour in the UI comes from here.</summary>
-    public static class Theme
+    /// <summary>
+    /// Design tokens (docs/VISUAL.md §1.2). Every colour in the UI comes from here. Surfaces (Panel, Raised, ...) follow the
+    /// world in force (Worlds.cs), so read them when you build, never into a static field.
+    /// </summary>
+    public static partial class Theme
     {
         public static Color Hex(uint rgb, float a = 1f)
         {
             return new Color(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f, a);
         }
 
-        public static readonly Color Ink = Hex(0x101317);
-        public static readonly Color Panel = Hex(0x1A1E24);
-        public static readonly Color Raised = Hex(0x232933);
-        public static readonly Color Raised2 = Hex(0x2B323E);
-        public static readonly Color Hairline = Hex(0x313945);
-        public static readonly Color Text = Hex(0xE8ECF1);
-        public static readonly Color TextDim = Hex(0x8C96A3);
-        public static readonly Color TextFaint = Hex(0x5D6672);
+        /// <summary>The dark inset that coloured figures, bars and charts sit in; also dark text on a light fill.</summary>
+        public static readonly Color Well = Hex(0x14122B);
+        public static readonly Color Ink = Well;
+        /// <summary>Rail and top bar.</summary>
+        public static readonly Color Frame = Hex(0x17122E);
+        public static readonly Color Text = Hex(0xFFF8EC);
+        /// <summary>Quiet text: readable on every card.</summary>
+        public static readonly Color TextDim = Hex(0xD9D2E6);
+        /// <summary>Older code only; the same quiet text, a little darker. New text uses Text or TextDim.</summary>
+        public static readonly Color TextFaint = Hex(0xC6BED8);
+        /// <summary>Text on amber.</summary>
+        public static readonly Color OnAmber = Hex(0x2A1600);
+        // surfaces of the world in force
+        public static Color Panel { get { return W.Card; } }
+        public static Color Raised { get { return W.Card; } }
+        public static Color Raised2 { get { return W.CardLight; } }
+        public static Color Hairline { get { return W.Line; } }
+        public static Color Accent { get { return W.Accent; } }
         public static readonly Color Amber = Hex(0xFFB02E);
         public static readonly Color AmberDeep = Hex(0xC9861A);
         public static readonly Color Teal = Hex(0x2EC4B6);
@@ -31,7 +44,7 @@ namespace DeviceForge.Client.UI
         public static readonly Color Copper = Hex(0xC8894A);
         public static readonly Color Paper = Hex(0xF3EEE4);
         public static readonly Color PaperInk = Hex(0x1C1B19);
-        public static readonly Color Overlay = new Color(0.063f, 0.075f, 0.09f, 0.72f);
+        public static readonly Color Overlay = new Color(0.055f, 0.047f, 0.149f, 0.74f);
 
         /// <summary>Axis colours (PERF, SCREEN, STAMINA, BUILD, FEATURES): data only.</summary>
         public static readonly Color[] Axis = { Amber, Teal, Blue, Violet, Lime };
@@ -130,6 +143,8 @@ namespace DeviceForge.Client.UI
         // icons and shell (§2.4)
         public float Icon, RailIcon, RailItemW, RailItemH, RailW, TopBar, Ticker, Badge, SheetHeader, ToastW;
         public int ToastMax;
+        // pictures (docs/VISUAL.md §1.3), raw u
+        public float Hero, CardPic, TilePic, StatPic, ChipPic;
 
         public static Tokens For(SizeClass c, bool touch)
         {
@@ -138,26 +153,29 @@ namespace DeviceForge.Client.UI
                 t = new Tokens
                 {
                     FsTiny = 12, FsSmall = 13, Fs = 14, FsFigure = 16, FsBig = 18, FsTitle = 20, FsHuge = 32, FsGiant = 48,
-                    Pad = 12, Gap = 8, GapS = 4, CardPad = 12, Radius = 10, RadiusCtl = 8, Space = 0.5f,
+                    Pad = 12, Gap = 8, GapS = 4, CardPad = 12, Radius = 16, RadiusCtl = 14, Space = 0.5f,
                     CtlH = 44, CtlHPrimary = 44, CtlHSmall = 44, RowH = 48, RowH2 = 56, Stepper = 44, Chip = 24, ChipTap = 44, Swatch = 44, Field = 44,
-                    Icon = 20, RailIcon = 22, RailItemW = 44, RailItemH = 44, RailW = 56, TopBar = 44, Ticker = 0, Badge = 16, SheetHeader = 52, ToastW = 420, ToastMax = 2,
+                    Icon = 20, RailIcon = 28, RailItemW = 64, RailItemH = 48, RailW = 64, TopBar = 48, Ticker = 0, Badge = 18, SheetHeader = 52, ToastW = 400, ToastMax = 2,
+                    Hero = 150, CardPic = 72, TilePic = 56, StatPic = 24, ChipPic = 20,
                 };
             else if (c == SizeClass.Regular)
                 t = new Tokens
                 {
                     FsTiny = 12, FsSmall = 14, Fs = 16, FsFigure = 18, FsBig = 22, FsTitle = 26, FsHuge = 44, FsGiant = 72,
-                    Pad = 16, Gap = 12, GapS = 6, CardPad = 16, Radius = 12, RadiusCtl = 10, Space = 0.75f,
+                    Pad = 16, Gap = 12, GapS = 6, CardPad = 16, Radius = 18, RadiusCtl = 14, Space = 0.75f,
                     CtlH = 44, CtlHPrimary = 48, CtlHSmall = 44, RowH = 48, RowH2 = 60, Stepper = 48, Chip = 26, ChipTap = 44, Swatch = 48, Field = 48,
                     // the ticker is 44 (not LAYOUT's 32) on Regular: the whole bar is a tap target
-                    Icon = 22, RailIcon = 24, RailItemW = 56, RailItemH = 52, RailW = 72, TopBar = 56, Ticker = 44, Badge = 18, SheetHeader = 56, ToastW = 380, ToastMax = 3,
+                    Icon = 22, RailIcon = 36, RailItemW = 84, RailItemH = 60, RailW = 84, TopBar = 56, Ticker = 44, Badge = 18, SheetHeader = 56, ToastW = 380, ToastMax = 3,
+                    Hero = 220, CardPic = 96, TilePic = 72, StatPic = 28, ChipPic = 22,
                 };
             else
                 t = new Tokens
                 {
                     FsTiny = 13, FsSmall = 15, Fs = 18, FsFigure = 18, FsBig = 24, FsTitle = 32, FsHuge = 56, FsGiant = 96,
-                    Pad = 24, Gap = 16, GapS = 8, CardPad = 18, Radius = 12, RadiusCtl = 10, Space = 1f,
+                    Pad = 24, Gap = 16, GapS = 8, CardPad = 18, Radius = 20, RadiusCtl = 14, Space = 1f,
                     CtlH = 44, CtlHPrimary = 44, CtlHSmall = touch ? 44 : 32, RowH = 40, RowH2 = 52, Stepper = touch ? 44 : 32, Chip = 26, ChipTap = touch ? 44 : 26, Swatch = touch ? 44 : 28, Field = 36,
-                    Icon = 22, RailIcon = 26, RailItemW = 56, RailItemH = 56, RailW = 72, TopBar = 60, Ticker = touch ? 44 : 32, Badge = 18, SheetHeader = 56, ToastW = 420, ToastMax = 3,
+                    Icon = 22, RailIcon = 40, RailItemW = 88, RailItemH = 68, RailW = 88, TopBar = 60, Ticker = touch ? 44 : 32, Badge = 18, SheetHeader = 56, ToastW = 420, ToastMax = 3,
+                    Hero = 260, CardPic = 112, TilePic = 80, StatPic = 28, ChipPic = 22,
                 };
             t.Class = c;
             t.Touch = touch;

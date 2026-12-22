@@ -78,7 +78,7 @@ namespace DeviceForge.Client.UI
             }
             foreach (var q in squashed) add("R8", q, q.worldBound, F(q.layout.height) + " tall", F(q.resolvedStyle.fontSize) + " font");
             foreach (var d in drawn)
-                if (!Inside(d.Vis, canvas)) add("R5", d.E, d.Vis, RectStr(d.Vis), "screen " + RectStr(canvas));
+                if (!Inside(d.Vis, canvas) && !InHand(d.E)) add("R5", d.E, d.Vis, RectStr(d.Vis), "screen " + RectStr(canvas));
             for (int i = 0; i < hits.Count; i++)
                 for (int j = i + 1; j < hits.Count; j++)
                 {
@@ -143,6 +143,13 @@ namespace DeviceForge.Client.UI
         {
             for (var p = e; p != null; p = p.hierarchy.parent) if (!string.IsNullOrEmpty(p.name) && OverlayNames.Contains(p.name)) return p;
             return null;
+        }
+
+        /// <summary>The lesson's pointing hand: its fingertip is on the target, so near the bottom edge the wrist leaves the screen.</summary>
+        private static bool InHand(VisualElement e)
+        {
+            for (var p = e; p != null; p = p.hierarchy.parent) if (p.name == "lesson-hand") return true;
+            return false;
         }
 
         private static bool Related(VisualElement a, VisualElement b)

@@ -1,3 +1,4 @@
+using System;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
 using UnityEngine;
@@ -5,18 +6,19 @@ using UnityEngine.UIElements;
 
 namespace DeviceForge.Client.Screens
 {
-    /// <summary>Painter2D pieces shared by the board, the parts bin and the gauges (§14.4).</summary>
+    /// <summary>Colours and Painter2D pieces shared by the board, the parts shelf and the gauges.</summary>
     public static class BenchArt
     {
-        public static readonly Color Package = Theme.Hex(0x16191E);
-        public static readonly Color PackageTop = Theme.Hex(0x22272F);
-        public static readonly Color Pin = Theme.Hex(0xB9C0C8);
-        public static readonly Color Substrate = Theme.BoardGreen;
-        public static readonly Color SubstrateDark = Theme.Hex(0x183024);
-        public static readonly Color CellLine = Theme.Hex(0x2F5A45);
+        /// <summary>The dark bay the battery cells sit in.</summary>
+        public static readonly Color Bay = Theme.Hex(0x14243A);
 
-        /// <summary>A part's colour: the same as its block in the 3D x-ray, so the two views read as one object.</summary>
-        public static Color PartAccent(PartKind k) { return DeviceRig.PartColor((int)k); }
+        private static readonly Color[] PartColors = { ArtKeys.Silicon, ArtKeys.RadioC, ArtKeys.Assembly, ArtKeys.Extras, Theme.Hex(0xB23C6A) };
+
+        /// <summary>A part's colour: its tile on the shelf and its plate on the board.</summary>
+        public static Color PartAccent(PartKind k) { return PartColors[Mathf.Clamp((int)k, 0, PartColors.Length - 1)]; }
+
+        /// <summary>The colour of a battery cell by chemistry: nickel green, lithium blue, slim lithium pale blue.</summary>
+        public static Color CellTint(int tier) { return tier <= 1 ? Theme.Hex(0x7BD23F) : tier <= 3 ? Theme.Blue : Theme.Hex(0x8FD0FF); }
 
         public static Color A(Color c, float a) { return new Color(c.r, c.g, c.b, a); }
 
@@ -83,153 +85,93 @@ namespace DeviceForge.Client.Screens
             }
         }
 
-        /// <summary>A chip package: dark body, lit top edge, silver pins on its long sides, an accent rule.</summary>
-        public static void PartPackage(Painter2D p, Rect r, PartKind k, float alpha = 1)
-        {
-            float rad = Mathf.Min(6, r.width * 0.12f);
-            var accent = PartAccent(k);
-            // pins
-            float pinLen = Mathf.Clamp(r.width * 0.06f, 2, 4);
-            bool horizontalPins = r.width >= r.height;
-            p.fillColor = A(Pin, 0.55f * alpha);
-            if (horizontalPins)
-            {
-                for (float x = r.xMin + 8; x < r.xMax - 6; x += 7)
-                {
-                    Rect(p, new Rect(x, r.yMin - pinLen + 1, 3, pinLen), A(Pin, 0.55f * alpha));
-                    Rect(p, new Rect(x, r.yMax - 1, 3, pinLen), A(Pin, 0.55f * alpha));
-                }
-            }
-            else
-            {
-                for (float y = r.yMin + 8; y < r.yMax - 6; y += 7)
-                {
-                    Rect(p, new Rect(r.xMin - pinLen + 1, y, pinLen, 3), A(Pin, 0.55f * alpha));
-                    Rect(p, new Rect(r.xMax - 1, y, pinLen, 3), A(Pin, 0.55f * alpha));
-                }
-            }
-            // drop shadow
-            Drawn.FillRoundRect(p, new Rect(r.x + 2, r.y + 3, r.width, r.height), rad, new Color(0, 0, 0, 0.35f * alpha));
-            Drawn.FillRoundRect(p, r, rad, A(Package, alpha));
-            // key light from the upper left
-            Drawn.FillRoundRect(p, new Rect(r.x + 1, r.y + 1, r.width - 2, r.height * 0.42f), rad, A(PackageTop, alpha));
-            Drawn.FillRoundRect(p, new Rect(r.x + 1, r.y + r.height * 0.30f, r.width - 2, r.height * 0.70f - 1), rad, A(Package, alpha));
-            Drawn.StrokeRoundRect(p, r, rad, A(Theme.Hex(0x3A424E), alpha), 1);
-            // accent rule along the top and pin-1 dot
-            p.strokeColor = A(accent, 0.9f * alpha); p.lineWidth = 2; p.lineCap = LineCap.Round;
-            p.BeginPath(); p.MoveTo(new Vector2(r.xMin + rad, r.yMin + 1.5f)); p.LineTo(new Vector2(r.xMax - rad, r.yMin + 1.5f)); p.Stroke();
-            Drawn.Circle(p, new Vector2(r.xMin + 7, r.yMax - 7), 2, A(Theme.TextFaint, alpha));
-        }
-
-        /// <summary>Each part's glyph, drawn in a square inside r.</summary>
-        public static void Glyph(Painter2D p, PartKind k, Rect r, Color c)
-        {
-            float s = Mathf.Min(r.width, r.height);
-            var o = new Vector2(r.center.x - s / 2, r.center.y - s / 2);
-            float u = s / 24f;
-            Vector2 P(float x, float y) { return o + new Vector2(x * u, y * u); }
-            p.strokeColor = c; p.fillColor = c; p.lineWidth = Mathf.Max(1.2f, 1.6f * u); p.lineCap = LineCap.Round; p.lineJoin = LineJoin.Round;
-            switch (k)
-            {
-                case PartKind.Soc:
-                    p.BeginPath(); p.MoveTo(P(6, 6)); p.LineTo(P(18, 6)); p.LineTo(P(18, 18)); p.LineTo(P(6, 18)); p.ClosePath(); p.Stroke();
-                    for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) Drawn.Circle(p, P(9 + 3 * i, 9 + 3 * j), 0.9f * u, c);
-                    break;
-                case PartKind.Radio:
-                    p.BeginPath(); p.MoveTo(P(12, 20)); p.LineTo(P(12, 9)); p.Stroke();
-                    Drawn.Circle(p, P(12, 8), 1.6f * u, c);
-                    p.BeginPath(); p.Arc(P(12, 8), 5 * u, -150, -30); p.Stroke();
-                    p.BeginPath(); p.Arc(P(12, 8), 9 * u, -150, -30); p.Stroke();
-                    break;
-                case PartKind.Audio:
-                    p.BeginPath(); p.Arc(P(12, 12), 7.5f * u, 0, 360); p.Stroke();
-                    p.BeginPath(); p.Arc(P(12, 12), 3.5f * u, 0, 360); p.Stroke();
-                    Drawn.Circle(p, P(12, 12), 1.1f * u, c);
-                    break;
-                case PartKind.Vibration:
-                    p.BeginPath(); p.Arc(P(12, 12), 5.5f * u, 0, 360); p.Stroke();
-                    p.BeginPath(); p.Arc(P(12, 12), 5.5f * u, 200, 340); p.ClosePath(); p.Fill();
-                    p.BeginPath(); p.Arc(P(12, 12), 9.5f * u, 30, 70); p.Stroke();
-                    p.BeginPath(); p.Arc(P(12, 12), 9.5f * u, 210, 250); p.Stroke();
-                    break;
-                case PartKind.IrPort:
-                    p.BeginPath(); p.Arc(P(12, 15), 5 * u, 180, 360); p.ClosePath(); p.Fill();
-                    p.BeginPath(); p.MoveTo(P(12, 7.5f)); p.LineTo(P(12, 4)); p.Stroke();
-                    p.BeginPath(); p.MoveTo(P(6.5f, 9)); p.LineTo(P(4.5f, 7)); p.Stroke();
-                    p.BeginPath(); p.MoveTo(P(17.5f, 9)); p.LineTo(P(19.5f, 7)); p.Stroke();
-                    p.BeginPath(); p.MoveTo(P(5, 18)); p.LineTo(P(19, 18)); p.Stroke();
-                    break;
-            }
-        }
-
-        /// <summary>A battery block: cells with a charge fill, a terminal nub, a blue outline.</summary>
-        public static void Battery(Painter2D p, Rect r, int cw, int ch, float cell, float alpha = 1)
-        {
-            var blue = Theme.Blue;
-            Drawn.FillRoundRect(p, new Rect(r.x + 2, r.y + 3, r.width, r.height), 7, new Color(0, 0, 0, 0.3f * alpha));
-            Drawn.FillRoundRect(p, r, 7, A(Theme.Hex(0x14243A), alpha));
-            for (int y = 0; y < ch; y++)
-                for (int x = 0; x < cw; x++)
-                {
-                    var c = new Rect(r.x + x * cell + 4, r.y + y * cell + 4, cell - 8, cell - 8);
-                    Drawn.FillRoundRect(p, c, 4, A(blue, 0.16f * alpha));
-                    float fill = c.height * 0.72f;
-                    Drawn.FillRoundRect(p, new Rect(c.x + 2, c.yMax - fill - 2, c.width - 4, fill), 3, A(blue, 0.42f * alpha));
-                    Drawn.FillRoundRect(p, new Rect(c.x + 2, c.yMax - fill - 2, c.width - 4, 2), 1, A(Theme.Hex(0x9FC8FF), 0.7f * alpha));
-                }
-            Drawn.StrokeRoundRect(p, r, 7, A(blue, 0.95f * alpha), 2);
-            // terminal nub
-            float nw = Mathf.Min(cell * 0.8f, r.width * 0.3f);
-            Drawn.FillRoundRect(p, new Rect(r.center.x - nw / 2, r.yMin - 4, nw, 5), 2, A(blue, 0.9f * alpha));
-        }
-
         /// <summary>A battery cell coming alive over the drawn battery: 0 = still dark, flashing as it lights, 1 = as drawn.</summary>
         public static void FloodCell(Painter2D p, Rect r, float k)
         {
             if (k >= 1) return;
-            if (k <= 0) { Drawn.FillRoundRect(p, r, 4, Theme.Hex(0x14243A)); return; }
+            if (k <= 0) { Drawn.FillRoundRect(p, r, 4, Bay); return; }
             Drawn.FillRoundRect(p, r, 4, A(Theme.Hex(0xCFE2FF), 0.85f * (1 - k)));
         }
 
-        /// <summary>Pip the multimeter, a tiny mascot glyph for guidance captions (§12.3).</summary>
-        public sealed class PipGlyph : Drawn
+        // ---------------------------------------------------------------- picture elements
+
+        /// <summary>The phone's shell in a colour: the white shell multiplied by it, and the shine on top.</summary>
+        public sealed class ShellPic : VisualElement
         {
-            public PipGlyph(float size = 28)
+            private readonly Picture _tint;
+
+            public ShellPic(float size, Color c)
             {
-                style.width = size; style.height = size; style.flexShrink = 0;
                 pickingMode = PickingMode.Ignore;
+                style.width = size; style.height = size;
+                style.flexShrink = 0;
+                _tint = new Picture("parts/shell_tint", size, size) { Tint = c };
+                var shine = new Picture("parts/shell_shine", size, size);
+                shine.style.position = Position.Absolute;
+                shine.style.left = 0; shine.style.top = 0;
+                Add(_tint);
+                Add(shine);
             }
 
-            protected override void Draw(Painter2D p, Rect r)
-            {
-                float s = Mathf.Min(r.width, r.height) / 24f;
-                var o = r.min;
-                Vector2 P(float x, float y) { return o + new Vector2(x * s, y * s); }
-                FillRoundRect(p, new Rect(P(4, 2), new Vector2(16 * s, 20 * s)), 3 * s, Theme.Amber);
-                FillRoundRect(p, new Rect(P(6.5f, 4.5f), new Vector2(11 * s, 6.5f * s)), 1.5f * s, Theme.Hex(0x2A3A2C));
-                // needle display
-                Line(p, P(12, 10), P(15, 6.2f), Theme.Lime, 1.2f * s);
-                Circle(p, P(12, 16), 2.6f * s, Theme.PaperInk);
-                Circle(p, P(12, 16), 1.0f * s, Theme.Amber);
-                Circle(p, P(8, 20), 0.9f * s, Theme.PaperInk);
-                Circle(p, P(16, 20), 0.9f * s, Theme.Red);
-            }
+            public void SetColor(Color c) { _tint.Tint = c; }
         }
 
-        /// <summary>A part glyph as an element (parts bin, issue rows).</summary>
-        public sealed class PartIcon : Drawn
+        /// <summary>A still of a design as it really looks (the 3D studio's thumbnail), or its shell when there is no studio.</summary>
+        public static VisualElement Phone(Design d, float size)
         {
-            public PartKind Kind;
-            public Color Color;
+            var shell = Theme.Shells[Mathf.Clamp(d.ShellColor, 0, Theme.Shells.Length - 1)];
+            var app = GameApp.I;
+            var tex = app != null && app.Preview != null ? app.Preview.Thumbnail(d, shell, 256) : null;
+            if (tex == null) return new ShellPic(size, shell);
+            var e = new VisualElement { pickingMode = PickingMode.Ignore };
+            e.style.width = size; e.style.height = size;
+            e.style.flexShrink = 0;
+            e.style.backgroundImage = new StyleBackground(tex);
+            e.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Contain);
+            e.style.backgroundRepeat = new BackgroundRepeat(Repeat.NoRepeat, Repeat.NoRepeat);
+            e.style.backgroundPositionX = new BackgroundPosition(BackgroundPositionKeyword.Center);
+            e.style.backgroundPositionY = new BackgroundPosition(BackgroundPositionKeyword.Center);
+            return e;
+        }
+    }
 
-            public PartIcon(PartKind k, float size, Color c)
-            {
-                Kind = k; Color = c;
-                style.width = size; style.height = size; style.flexShrink = 0;
-                pickingMode = PickingMode.Ignore;
-            }
+    /// <summary>
+    /// A flat front view of the design, used only when the 3D studio is not running (compile checks,
+    /// headless tools). In the game the turntable RenderTexture takes its place.
+    /// </summary>
+    public sealed class BenchShellSketch : Drawn
+    {
+        private readonly Func<Design> _design;
 
-            protected override void Draw(Painter2D p, Rect r) { Glyph(p, Kind, r, Color); }
+        public BenchShellSketch(Func<Design> design)
+        {
+            _design = design;
+            pickingMode = PickingMode.Ignore;
+            schedule.Execute(Redraw).Every(250);
+        }
+
+        protected override void Draw(Painter2D p, Rect r)
+        {
+            var d = _design();
+            if (d == null) return;
+            float s = Mathf.Min(r.width * 0.8f / (float)d.W, r.height * 0.84f / (float)d.H);
+            float w = (float)d.W * s, h = (float)d.H * s;
+            var body = new Rect(r.center.x - w / 2, r.center.y - h / 2, w, h);
+            var shell = Theme.Shells[Mathf.Clamp(d.ShellColor, 0, Theme.Shells.Length - 1)];
+            FillRoundRect(p, new Rect(body.x + 3, body.y + 5, w, h), w * 0.16f, new Color(0, 0, 0, 0.4f));
+            FillRoundRect(p, body, w * 0.16f, shell);
+            FillRoundRect(p, new Rect(body.x + 2, body.y + 2, w - 4, h * 0.4f), w * 0.15f, new Color(1, 1, 1, 0.06f));
+            double diag = Math.Max(Defs.MinDiagonal, d.Diagonal);
+            float sw = (float)Bench.ScreenWidthMm(diag) * s, sh = (float)Bench.ScreenHeightMm(diag) * s;
+            var scr = new Rect(body.center.x - sw / 2, body.y + 7 * s, sw, sh);
+            FillRoundRect(p, new Rect(scr.x - 3, scr.y - 3, sw + 6, sh + 6), 4, Theme.Well);
+            FillRoundRect(p, scr, 2, d.DisplayTier >= 3 ? Theme.Hex(0x23407A) : Theme.Hex(0x6E8F4E));
+            float zone = (float)Defs.InputZoneMm[Mathf.Clamp(d.Input, 0, 2)] * s;
+            var kp = new Rect(body.x + 4 * s, body.yMax - 5 * s - zone, w - 8 * s, zone);
+            int rows = d.Input == 0 ? 5 : 4;
+            for (int y = 0; y < rows && d.Input != 2; y++)
+                for (int x = 0; x < 3; x++)
+                    FillRoundRect(p, new Rect(kp.x + x * kp.width / 3 + 2, kp.y + y * kp.height / rows + 1.5f, kp.width / 3 - 4, kp.height / rows - 3), 3, new Color(0, 0, 0, 0.25f));
         }
     }
 }

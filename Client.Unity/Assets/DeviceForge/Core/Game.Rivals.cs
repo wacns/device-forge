@@ -88,7 +88,7 @@ namespace DeviceForge.Core
                 if (d.Diagonal > maxD) d.Diagonal = Math.Floor(maxD * 10) / 10;
                 var b = Bench.Evaluate(d, tc);
                 if (!b.Legal) continue;
-                double qx = Rating.Qx(b.Axis, med, omega);
+                double qx = BuyerQx(b, med, omega, band);
                 int rank = qx < target ? 0 : qx <= target * 1.10 ? 2 : 1;
                 bool better = rank != bestRank ? rank > bestRank
                     : rank == 2 ? b.UnitCost < bestCost
@@ -118,7 +118,7 @@ namespace DeviceForge.Core
                     if (d.Diagonal > Bench.MaxDiagonal(d, dt)) continue;
                     var b = Bench.Evaluate(d, tc);
                     if (!b.Legal || b.UnitCost > bestCost) continue;
-                    double qx = Rating.Qx(b.Axis, med, omega);
+                    double qx = BuyerQx(b, med, omega, band);
                     if (qx < target) continue;
                     bestD = d; bestB = b; bestCost = b.UnitCost; bestQx = qx;
                 }
@@ -141,11 +141,10 @@ namespace DeviceForge.Core
             double lo = Market.Lo(band, y), hi = Market.Hi(band, y);
             if (double.IsInfinity(hi)) hi = 2 * Market.Ref(Band.Flagship, y);
             price = Math.Max(lo, Math.Min(hi, price));
-            double vmed = starting ? 1.0 / refPrice : ValueMedian(band);
-            double qxBand = Rating.Qx(bestB.Axis, med, Market.Omega(band, Market.FracYear(Math.Max(0, week))));
-            double x = (qxBand / price) / vmed;
-            if (x < def.ValueFloor) price = qxBand / (def.ValueFloor * vmed);
-            else if (x > def.ValueCeiling && band != Band.Flagship) price = Math.Min(hi, qxBand / (def.ValueCeiling * vmed));   // no rival leaves that much margin on the table
+            double x = ValueAt(bestB, price);
+            double ceiling = band == Band.Flagship ? Math.Max(RivalFlagshipCeiling, def.ValueCeiling) : def.ValueCeiling;
+            if (x < def.ValueFloor) price = PriceForValue(bestB, def.ValueFloor, lo, price);
+            else if (x > ceiling) price = PriceForValue(bestB, ceiling, price, hi);   // no rival leaves that much margin on the table
             if (cloneOf != null) price = Math.Min(price, cloneOf.Price * 0.9);
             price = Math.Max(lo, price);                       // the value floor never pushes it out of the band it was built for
             price = Math.Max(price, bestB.UnitCost * Defs.RivalPriceFloor);
@@ -167,10 +166,13 @@ namespace DeviceForge.Core
             Array.Copy(bestB.Axis, prod.Axis, 5);
             if (starting)
             {
-                var inp = new RatingInput { Price = price, Band = (Band)prod.Band, FracYear = Market.FracYear(0), CompanyLaunchIndex = 99 };
+                var shelfNow = ShelfAt(price);
+                var inp = new RatingInput
+                {
+                    Price = price, Band = shelfNow.Band, FracYear = Market.FracYear(0), CompanyLaunchIndex = 99, Medians = shelfNow.Medians, Omega = shelfNow.Omega,
+                    ValueMedian = shelfNow.ValueMedian, OtherBand = shelfNow.OtherBand, OtherShare = shelfNow.OtherShare, Volume = bestB.Volume, PocketCm3 = shelfNow.PocketCm3,
+                };
                 Array.Copy(bestB.Axis, inp.Axis, 5);
-                inp.Medians = MedFallback((Band)prod.Band, y);
-                inp.ValueMedian = 1.0 / Market.Ref((Band)prod.Band, y);
                 prod.Review = Rating.Compute(inp);
             }
             else
@@ -190,6 +192,38 @@ namespace DeviceForge.Core
                 else Emit(EventKind.RivalLaunched, def.Name + " launched the " + prod.Name, prod.Id, -1, rival);
             }
             return prod;
+        }
+
+        /// <summary>A Flagship board of these years is a stretch for anybody, so rivals leave a little more value in it (T1).</summary>
+        private const double RivalFlagshipCeiling = 0.95;
+
+        /// <summary>
+        /// The quality index a rival's designer works to: the bench index, less what reviewers take off for a body too
+        /// big for a pocket (a rating point is worth 1 / 1.5 doublings of the index, §8.1).
+        /// </summary>
+        private static double BuyerQx(BenchResult b, double[] med, double[] omega, Band band)
+        {
+            return Rating.Qx(b.Axis, med, omega) * Math.Pow(2, Rating.BulkPenalty(b.Volume, Defs.PocketCm3[(int)band]) / 1.5);
+        }
+
+        /// <summary>x of the value term at a price: score per dollar against the shelf there.</summary>
+        private double ValueAt(BenchResult b, double price)
+        {
+            var s = ShelfAt(price);
+            return Rating.Qx(b.Axis, s.Medians, s.Omega) / price / s.ValueMedian;
+        }
+
+        /// <summary>The price between two prices at which a board gives this value (the nearer end if it never does). A lower price always gives more.</summary>
+        private double PriceForValue(BenchResult b, double x, double lo, double hi)
+        {
+            if (lo <= 0) lo = 1;
+            if (hi <= lo) return lo;
+            for (int i = 0; i < 24; i++)
+            {
+                double mid = Math.Sqrt(lo * hi);
+                if (ValueAt(b, mid) > x) lo = mid; else hi = mid;
+            }
+            return Math.Sqrt(lo * hi);
         }
 
         public const int ExKobbelWarning = 4;
@@ -232,6 +266,12 @@ namespace DeviceForge.Core
                 var rs = S.Rivals[i];
                 if (rs.Bankrupt) continue;
                 var def = Defs.Rivals[i];
+                if (RivalsWait)
+                {
+                    // the lesson's first phone meets the shelf it was planned for
+                    rs.NextRelease = Math.Max(rs.NextRelease, S.Week + 2);
+                    continue;
+                }
                 if (rs.CloneDue >= 0 && S.Week >= rs.CloneDue)
                 {
                     var target = ProductById(rs.CloneTarget);
@@ -283,7 +323,7 @@ namespace DeviceForge.Core
                 var rs = S.Rivals[i];
                 if (rs.Bankrupt) continue;
                 var def = Defs.Rivals[i];
-                bool cooled = S.Week - rs.LastReaction >= 8;
+                bool cooled = S.Week - rs.LastReaction >= 8 && !GentleStart;
 
                 foreach (var p in S.Products)
                 {
@@ -335,7 +375,7 @@ namespace DeviceForge.Core
                 }
 
                 // Echoline: clone a player product that sits in the top 2 of its band for 4 straight weeks
-                if (i == 2 && rs.CloneDue < 0)
+                if (i == 2 && rs.CloneDue < 0 && !GentleStart)
                     foreach (var p in S.Products)
                         if (p.Owner < 0 && OnSale(p) && !p.Cloned && p.TopTwoWeeks >= 4)
                         {

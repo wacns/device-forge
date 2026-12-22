@@ -41,6 +41,11 @@ namespace DeviceForge.Client.SetPieces
         public Action OnSkip;
         /// <summary>Called by the Skip button (touch) once the phase has finished, for pieces that page on (Expo night).</summary>
         public Action OnAdvance;
+        /// <summary>
+        /// Asked first on every tap of the stage (not for the Skip button): true = the tap was used, do not skip. For a piece
+        /// that waits for the player's own tap (a key to press, cards to turn).
+        /// </summary>
+        public Func<bool> TapFirst;
         /// <summary>Called once when the stage leaves the screen, however it was closed.</summary>
         public Action OnClosed;
         /// <summary>
@@ -65,6 +70,7 @@ namespace DeviceForge.Client.SetPieces
 
         private int _gen;
         private readonly int _prevSpeed;
+        private readonly Game _game = Session.G;
         private float _phaseAt;
         private IVisualElementScheduledItem _relayoutItem;
         private bool _quiet;
@@ -77,7 +83,8 @@ namespace DeviceForge.Client.SetPieces
             Root.style.position = Position.Absolute;
             Root.style.left = 0; Root.style.right = 0; Root.style.top = 0; Root.style.bottom = 0;
             Root.style.overflow = Overflow.Hidden;
-            Root.style.backgroundColor = Theme.Hex(0x0B0D10);
+            Kit.PaintGradient(Root, World.Stage.Top, World.Stage.Bottom);
+            Root.style.backgroundColor = World.Stage.Bottom;
             Back = SetPiece.Fill();
             Back.name = "setpiece-back";
             Root.Add(Back);
@@ -88,11 +95,12 @@ namespace DeviceForge.Client.SetPieces
             Root.RegisterCallback<ClickEvent>(e =>
             {
                 if (Guarded || SetPiece.FromTip(e.target as VisualElement, Root)) return;
+                if (TapFirst != null && TapFirst()) return;
                 Skip();
             });
             Alive = true;
             _phaseAt = Time.unscaledTime;
-            _prevSpeed = Session.Speed;
+            _prevSpeed = Session.Speed > 0 ? Session.Speed : SetPiece.TakeSpeed();
             if (Session.Speed > 0) Session.SetSpeed(0);
             Layout.Changed += OnLayoutChanged;
         }
@@ -108,6 +116,7 @@ namespace DeviceForge.Client.SetPieces
             Finished = false;
             OnSkip = null;
             OnAdvance = null;
+            TapFirst = null;
             Relayout = null;
             _phaseAt = Time.unscaledTime;
             Measure();
@@ -172,7 +181,7 @@ namespace DeviceForge.Client.SetPieces
         /// <summary>
         /// Adds the skip control to Safe and returns it (hide it when the phase is done). Touch: a visible
         /// [Skip ›] ghost button, 44 u, top right inside the safe area; once the phase has finished it calls
-        /// OnAdvance. Mouse: the muted "Click to skip · Esc to close" hint, bottom right.
+        /// OnAdvance. Mouse: the muted "Click to skip" hint, bottom right.
         /// </summary>
         public VisualElement SkipControl()
         {
@@ -184,7 +193,7 @@ namespace DeviceForge.Client.SetPieces
                 b.style.right = 0; b.style.top = 0;
                 b.style.minWidth = Theme.T.MinTarget;
                 // readable over any backdrop (the lab, the spotlight), and it looks like a button
-                b.style.backgroundColor = new Color(0.05f, 0.06f, 0.08f, 0.6f);
+                b.style.backgroundColor = new Color(Theme.Frame.r, Theme.Frame.g, Theme.Frame.b, 0.72f);
                 b.style.color = Theme.Text;
                 b.RegisterCallback<ClickEvent>(e => e.StopPropagation());
                 Safe.Add(b);
@@ -286,7 +295,7 @@ namespace DeviceForge.Client.SetPieces
             {
                 Clear();
                 Measure();
-                r();
+                using (Theme.Use(World.Stage)) r();
                 Finished = true;
                 if (Key == key && Relayout == null) Relayout = r;
             }
@@ -305,7 +314,8 @@ namespace DeviceForge.Client.SetPieces
             if (!Finished && Key != null) SetPiece.CountSkip(Key);
             Alive = false;
             _gen++;
-            if (_prevSpeed > 0 && Session.Speed == 0) Session.SetSpeed(_prevSpeed);
+            // with another piece waiting the clock stays still; that one gives the speed back
+            if (_prevSpeed > 0 && Session.Speed == 0 && Session.G == _game) { if (SetPiece.Waiting) SetPiece.KeepSpeed(_prevSpeed); else Session.SetSpeed(_prevSpeed); }
             try { OnClosed?.Invoke(); } catch (Exception e) { Debug.LogException(e); }
             PlayerPrefs.Save();
         }
@@ -323,6 +333,12 @@ namespace DeviceForge.Client.SetPieces
         private static readonly Queue<Action> Pending = new Queue<Action>();
 
         public static bool IsOpen { get { return _open != null && _open.Alive; } }
+
+        /// <summary>Another piece opens as soon as this one closes.</summary>
+        internal static bool Waiting { get { return Pending.Count > 0; } }
+        private static int _keptSpeed;
+        internal static void KeepSpeed(int s) { _keptSpeed = s; }
+        internal static int TakeSpeed() { int s = _keptSpeed; _keptSpeed = 0; return s; }
 
         /// <summary>The stage on screen, or null.</summary>
         public static SetPieceStage Current { get { return IsOpen ? _open : null; } }
@@ -347,15 +363,20 @@ namespace DeviceForge.Client.SetPieces
             if (IsOpen) { Pending.Enqueue(() => Run(shell, build)); return true; }
 
             var stage = OpenStage(shell);
-            try { build(stage); }
+            try { using (Theme.Use(World.Stage)) build(stage); }
             catch (Exception e) { Debug.LogException(e); stage.Close(); }
             return true;
         }
 
         internal static SetPieceStage OpenStage(Shell shell)
         {
-            var stage = new SetPieceStage(shell);
-            var card = shell.OpenModal(stage.Root, 10, false);
+            SetPieceStage stage;
+            VisualElement card;
+            using (Theme.Use(World.Stage))
+            {
+                stage = new SetPieceStage(shell);
+                card = shell.OpenModal(stage.Root, 10, false);
+            }
             stage.Card = card;
             Tween.Cancel(card);
             card.RemoveFromClassList("df-card");
@@ -364,7 +385,7 @@ namespace DeviceForge.Client.SetPieces
             card.style.overflow = Overflow.Hidden;
             card.style.maxHeight = StyleKeyword.None;
             card.style.paddingLeft = card.style.paddingRight = card.style.paddingTop = card.style.paddingBottom = 0;
-            card.style.backgroundColor = Theme.Hex(0x0B0D10);
+            card.style.backgroundColor = World.Stage.Bottom;
             Kit.Radius(card, 0);
             Kit.Border(card, new Color(0, 0, 0, 0), 0);
             card.style.opacity = 1;
@@ -374,6 +395,7 @@ namespace DeviceForge.Client.SetPieces
             {
                 stage.Detached();
                 if (_open == stage) _open = null;
+                if (_open == null && Pending.Count == 0) Art.Release("scenes/set_");
                 NextLater(shell);
             });
             _open = stage;
@@ -632,12 +654,12 @@ namespace DeviceForge.Client.SetPieces
         }
 
         /// <summary>
-        /// The mouse hint "Click to skip · Esc to close", bottom right (absolute; add it to a stage's Safe).
+        /// The mouse hint "Click to skip", bottom right (absolute; add it to a stage's Safe).
         /// Prefer <see cref="SetPieceStage.SkipControl"/>, which shows a [Skip ›] button on touch instead.
         /// </summary>
         public static Label SkipHint()
         {
-            var l = Kit.Caps("Click to skip  \u00B7  Esc to close", Theme.TextDim);
+            var l = Kit.Dim("Click to skip", Theme.FsSmall);
             l.name = "setpiece-hint";
             l.style.position = Position.Absolute;
             l.style.right = Theme.Sp(32); l.style.bottom = Theme.Sp(24);

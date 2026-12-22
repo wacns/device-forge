@@ -8,18 +8,15 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.Screens
 {
     /// <summary>
-    /// The Board (§5.2, §5.5): a top-down Painter2D view of the device's insides.
-    /// Board-green substrate with copper traces, 8 mm cells, the keypad zone, the battery rectangle, hatched dead
-    /// cells, hot-spot glows and red outlines on illegal parts. Parts are dragged in from the bin or moved on the
-    /// board; a ghost shows where they will land. The board edits the Design in place and raises Edited; the owner
-    /// re-evaluates and calls SetResult.
+    /// The Board (§5.2, §5.5): the device lying open, made of pictures (docs/VISUAL.md §3.2): the green board with its aerial at
+    /// the top end and the keys at the other, every part as its picture, the battery as a wall of cells, wasted cells and hot
+    /// spots. Parts are dragged in from the shelf or moved on the board; a ghost shows where they will land. The board edits the
+    /// Design in place and raises Edited; the owner re-evaluates and calls SetResult.
     ///
-    /// Two drawings (docs/LAYOUT.md §4.2):
-    /// - True scale (Wide): the device outline at real proportions with dimension lines and the keypad zone.
-    /// - Schematic (Compact, Regular): the cell grid at a touchable pitch (at most 56 u), the input zone as a 28 u band
-    ///   with a break mark, and mm as text. On Compact the board lies on its side (the device's top on the left), and
-    ///   Regular turns it when that gives a bigger pitch. Below a 36 u pitch the board enters zoom mode: 1.5x or more,
-    ///   one-finger pan on empty cells, pinch, [+]/[−] buttons and a minimap.
+    /// Layers, bottom to top: the body (drawn), board pictures, cells and part plates (drawn), part pictures, marks (drawn:
+    /// outlines, ghosts, armed cells), notes. The cell grid has a touchable pitch, not a true scale (docs/LAYOUT.md §4.2). On
+    /// Compact the board lies on its side (the device's top on the left); elsewhere it turns when that gives a bigger pitch.
+    /// Below a 36 u pitch it enters zoom mode: 1.5x or more, one-finger pan on empty cells, pinch, [+]/[-] and a minimap.
     /// Every cell-to-screen conversion goes through <see cref="CellRect"/>, <see cref="CellPt"/> and <see cref="ToCell"/>,
     /// so the rotation, pitch, zoom and pan live in one place; the Design stays in device coordinates.
     ///
@@ -39,8 +36,6 @@ namespace DeviceForge.Client.Screens
         /// <summary>The part kind armed from the bin (tap-to-place), or -1.</summary>
         public int ArmedKind { get; private set; } = -1;
 
-        /// <summary>Schematic drawing at a touchable pitch (Compact and Regular); false = true scale (Wide).</summary>
-        public bool Schematic;
         /// <summary>0 = portrait, 1 = on its side (top on the left), 2 = whichever gives the bigger pitch.</summary>
         public int Orient;
         public bool Sideways { get; private set; }
@@ -59,14 +54,20 @@ namespace DeviceForge.Client.Screens
         public event Action<string> Edited;
         /// <summary>Raised when the selection, the armed part or a tool changes (no re-evaluation needed).</summary>
         public event Action SelectionChanged;
-        /// <summary>Floating drag chip outside the board: world position, text, legal, visible.</summary>
+        /// <summary>The part riding the finger outside the board: world position, picture, "letting go takes it off", visible.</summary>
         public Action<Vector2, string, bool, bool> Float;
+        /// <summary>The first lesson: a missing part snaps into its socket from 60 u away, and a drop that misses asks <see cref="Missed"/>.</summary>
+        public bool EasySocket;
+        public Func<PartKind, bool> Missed;
+        /// <summary>Draws the outline of the screen over the board (while the player works on the screen).</summary>
+        public bool ShowDisplay { get { return _showDisplay; } set { if (_showDisplay == value) return; _showDisplay = value; Redraw(); } }
+        private bool _showDisplay;
 
         public const float FingerLift = 24;
 
         // layout (local u)
         private Rect _body, _grid, _keypad, _content;
-        private float _px, _cell, _fitCell;
+        private float _cell, _fitCell;
         private int _cols, _rows;
         private float _zoom = 1;
         private Vector2 _pan;
@@ -107,51 +108,114 @@ namespace DeviceForge.Client.Screens
         private Color _msgColor;
         private float _msgUntil;
 
-        // labels and children
-        private readonly Label _wDim, _hDim, _keypadLabel, _batteryLabel, _displayLabel, _caption, _cellsLabel, _floodLabel;
-        private readonly List<Rect> _labelsAt = new List<Rect>();   // where the battery, part and display labels sit
-        private Rect _batteryAt;            // the battery label, empty when it is off
+        // layers and children
+        private readonly VisualElement _baseLayer, _socketLayer, _cellLayer, _wasteLayer, _partLayer, _hotLayer;
+        private readonly Layer _plates, _over;
+        private readonly Picture _basePic, _antenna, _keys, _lock, _ghostPic;
+        private readonly Picture[] _sockets = new Picture[2];       // the radio's and the chip's
+        private readonly Rect[] _socketRect = new Rect[2];
+        private readonly Placement[] _socketAt = new Placement[2];
+        private readonly List<Picture> _cellPics = new List<Picture>(), _wastePics = new List<Picture>(), _partPics = new List<Picture>(), _hotPics = new List<Picture>();
+        private int _hideKind = -1;
+        private float _hideUntil;
+        private readonly Label _caption, _floodLabel;
         private readonly VisualElement _noteBox;
         private readonly Label _noteLabel;
         private float _noteUntil;
-        private readonly List<Label> _partLabels = new List<Label>();
-        private readonly List<Vector4> _traces = new List<Vector4>();
-        private readonly List<Vector2> _vias = new List<Vector2>();
-        private int _traceCols = -1, _traceRows = -1;
         private readonly VisualElement _zoomBox;
         private readonly MiniMap _mini;
 
+        /// <summary>A drawn layer that never takes taps.</summary>
+        private sealed class Layer : Drawn
+        {
+            private readonly Action<Painter2D> _draw;
+            public Layer(Action<Painter2D> draw) { _draw = draw; pickingMode = PickingMode.Ignore; Fill(this); }
+            protected override void Draw(Painter2D p, Rect r) { _draw(p); }
+        }
+
+        private static void Fill(VisualElement e)
+        {
+            e.style.position = Position.Absolute;
+            e.style.left = e.style.right = e.style.top = e.style.bottom = 0;
+        }
+
+        private VisualElement PicLayer()
+        {
+            var e = new VisualElement { pickingMode = PickingMode.Ignore };
+            Fill(e);
+            Add(e);
+            return e;
+        }
+
+        /// <summary>The marks change every frame while something pulses; the board and its plates only on a new layout.</summary>
+        private new void Redraw() { _over?.Redraw(); }
+
         public BenchBoard()
         {
+            name = "bench-board";
             focusable = false;
             style.flexGrow = 1;
-            _wDim = MakeLabel(Theme.FsTiny, Theme.TextDim);
-            _hDim = MakeLabel(Theme.FsTiny, Theme.TextDim);
-            _keypadLabel = MakeLabel(Theme.FsTiny, Theme.TextDim);
-            _batteryLabel = MakeLabel(Theme.FsTiny, Theme.Hex(0xCFE2FF));
-            _displayLabel = MakeLabel(Theme.FsTiny, Theme.Teal);
-            // both sit on busy artwork: a dark plate keeps them readable
-            _floodLabel = MakeLabel(Theme.FsSmall, Theme.Lime);
-            _floodLabel.style.display = DisplayStyle.None;
-            foreach (var l in new[] { _batteryLabel, _displayLabel, _floodLabel })
+            _baseLayer = PicLayer();
+            _basePic = On(_baseLayer, "parts/board_base");
+            _basePic.style.backgroundSize = new BackgroundSize(Length.Percent(100), Length.Percent(100));
+            _keys = On(_baseLayer, "parts/board_keys");
+            _keys.Fit = PictureFit.Cover;
+            _antenna = On(_baseLayer, "parts/board_antenna");
+            _plates = new Layer(DrawPlates);
+            Add(_plates);
+            _cellLayer = PicLayer();
+            _wasteLayer = PicLayer();
+            _socketLayer = PicLayer();
+            for (int i = 0; i < 2; i++)
             {
-                l.style.backgroundColor = new Color(0.05f, 0.08f, 0.12f, 0.82f);
-                Kit.Radius(l, 5);
+                _sockets[i] = On(_socketLayer, "parts/board_socket");
+                _sockets[i].name = i == 0 ? "board-socket" : "board-socket-chip";
+                _sockets[i].style.display = DisplayStyle.None;
             }
-            _cellsLabel = MakeLabel(Theme.FsTiny, Theme.TextDim);
-            _caption = Kit.Text("", Theme.FsSmall, Theme.TextDim);
+            _partLayer = PicLayer();
+            _hotLayer = PicLayer();
+            _over = new Layer(DrawMarks);
+            Add(_over);
+            _ghostPic = new Picture(null, 10, 10);
+            _ghostPic.style.position = Position.Absolute;
+            _ghostPic.style.opacity = 0.9f;
+            _ghostPic.style.display = DisplayStyle.None;
+            Add(_ghostPic);
+            _lock = new Picture("icons/state_lock", 36, 36);
+            _lock.style.position = Position.Absolute;
+            _lock.style.right = 8; _lock.style.bottom = 8;
+            _lock.style.display = DisplayStyle.None;
+            Add(_lock);
+
+            _floodLabel = Kit.Display("", Theme.FsSmall, Theme.Lime, true);
+            _floodLabel.pickingMode = PickingMode.Ignore;
+            _floodLabel.AddToClassList("df-overlap-ok");
+            _floodLabel.style.position = Position.Absolute;
+            _floodLabel.style.whiteSpace = WhiteSpace.NoWrap;
+            _floodLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
+            _floodLabel.style.backgroundColor = new Color(Theme.Well.r, Theme.Well.g, Theme.Well.b, 0.9f);
+            _floodLabel.style.display = DisplayStyle.None;
+            Kit.Radius(_floodLabel, 12);
+            Add(_floodLabel);
+
+            // one short line over the board, only while there is something to say
+            _caption = Kit.Display("", Theme.FsSmall, Theme.Text);
             _caption.pickingMode = PickingMode.Ignore;
+            _caption.AddToClassList("df-overlap-ok");
+            _caption.AddToClassList("df-ellipsis");
             _caption.style.position = Position.Absolute;
-            _caption.style.left = 0; _caption.style.right = 0; _caption.style.bottom = 2;
+            _caption.style.left = 6;
+            _caption.style.height = 24;
             _caption.style.unityTextAlign = TextAnchor.MiddleCenter;
             _caption.style.whiteSpace = WhiteSpace.NoWrap;
             _caption.style.overflow = Overflow.Hidden;
             _caption.style.textOverflow = TextOverflow.Ellipsis;
-            _caption.AddToClassList("df-ellipsis");
+            _caption.style.backgroundColor = new Color(Theme.Well.r, Theme.Well.g, Theme.Well.b, 0.92f);
+            _caption.style.display = DisplayStyle.None;
+            Kit.Radius(_caption, 12);
             Add(_caption);
-            _floodLabel.BringToFront();
 
-            // zoom mode: [+] [−] and the minimap
+            // zoom mode: [+] [-] and the minimap
             _zoomBox = new VisualElement();
             _zoomBox.style.position = Position.Absolute;
             _zoomBox.style.right = 6; _zoomBox.style.top = ZoomTop;
@@ -177,23 +241,20 @@ namespace DeviceForge.Client.Screens
             _noteBox.style.display = DisplayStyle.None;
             _noteLabel = Kit.Text("", Theme.FsSmall, Theme.Text);
             _noteLabel.pickingMode = PickingMode.Ignore;
-            _noteLabel.style.whiteSpace = WhiteSpace.Normal;
             _noteLabel.style.maxWidth = 460;
-            _noteLabel.style.paddingLeft = 10; _noteLabel.style.paddingRight = 8;
+            _noteLabel.style.paddingLeft = _noteLabel.style.paddingRight = 12;
             _noteLabel.style.paddingTop = _noteLabel.style.paddingBottom = 6;
-            _noteLabel.style.backgroundColor = new Color(Theme.Raised.r, Theme.Raised.g, Theme.Raised.b, 1f);
-            Kit.Radius(_noteLabel, 6);
-            Kit.Border(_noteLabel, Theme.Hairline);
-            _noteLabel.style.borderLeftWidth = 3; _noteLabel.style.borderLeftColor = Theme.Amber;
+            _noteLabel.style.backgroundColor = Theme.Well;
+            Kit.Radius(_noteLabel, 12);
+            Kit.Border(_noteLabel, Theme.Amber, 2);
             _noteBox.Add(_noteLabel);
             Add(_noteBox);
-            _noteBox.RegisterCallback<GeometryChangedEvent>(_ => Relayout());   // the battery label makes room
 
             RegisterCallback<GeometryChangedEvent>(_ => Relayout());
             RegisterCallback<PointerDownEvent>(OnDown);
             RegisterCallback<PointerMoveEvent>(OnMove);
             RegisterCallback<PointerUpEvent>(OnUp);
-            RegisterCallback<PointerLeaveEvent>(e => { if (_drag == DragKind.None && e.pointerType == UnityEngine.UIElements.PointerType.mouse) { _hx = _hy = -1; UpdateCaption(); Redraw(); } });
+            RegisterCallback<PointerLeaveEvent>(e => { if (_drag == DragKind.None && e.pointerType == UnityEngine.UIElements.PointerType.mouse) { _hx = _hy = -1; Redraw(); } });
             RegisterCallback<PointerCaptureOutEvent>(e =>
             {
                 if (_drag != DragKind.None && e.pointerId == _pointerId) CancelDrag();
@@ -202,18 +263,12 @@ namespace DeviceForge.Client.Screens
             RegisterCallback<PointerCancelEvent>(e => { if (_drag != DragKind.None && e.pointerId == _pointerId) CancelDrag(); _press = Press.None; });
         }
 
-        private Label MakeLabel(int size, Color c)
+        private static Picture On(VisualElement layer, string key)
         {
-            var l = Kit.Display("", size, c);
-            l.pickingMode = PickingMode.Ignore;
-            l.style.position = Position.Absolute;
-            l.style.whiteSpace = WhiteSpace.NoWrap;
-            l.style.unityTextAlign = TextAnchor.MiddleCenter;
-            l.style.overflow = Overflow.Hidden;
-            l.AddToClassList("df-ellipsis");
-            l.style.textOverflow = TextOverflow.Ellipsis;
-            Add(l);
-            return l;
+            var p = new Picture(key);
+            p.style.position = Position.Absolute;
+            layer.Add(p);
+            return p;
         }
 
         // ---------------------------------------------------------------- state from the owner
@@ -255,7 +310,12 @@ namespace DeviceForge.Client.Screens
             if (_noteUntil > 0 && _time > _noteUntil) Note(null, 0);
             bool animate = _flash >= 0 || _flood != null || BatteryTool || ArmedKind >= 0 || _drag != DragKind.None || (B != null && (B.HotSpots > 0 || MissingRequired()));
             if (_flash >= 0 && _time > _flashUntil) _flash = -1;
-            if (animate) Redraw();
+            if (_hideKind >= 0 && _time > _hideUntil) Land();
+            if (!animate) return;
+            Redraw();
+            float beat = Tween.ReduceMotion ? 1 : 0.8f + 0.2f * Mathf.Sin(_time * 4);
+            foreach (var h in _hotPics) h.style.opacity = beat;
+            foreach (var k in _sockets) k.style.opacity = beat;
         }
 
         private bool MissingRequired()
@@ -322,195 +382,33 @@ namespace DeviceForge.Client.Screens
             var r = contentRect;
             if (D == null || r.width < 10 || r.height < 10) return;
             _cols = Bench.Cols(D); _rows = Bench.Rows(D);
-            int input = Mathf.Clamp(D.Input, 0, 2);
-            double zone = Defs.InputZoneMm[input];
-            if (!Schematic) LayoutTrueScale(r, zone);
-            else LayoutSchematic(r);
-
-            if (_traceCols != _cols || _traceRows != _rows) BuildTraces();
-
-            if (!Schematic)
-            {
-                Place(_wDim, new Vector2(_body.center.x, _body.yMin - 26), D.W.ToString("0") + " mm", 120);
-                Place(_hDim, new Vector2(_body.xMax + 46, _body.center.y), D.H.ToString("0") + " mm", 80);
-                Place(_cellsLabel, new Vector2(_body.xMax + 46, _body.center.y + 22), _cols + " × " + _rows, 80);
-                _cellsLabel.style.display = DisplayStyle.Flex;
-                _keypadLabel.style.rotate = new Rotate(0);
-                Place(_keypadLabel, new Vector2(_keypad.center.x, _keypad.yMax - 9), Defs.InputNames[input].ToUpperInvariant() + "  ·  " + zone.ToString("0") + " MM", _keypad.width);
-                _wDim.style.unityTextAlign = TextAnchor.MiddleCenter;
-                _hDim.style.unityTextAlign = TextAnchor.MiddleCenter;
-            }
-            else
-            {
-                // one label line above the board: "TOP" by the device's top, the size on the right
-                float lineY = _content.y + 10;
-                _wDim.style.unityTextAlign = TextAnchor.MiddleLeft;
-                _hDim.style.unityTextAlign = TextAnchor.MiddleRight;
-                float lw = Mathf.Max(60, _content.width * 0.5f - 12);
-                if (Sideways)
-                {
-                    Place(_wDim, new Vector2(_content.x + 16 + lw / 2, lineY), "TOP", lw);
-                    Place(_hDim, new Vector2(_content.xMax - lw / 2, lineY), D.H.ToString("0") + " × " + D.W.ToString("0") + " mm  ·  " + _rows + " × " + _cols, lw);
-                }
-                else
-                {
-                    Place(_wDim, new Vector2(_content.x + 16 + lw / 2, lineY), "TOP  ·  " + D.W.ToString("0") + " mm across", lw);
-                    Place(_hDim, new Vector2(_content.xMax - lw / 2, lineY), D.H.ToString("0") + " mm  ·  " + _cols + " × " + _rows, lw);
-                }
-                _cellsLabel.style.display = DisplayStyle.None;
-                string kl = Defs.InputNames[input].ToUpperInvariant() + "  ·  " + zone.ToString("0") + " MM";
-                if (Sideways)
-                {
-                    Place(_keypadLabel, _keypad.center, kl, _keypad.height - 8);
-                    _keypadLabel.style.rotate = new Rotate(-90);
-                }
-                else
-                {
-                    Place(_keypadLabel, _keypad.center, kl, _keypad.width - 8);
-                    _keypadLabel.style.rotate = new Rotate(0);
-                }
-            }
-
-            var taken = new List<Rect>();
-            _labelsAt.Clear();
-
-            // zoomed, the buttons, the minimap and the board's edge hide what is under them: labels look for a clear spot in view
-            var view = new Rect(r.x + 2, r.y + 2, r.width - 4, r.height - 4);
-            bool noteOn = _noteUntil > 0 && _noteBox.layout.height > 1;
-            if (ZoomMode) { taken.Add(new Rect(r.xMax - 54, r.y + ZoomTop - 4, 54, 100)); taken.Add(new Rect(r.xMax - 74, r.yMax - 74, 74, 74)); }
-            if (Schematic) taken.Add(new Rect(r.x, Mathf.Max(0, _content.y), r.width, SLabel));   // the message strip
-            if (noteOn) taken.Add(_noteBox.layout);
-
-            // battery label
-            _batteryAt = Rect.zero;
-            if (B != null && B.BatW > 0)
-            {
-                var br = CellRect(B.BatX, B.BatY, B.BatW, B.BatH);
-                var room = new Rect(br.x + 4, br.y + 1, br.width - 8, br.height - 2);
-                if (ZoomMode || noteOn) room = Overlap(room, view);
-                // the long label, or only the figure where that fits and the long one does not
-                bool on = false;
-                foreach (float lw2 in new[] { Mathf.Min(room.width, 116), Mathf.Min(room.width, 58) })
-                {
-                    Vector2 at;
-                    if (lw2 < 40 || !ClearSpot(room, lw2, 16, taken, out at)) continue;
-                    Place(_batteryLabel, at, lw2 >= 96 ? B.Wh.ToString("0.0") + " Wh · " + Defs.ChemistryName(D.CellsTier) : B.Wh.ToString("0.0") + " Wh", lw2);
-                    _batteryAt = new Rect(at.x - lw2 / 2, at.y - 8, lw2, 16);
-                    on = true;
-                    break;
-                }
-                _batteryLabel.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
-                if (on) { taken.Add(_batteryAt); _labelsAt.Add(_batteryAt); }
-                if (D.BatteryX >= 0)
-                {
-                    var ac = CellRect(D.BatteryX, D.BatteryY, 1, 1).center;
-                    taken.Add(new Rect(ac.x - 9, ac.y - 9, 18, 18));
-                }
-            }
-            else _batteryLabel.style.display = DisplayStyle.None;
-
-            // part labels (parts of two cells or more)
-            while (_partLabels.Count < D.Parts.Count) _partLabels.Add(MakeLabel(Theme.FsTiny, Theme.Text));
-            for (int i = 0; i < _partLabels.Count; i++)
-            {
-                var l = _partLabels[i];
-                if (i >= D.Parts.Count) { l.style.display = DisplayStyle.None; continue; }
-                var p = D.Parts[i];
-                var pr = CellRect(p.X, p.Y, p.W, p.H);
-                bool big = p.W * p.H >= 2 && pr.width >= 44;
-                l.style.display = big ? DisplayStyle.Flex : DisplayStyle.None;
-                Place(l, new Vector2(pr.center.x, pr.yMax - 13), BenchModel.PartShort[p.Kind], pr.width);
-                if (big) _labelsAt.Add(new Rect(pr.x, pr.yMax - 21, pr.width, 16));
-                l.style.opacity = _drag == DragKind.MovePart && i == _dragIndex ? 0.3f : 1f;
-                taken.Add(Shrink(pr, 3));   // the display label never covers a part
-            }
-
-            // display outline on the front face: its label only where it covers no other label
-            var dr = DisplayRect();
-            if (ZoomMode) dr = Overlap(dr, view);
-            float dw = Schematic ? 82 : 92;
-            bool free = false;
-            if (dr.width >= dw && dr.height > 20)
-            {
-                // the first free spot inside the outline: bottom, top, then the rows between; centre, right, left
-                for (int row = 0; row < 5 && !free; row++)
-                {
-                    float cy = row == 0 ? dr.yMax - 11 : row == 1 ? dr.yMin + 11 : Mathf.Lerp(dr.yMin + 11, dr.yMax - 11, row == 2 ? 0.75f : row == 3 ? 0.25f : 0.5f);
-                    for (int side = 0; side < 3 && !free; side++)
-                    {
-                        float cx = side == 0 ? dr.center.x : side == 1 ? dr.xMax - dw / 2 - 2 : dr.xMin + dw / 2 + 2;
-                        var dl = new Rect(cx - dw / 2, cy - 8, dw, 16);
-                        bool hit = false;
-                        foreach (var t in taken) if (t.Overlaps(dl)) { hit = true; break; }
-                        if (hit) continue;
-                        free = true;
-                        _labelsAt.Add(dl);
-                        Place(_displayLabel, new Vector2(cx, cy), D.Diagonal.ToString("0.0") + "\" DISPLAY", dw);
-                    }
-                }
-            }
-            _displayLabel.style.display = free ? DisplayStyle.Flex : DisplayStyle.None;
-
-            _zoomBox.style.display = ZoomMode ? DisplayStyle.Flex : DisplayStyle.None;
-            _mini.style.display = ZoomMode ? DisplayStyle.Flex : DisplayStyle.None;
-            if (ZoomMode) _mini.Redraw();
+            LayoutGrid(r);
+            PlacePictures();
+            bool zoom = ZoomMode;
+            _zoomBox.style.display = zoom ? DisplayStyle.Flex : DisplayStyle.None;
+            _mini.style.display = zoom ? DisplayStyle.Flex : DisplayStyle.None;
+            _lock.style.display = ReadOnly && !_peeking ? DisplayStyle.Flex : DisplayStyle.None;
+            _lock.style.right = zoom ? 78 : 8;
+            if (zoom) _mini.Redraw();
             UpdateCaption();
+            base.Redraw();
+            _plates.Redraw();
+            Redraw();
         }
 
-        private const float ZoomTop = 26;   // just under the message strip
+        private const float ZoomTop = 6;
 
-        private static Rect Overlap(Rect a, Rect b)
+        // around the cells (u): the view's margin, the body's sides, the aerial's stub, the top edge, then the keys and the end
+        private const float SPad = 4, SSide = 7, SAerial = 20, STop = 7, SBandGap = 4, SBandMin = 26, SBottom = 7;
+        private const float SAlong = SAerial + STop + SBandGap + SBandMin + SBottom, SAcross = 2 * SSide;
+        public const float MinPitch = 36;
+        private static float MaxPitch { get { return Layout.Compact ? 56 : Layout.Wide ? 76 : 66; } }
+
+        private void LayoutGrid(Rect r)
         {
-            float x = Mathf.Max(a.xMin, b.xMin), y = Mathf.Max(a.yMin, b.yMin);
-            return new Rect(x, y, Mathf.Max(0, Mathf.Min(a.xMax, b.xMax) - x), Mathf.Max(0, Mathf.Min(a.yMax, b.yMax) - y));
-        }
-
-        /// <summary>The centre of a w × h box inside an area, clear of the taken rects and as near the area's middle as it gets.</summary>
-        private static bool ClearSpot(Rect area, float w, float h, List<Rect> taken, out Vector2 centre)
-        {
-            centre = area.center;
-            if (area.width < w || area.height < h) return false;
-            foreach (float ky in new[] { 0.5f, 0.3f, 0.7f, 0.1f, 0.9f, 0f, 1f })
-                foreach (float kx in new[] { 0.5f, 0.25f, 0.75f, 0f, 1f })
-                {
-                    var box = new Rect(area.x + kx * (area.width - w), area.y + ky * (area.height - h), w, h);
-                    if (taken.Exists(t => t.Overlaps(box))) continue;
-                    centre = box.center;
-                    return true;
-                }
-            return false;
-        }
-
-        private void LayoutTrueScale(Rect r, double zone)
-        {
-            Sideways = false;
-            ZoomMode = false;
-            _zoom = 1; _pan = Vector2.zero;
-            float padL = 34, padR = 78, padT = 46, padB = 34;
-            _px = Mathf.Min((r.width - padL - padR) / (float)D.W, (r.height - padT - padB) / (float)D.H);
-            _px = Mathf.Max(0.5f, _px);
-            float bw = (float)D.W * _px, bh = (float)D.H * _px;
-            float bx = r.x + padL + (r.width - padL - padR - bw) / 2;
-            float by = r.y + padT + (r.height - padT - padB - bh) / 2;
-            _body = new Rect(bx, by, bw, bh);
-            _content = _body;
-            _cell = (float)Defs.CellMm * _px;
-            _fitCell = _cell;
-            float gw = _cols * _cell, gh = _rows * _cell;
-            _grid = new Rect(bx + (bw - gw) / 2, by + 5 * _px, gw, gh);
-            _keypad = new Rect(bx + 3 * _px, by + bh - (float)(5 + zone) * _px, bw - 6 * _px, (float)zone * _px);
-        }
-
-        // schematic metrics (u)
-        private const float SPad = 6, SLabel = 20, SSide = 8, STop = 8, SBandGap = 4, SBand = 28, SBottom = 6;
-        private const float SAlong = STop + SBandGap + SBand + SBottom, SAcross = 2 * SSide;
-        public const float MinPitch = 36, MaxPitch = 56;
-
-        private void LayoutSchematic(Rect r)
-        {
-            float pP = Mathf.Min((r.width - SAcross - 2 * SPad) / _cols, (r.height - SLabel - SAlong - 2 * SPad) / _rows, MaxPitch);
-            float pS = Mathf.Min((r.width - SAlong - 2 * SPad) / _rows, (r.height - SLabel - SAcross - 2 * SPad) / _cols, MaxPitch);
-            Sideways = Orient == 1 || (Orient == 2 && pS > pP + 2 && pP < 44);
+            float pP = Mathf.Min((r.width - SAcross - 2 * SPad) / _cols, (r.height - SAlong - 2 * SPad) / _rows, MaxPitch);
+            float pS = Mathf.Min((r.width - SAlong - 2 * SPad) / _rows, (r.height - SAcross - 2 * SPad) / _cols, MaxPitch);
+            Sideways = Orient == 1 || (Orient == 2 && pS > pP);
             float fit = Mathf.Max(8, Sideways ? pS : pP);
             _fitCell = fit;
             bool zoom = fit < MinPitch;
@@ -523,10 +421,13 @@ namespace DeviceForge.Client.Screens
             if (!zoom) { _zoom = 1; _pan = Vector2.zero; }
             ZoomMode = zoom;
             _cell = fit * (zoom ? _zoom : 1);
-            _px = _cell / (float)Defs.CellMm;
 
-            var size = Sideways ? new Vector2(_rows * _cell + SAlong, SLabel + _cols * _cell + SAcross)
-                                : new Vector2(_cols * _cell + SAcross, SLabel + _rows * _cell + SAlong);
+            // the keys take the room that is left over, up to their own proportions
+            float left = (Sideways ? r.width : r.height) - 2 * SPad - SAlong - _rows * _cell;
+            float full = 0.5f * _cols * _cell, band = Mathf.Clamp(SBandMin + left, SBandMin, Mathf.Max(SBandMin, full));
+            if (band < full * 0.95f) band = Mathf.Max(SBandMin, Mathf.Min(band, full * 0.335f));   // no room for all three rows of keys: one whole row, not slices
+            float along = SAlong - SBandMin + band;
+            var size = Sideways ? new Vector2(_rows * _cell + along, _cols * _cell + SAcross) : new Vector2(_cols * _cell + SAcross, _rows * _cell + along);
             var centred = r.center - size / 2;
             var origin = centred + (zoom ? _pan : Vector2.zero);
             if (zoom)
@@ -536,20 +437,196 @@ namespace DeviceForge.Client.Screens
                 _pan = origin - centred;
             }
             _content = new Rect(origin, size);
-            _grid = Sideways ? new Rect(origin.x + STop, origin.y + SLabel + SSide, _rows * _cell, _cols * _cell)
-                             : new Rect(origin.x + SSide, origin.y + SLabel + STop, _cols * _cell, _rows * _cell);
+            _grid = Sideways ? new Rect(origin.x + SAerial + STop, origin.y + SSide, _rows * _cell, _cols * _cell)
+                             : new Rect(origin.x + SSide, origin.y + SAerial + STop, _cols * _cell, _rows * _cell);
             float sc = SSide / _cell, tc = STop / _cell;
-            _body = UnitsRect(-sc, -tc, _cols + 2 * sc, _rows + (STop + SBandGap + SBand + SBottom) / _cell);
-            _keypad = UnitsRect(0, _rows + SBandGap / _cell, _cols, SBand / _cell);
+            _body = UnitsRect(-sc, -tc, _cols + 2 * sc, _rows + (STop + SBandGap + band + SBottom) / _cell);
+            _keypad = UnitsRect(0, _rows + SBandGap / _cell, _cols, band / _cell);
+        }
+
+        /// <summary>Puts an element over a rect; turned: a picture drawn for a board on its side, on a board that stands up.</summary>
+        private static void Put(VisualElement e, Rect r, bool turned = false)
+        {
+            if (turned) r = new Rect(r.center.x - r.height / 2, r.center.y - r.width / 2, r.height, r.width);
+            e.style.left = r.x; e.style.top = r.y; e.style.width = r.width; e.style.height = r.height;
+            e.style.rotate = new Rotate(turned ? 90 : 0);
+        }
+
+        private static Rect Around(Vector2 c, float s) { return new Rect(c.x - s / 2, c.y - s / 2, s, s); }
+
+        private static Picture Take(List<Picture> pool, VisualElement layer, ref int n, string key)
+        {
+            if (n == pool.Count) pool.Add(On(layer, key));
+            var p = pool[n++];
+            p.Key = key;
+            p.style.display = DisplayStyle.Flex;
+            return p;
+        }
+
+        private static void Rest(List<Picture> pool, int n) { for (int i = n; i < pool.Count; i++) pool[i].style.display = DisplayStyle.None; }
+
+        /// <summary>The side of a part's picture: the parts are drawn at an angle, so they stand a little over their cells.</summary>
+        private static float PicSide(Rect r) { return Mathf.Min(r.width, r.height) * (Mathf.Abs(r.width - r.height) < 1 ? 1.06f : 1.3f); }
+
+        private string KeyOf(PartKind k) { return ArtKeys.Part(k, k == PartKind.Soc ? D.SocTier : k == PartKind.Radio ? D.RadioTier : 1); }
+
+        private void PlacePictures()
+        {
+            const float rim = 4;
+            Put(_basePic, Shrink(_body, rim), !Sideways);
+            Put(_keys, _keypad, !Sideways);
+            // the aerial sits over the radio when the radio is at the top, as on a real phone
+            float ax = _cols / 2f;
+            foreach (var pl in D.Parts) if (pl.Kind == (int)PartKind.Radio && pl.Y == 0) ax = pl.X + pl.W / 2f;
+            const float stub = SAerial + STop + rim + 4;
+            var tip = CellPt(ax, 0);
+            Put(_antenna, Sideways ? new Rect(_content.x, tip.y - stub / 2, stub, stub) : new Rect(tip.x - stub / 2, _content.y, stub, stub), !Sideways);
+
+            int n = 0;
+            if (B != null && B.BatW > 0)
+            {
+                var tint = BenchArt.CellTint(D.CellsTier);
+                for (int y = B.BatY; y < B.BatY + B.BatH; y++)
+                    for (int x = B.BatX; x < B.BatX + B.BatW; x++)
+                    {
+                        var p = Take(_cellPics, _cellLayer, ref n, "parts/cell_tile");
+                        p.Tint = tint;
+                        Put(p, Shrink(CellRect(x, y, 1, 1), 1));
+                    }
+            }
+            Rest(_cellPics, n);
+
+            n = 0;
+            if (B != null)
+                for (int y = 0; y < _rows; y++)
+                    for (int x = 0; x < _cols; x++)
+                    {
+                        int i = y * _cols + x;
+                        if (i >= B.Grid.Length || B.Grid[i] != -1) continue;
+                        var p = Take(_wastePics, _wasteLayer, ref n, "parts/board_waste");
+                        p.style.opacity = 0.8f;
+                        Put(p, Shrink(CellRect(x, y, 1, 1), _cell * 0.14f));
+                    }
+
+            FindSockets();
+            // an empty socket is not wasted room: no waste marks under it
+            for (int i = 0; i < n; i++)
+                for (int k = 0; k < 2; k++)
+                    if (_socketAt[k] != null && _socketRect[k].Contains(new Vector2(_wastePics[i].style.left.value.value + _cell * 0.36f, _wastePics[i].style.top.value.value + _cell * 0.36f)))
+                        _wastePics[i].style.display = DisplayStyle.None;
+            Rest(_wastePics, n);
+
+            n = 0;
+            for (int i = 0; i < D.Parts.Count; i++)
+            {
+                var pl = D.Parts[i];
+                var r = CellRect(pl.X, pl.Y, pl.W, pl.H);
+                var p = Take(_partPics, _partLayer, ref n, KeyOf((PartKind)pl.Kind));
+                Put(p, Around(r.center, PicSide(r)));
+                p.style.opacity = pl.Kind == _hideKind ? 0 : _drag == DragKind.MovePart && i == _dragIndex ? 0.3f : 1f;
+            }
+            Rest(_partPics, n);
+
+            n = 0;
+            PlaceHot(ref n, PartKind.Radio);
+            PlaceHot(ref n, null);
+            Rest(_hotPics, n);
+        }
+
+        /// <summary>One flame between the chip and the radio, one between the chip and the battery (null).</summary>
+        private void PlaceHot(ref int n, PartKind? other)
+        {
+            if (B == null || B.HotSpots == 0) return;
+            var sum = Vector2.zero;
+            int hits = 0;
+            foreach (var pl in D.Parts)
+            {
+                if (pl.Kind != (int)PartKind.Soc) continue;
+                for (int y = pl.Y; y < pl.Y + pl.H; y++)
+                    for (int x = pl.X; x < pl.X + pl.W; x++)
+                        for (int k = 0; k < 4; k++)
+                        {
+                            int nx = x + (k == 0 ? 1 : k == 1 ? -1 : 0), ny = y + (k == 2 ? 1 : k == 3 ? -1 : 0);
+                            if (nx < 0 || ny < 0 || nx >= _cols || ny >= _rows || ny * _cols + nx >= B.Grid.Length) continue;
+                            int g = B.Grid[ny * _cols + nx];
+                            bool hot = other.HasValue ? g >= 0 && g < D.Parts.Count && D.Parts[g].Kind == (int)other.Value : g == -2;
+                            if (!hot) continue;
+                            sum += CellPt((x + nx) / 2f + 0.5f, (y + ny) / 2f + 0.5f);
+                            hits++;
+                        }
+            }
+            if (hits == 0) return;
+            Put(Take(_hotPics, _hotLayer, ref n, "parts/board_hotspot"), Around(sum / hits, Mathf.Clamp(_cell * 0.95f, 28, 56)));
+        }
+
+        /// <summary>Where a missing radio or chip goes: an empty socket, big and yellow.</summary>
+        private void FindSockets()
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var kind = i == 0 ? PartKind.Radio : PartKind.Soc;
+                _socketAt[i] = ReadOnly || HasPart(kind) ? null : SocketFor(kind);
+                bool on = _socketAt[i] != null;
+                _sockets[i].style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
+                if (!on) continue;
+                var pl = _socketAt[i];
+                _socketRect[i] = CellRect(pl.X, pl.Y, pl.W, pl.H);
+                Put(_sockets[i], _socketRect[i]);
+            }
+        }
+
+        private bool HasPart(PartKind k)
+        {
+            foreach (var p in D.Parts) if (p.Kind == (int)k) return true;
+            return false;
+        }
+
+        private Placement SocketFor(PartKind k)
+        {
+            int w, h;
+            string why;
+            var grid = BenchModel.PartGrid(D, _cols, _rows);
+            Bench.Footprint(k, MiniPicks, out w, out h);
+            var first = Bench.FirstSocket;
+            if (k == PartKind.Radio && first.W == w && first.H == h && BenchModel.Fits(grid, _cols, _rows, first.X, first.Y, w, h, out why)) return first;
+            for (int y = 0; y + h <= _rows; y++)
+                for (int x = 0; x + w <= _cols; x++)
+                    if (BenchModel.Fits(grid, _cols, _rows, x, y, w, h, out why) && BenchModel.EdgeProblem(k, _cols, _rows, x, y, w, h) == null)
+                        return new Placement { Kind = (int)k, X = x, Y = y, W = w, H = h };
+            return null;
+        }
+
+        /// <summary>The middle of a part on the board in panel coordinates (null when it is not there).</summary>
+        public Vector2? PartCentre(PartKind k)
+        {
+            if (D == null || _cell <= 0) return null;
+            foreach (var pl in D.Parts) if (pl.Kind == (int)k) return this.LocalToWorld(CellRect(pl.X, pl.Y, pl.W, pl.H).center);
+            return null;
+        }
+
+        /// <summary>Keeps a part's picture back while it is still flying in, then lets it land with a small pop.</summary>
+        public void HideUntilLanded(PartKind k, float seconds)
+        {
+            _hideKind = (int)k;
+            _hideUntil = _time + seconds;
+            Relayout();
+        }
+
+        private void Land()
+        {
+            int k = _hideKind;
+            _hideKind = -1;
+            Relayout();
+            for (int i = 0; i < D.Parts.Count && i < _partPics.Count; i++) if (D.Parts[i].Kind == k) Tween.Pulse(_partPics[i], 0.35f, 0.3f);
         }
 
         private static void Place(Label l, Vector2 centre, string text, float width)
         {
             l.text = text;
             l.style.width = width;
-            l.style.height = 16;
+            l.style.height = 24;
             l.style.left = centre.x - width / 2;
-            l.style.top = centre.y - 8;
+            l.style.top = centre.y - 12;
         }
 
         private Rect DisplayRect()
@@ -557,35 +634,6 @@ namespace DeviceForge.Client.Screens
             double diag = Math.Max(Defs.MinDiagonal, D.Diagonal);
             double sw = Bench.ScreenWidthMm(diag), sh = Bench.ScreenHeightMm(diag);
             return MmRect(D.W / 2 - sw / 2, 7, sw, sh);
-        }
-
-        private void BuildTraces()
-        {
-            _traceCols = _cols; _traceRows = _rows;
-            _traces.Clear(); _vias.Clear();
-            uint seed = (uint)(_cols * 73856093 ^ _rows * 19349663) | 1u;
-            float Rnd() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return (seed & 0xFFFFFF) / (float)0x1000000; }
-            int n = 6 + _cols * _rows / 3;
-            for (int i = 0; i < n; i++)
-            {
-                // traces in cell units, on quarter lines so they read as copper between pads
-                float x = Mathf.Floor(Rnd() * _cols * 4) / 4f, y = Mathf.Floor(Rnd() * _rows * 4) / 4f;
-                int segs = 2 + (int)(Rnd() * 3);
-                _vias.Add(new Vector2(x, y));
-                for (int s = 0; s < segs; s++)
-                {
-                    float len = 0.5f + Mathf.Floor(Rnd() * 6) / 4f;
-                    int dir = (int)(Rnd() * 6);
-                    float nx = x, ny = y;
-                    if (dir <= 1) nx += dir == 0 ? len : -len;
-                    else if (dir <= 3) ny += dir == 2 ? len : -len;
-                    else { nx += len * 0.7f * (dir == 4 ? 1 : -1); ny += len * 0.7f; }
-                    nx = Mathf.Clamp(nx, 0.1f, _cols - 0.1f); ny = Mathf.Clamp(ny, 0.1f, _rows - 0.1f);
-                    _traces.Add(new Vector4(x, y, nx, ny));
-                    x = nx; y = ny;
-                }
-                _vias.Add(new Vector2(x, y));
-            }
         }
 
         // ---------------------------------------------------------------- zoom and pan
@@ -645,40 +693,44 @@ namespace DeviceForge.Client.Screens
         protected override void Draw(Painter2D p, Rect r)
         {
             if (D == null || _cell <= 0) return;
-            DrawBlueprint(p, r);
-            if (!Schematic) DrawDimensions(p);
-            else DrawTopMark(p);
+            // the body it lies in, in the phone's own colour
+            float rad = Mathf.Min(_body.width, _body.height) * 0.09f;
+            var shell = Theme.Shells[Mathf.Clamp(D.ShellColor, 0, Theme.Shells.Length - 1)];
+            Drawn.FillRoundRect(p, new Rect(_body.x + 2, _body.y + 6, _body.width, _body.height), rad, new Color(0, 0, 0, 0.35f));
+            Drawn.FillRoundRect(p, _body, rad, shell);
+            Drawn.StrokeRoundRect(p, Shrink(_body, 1), rad, new Color(1, 1, 1, 0.28f), 2);
+        }
 
-            // body: shell rim, then the board substrate
-            float rad = Mathf.Min(_body.width, _body.height) * (Schematic ? 0.08f : 0.14f);
-            Drawn.FillRoundRect(p, new Rect(_body.x + 3, _body.y + 6, _body.width, _body.height), rad, new Color(0, 0, 0, 0.35f));
-            Drawn.FillRoundRect(p, _body, rad, Theme.Shells[Mathf.Clamp(D.ShellColor, 0, Theme.Shells.Length - 1)] * new Color(0.55f, 0.55f, 0.55f, 1));
-            float rim = Schematic ? 4 : 1.5f * _px;
-            var inner = new Rect(_body.x + rim, _body.y + rim, _body.width - 2 * rim, _body.height - 2 * rim);
-            Drawn.FillRoundRect(p, inner, Mathf.Max(2, rad - rim), BenchArt.SubstrateDark);
-            // the substrate margin stays inside the rim (at a big pitch a quarter cell is wider than the schematic's side margin)
-            float sm = Schematic ? Mathf.Min(0.25f * _cell, SSide - rim) : 0.25f * _cell;
-            Drawn.FillRoundRect(p, new Rect(_grid.x - sm, _grid.y - sm, _grid.width + 2 * sm, _grid.height + 2 * sm), 6, BenchArt.Substrate);
-            Drawn.StrokeRoundRect(p, _body, rad, BenchArt.A(Theme.Text, 0.25f), 1.2f);
-
-            DrawTraces(p);
-            DrawCells(p);
-            DrawKeypad(p);
+        /// <summary>Over the board picture, under the parts: the cells, the battery's bay and a plate under every part.</summary>
+        private void DrawPlates(Painter2D p)
+        {
+            if (D == null || _cell <= 0) return;
+            for (int y = 0; y < _rows; y++)
+                for (int x = 0; x < _cols; x++)
+                    Drawn.FillRoundRect(p, Shrink(CellRect(x, y, 1, 1), 1.5f), 5, new Color(0.05f, 0.14f, 0.12f, 0.28f));
             if (B != null && B.BatW > 0)
             {
                 var br = CellRect(B.BatX, B.BatY, B.BatW, B.BatH);
-                BenchArt.Battery(p, Shrink(br, 2), Sideways ? B.BatH : B.BatW, Sideways ? B.BatW : B.BatH, _cell);
-                if (D.BatteryX >= 0)
-                {
-                    var ac = CellRect(D.BatteryX, D.BatteryY, 1, 1).center;
-                    Drawn.Circle(p, ac, 4, Theme.Hex(0xCFE2FF));
-                    p.strokeColor = BenchArt.A(Theme.Blue, 0.9f); p.lineWidth = 1.5f;
-                    p.BeginPath(); p.Arc(ac, 8, 0, 360); p.Stroke();
-                }
+                Drawn.FillRoundRect(p, br, 8, BenchArt.Bay);
+                Drawn.StrokeRoundRect(p, Shrink(br, 1), 8, BenchArt.A(BenchArt.CellTint(D.CellsTier), 0.9f), 2);
             }
+            for (int i = 0; i < D.Parts.Count; i++)
+            {
+                var pl = D.Parts[i];
+                bool lifted = _drag == DragKind.MovePart && i == _dragIndex;
+                var c = BenchArt.PartAccent((PartKind)pl.Kind);
+                var pr = Shrink(CellRect(pl.X, pl.Y, pl.W, pl.H), 2);
+                Drawn.FillRoundRect(p, pr, 8, BenchArt.A(Color.Lerp(c, Theme.Well, 0.55f), lifted ? 0.3f : 0.95f));
+                Drawn.StrokeRoundRect(p, Shrink(pr, 1), 8, BenchArt.A(c, lifted ? 0.3f : 0.9f), 2);
+            }
+        }
+
+        /// <summary>Over the parts: everything that marks, pulses or moves.</summary>
+        private void DrawMarks(Painter2D p)
+        {
+            if (D == null || _cell <= 0) return;
             DrawFlood(p);
             DrawParts(p);
-            DrawHotSpots(p);
             DrawDisplayOutline(p);
             DrawMissing(p);
             DrawArmed(p);
@@ -687,146 +739,6 @@ namespace DeviceForge.Client.Screens
         }
 
         private static Rect Shrink(Rect r, float d) { return new Rect(r.x + d, r.y + d, r.width - 2 * d, r.height - 2 * d); }
-
-        private void DrawBlueprint(Painter2D p, Rect r)
-        {
-            var c = BenchArt.A(Theme.Hairline, 0.35f);
-            float step = 24;
-            for (float x = r.xMin + (r.width % step) / 2; x < r.xMax; x += step) Drawn.Line(p, new Vector2(x, r.yMin), new Vector2(x, r.yMax), c, 1);
-            for (float y = r.yMin + (r.height % step) / 2; y < r.yMax; y += step) Drawn.Line(p, new Vector2(r.xMin, y), new Vector2(r.xMax, y), c, 1);
-        }
-
-        private void DrawDimensions(Painter2D p)
-        {
-            var c = BenchArt.A(Theme.TextDim, 0.8f);
-            // width, above the body
-            float y = _body.yMin - 18;
-            Drawn.Line(p, new Vector2(_body.xMin, y), new Vector2(_body.xMax, y), c, 1);
-            Drawn.Line(p, new Vector2(_body.xMin, y - 6), new Vector2(_body.xMin, _body.yMin - 4), c, 1);
-            Drawn.Line(p, new Vector2(_body.xMax, y - 6), new Vector2(_body.xMax, _body.yMin - 4), c, 1);
-            Arrow(p, new Vector2(_body.xMin, y), new Vector2(1, 0), c);
-            Arrow(p, new Vector2(_body.xMax, y), new Vector2(-1, 0), c);
-            // height, right of the body
-            float x = _body.xMax + 18;
-            Drawn.Line(p, new Vector2(x, _body.yMin), new Vector2(x, _body.yMax), c, 1);
-            Drawn.Line(p, new Vector2(_body.xMax + 4, _body.yMin), new Vector2(x + 6, _body.yMin), c, 1);
-            Drawn.Line(p, new Vector2(_body.xMax + 4, _body.yMax), new Vector2(x + 6, _body.yMax), c, 1);
-            Arrow(p, new Vector2(x, _body.yMin), new Vector2(0, 1), c);
-            Arrow(p, new Vector2(x, _body.yMax), new Vector2(0, -1), c);
-            // the cell scale bar, left of the grid
-            float sx = _body.xMin - 16;
-            Drawn.Line(p, new Vector2(sx, _grid.yMin), new Vector2(sx, _grid.yMin + _cell), BenchArt.A(Theme.Copper, 0.9f), 2);
-            Drawn.Line(p, new Vector2(sx - 4, _grid.yMin), new Vector2(sx + 4, _grid.yMin), BenchArt.A(Theme.Copper, 0.9f), 1);
-            Drawn.Line(p, new Vector2(sx - 4, _grid.yMin + _cell), new Vector2(sx + 4, _grid.yMin + _cell), BenchArt.A(Theme.Copper, 0.9f), 1);
-        }
-
-        /// <summary>Schematic: an amber triangle before the "TOP" label pointing at the device's top edge.</summary>
-        private void DrawTopMark(Painter2D p)
-        {
-            if (_caption.style.display == DisplayStyle.Flex && Schematic) return;   // the rule strip covers the label line
-            var c = new Vector2(_content.x + 7, _content.y + 10);
-            p.fillColor = Theme.Amber;
-            p.BeginPath();
-            if (Sideways) { p.MoveTo(c + new Vector2(-5, 0)); p.LineTo(c + new Vector2(4, -5)); p.LineTo(c + new Vector2(4, 5)); }
-            else { p.MoveTo(c + new Vector2(0, -5)); p.LineTo(c + new Vector2(5, 4)); p.LineTo(c + new Vector2(-5, 4)); }
-            p.ClosePath(); p.Fill();
-        }
-
-        private static void Arrow(Painter2D p, Vector2 tip, Vector2 dir, Color c)
-        {
-            var n = new Vector2(-dir.y, dir.x);
-            p.fillColor = c;
-            p.BeginPath(); p.MoveTo(tip); p.LineTo(tip + dir * 7 + n * 3); p.LineTo(tip + dir * 7 - n * 3); p.ClosePath(); p.Fill();
-        }
-
-        private void DrawTraces(Painter2D p)
-        {
-            float glow = TraceGlow();
-            var c = BenchArt.A(Color.Lerp(Theme.Copper, Theme.Amber, glow), 0.30f + 0.65f * glow);
-            p.lineCap = LineCap.Round; p.lineJoin = LineJoin.Round;
-            foreach (var t in _traces)
-                Drawn.Line(p, CellPt(t.x, t.y), CellPt(t.z, t.w), c, Mathf.Max(1.2f, _cell * 0.045f) * (1 + 0.8f * glow));
-            foreach (var v in _vias)
-            {
-                var pos = CellPt(v.x, v.y);
-                Drawn.Circle(p, pos, Mathf.Max(2, _cell * 0.07f), BenchArt.A(Theme.Copper, 0.55f));
-                Drawn.Circle(p, pos, Mathf.Max(1, _cell * 0.03f), BenchArt.SubstrateDark);
-            }
-        }
-
-        private void DrawCells(Painter2D p)
-        {
-            var line = BenchArt.CellLine;
-            int sc = Sideways ? _rows : _cols, sr = Sideways ? _cols : _rows;
-            for (int x = 0; x <= sc; x++) Drawn.Line(p, new Vector2(_grid.x + x * _cell, _grid.y), new Vector2(_grid.x + x * _cell, _grid.yMax), line, 1);
-            for (int y = 0; y <= sr; y++) Drawn.Line(p, new Vector2(_grid.x, _grid.y + y * _cell), new Vector2(_grid.xMax, _grid.y + y * _cell), line, 1);
-            // corner pads on each cell crossing
-            for (int x = 0; x <= sc; x++)
-                for (int y = 0; y <= sr; y++)
-                    Drawn.Circle(p, new Vector2(_grid.x + x * _cell, _grid.y + y * _cell), 1.6f, BenchArt.A(Theme.Copper, 0.45f));
-            if (B == null) return;
-            // dead cells: free and outside the battery
-            for (int y = 0; y < _rows; y++)
-                for (int x = 0; x < _cols; x++)
-                {
-                    int i = y * _cols + x;
-                    if (i >= B.Grid.Length || B.Grid[i] != -1) continue;
-                    var cr = Shrink(CellRect(x, y, 1, 1), 3);
-                    Drawn.FillRoundRect(p, cr, 3, new Color(0, 0, 0, 0.22f));
-                    BenchArt.Hatch(p, cr, BenchArt.A(Theme.Warn, 0.28f), Mathf.Max(5, _cell / 6), 1.2f);
-                }
-        }
-
-        private void DrawKeypad(Painter2D p)
-        {
-            var k = _keypad;
-            Drawn.FillRoundRect(p, k, 6, Theme.Hex(0x15191F));
-            Drawn.StrokeRoundRect(p, k, 6, BenchArt.A(Theme.Text, 0.12f), 1);
-            int input = Mathf.Clamp(D.Input, 0, 2);
-            if (Schematic)
-            {
-                // a band, not to scale: two break marks (≈) at its ends
-                var c = BenchArt.A(Theme.TextDim, 0.7f);
-                for (int end = 0; end < 2; end++)
-                {
-                    if (Sideways)
-                    {
-                        float y = end == 0 ? k.yMin + 6 : k.yMax - 10;
-                        for (int i = 0; i < 2; i++) Wave(p, new Vector2(k.xMin + 5, y + i * 4), new Vector2(k.xMax - 5, y + i * 4), c);
-                    }
-                    else
-                    {
-                        float x = end == 0 ? k.xMin + 6 : k.xMax - 10;
-                        for (int i = 0; i < 2; i++) Wave(p, new Vector2(x + i * 4, k.yMin + 5), new Vector2(x + i * 4, k.yMax - 5), c);
-                    }
-                }
-                return;
-            }
-            float labelH = 16;
-            var area = new Rect(k.x + 6, k.y + 6, k.width - 12, k.height - 12 - labelH);
-            if (area.height < 6) return;
-            var keyC = Theme.Hex(0x2B323E);
-            if (input == 2)
-            {
-                // slider rail
-                Drawn.FillRoundRect(p, new Rect(area.x + area.width * 0.1f, area.center.y - 2, area.width * 0.8f, 4), 2, keyC);
-                Drawn.FillRoundRect(p, new Rect(area.x + area.width * 0.1f, area.center.y - 7, 22, 14), 4, Theme.Hex(0x3A4350));
-                return;
-            }
-            int colsK = 3, rowsK = input == 0 ? 5 : 4;
-            float kw = area.width / colsK, kh = area.height / rowsK;
-            for (int y = 0; y < rowsK; y++)
-                for (int x = 0; x < colsK; x++)
-                    Drawn.FillRoundRect(p, new Rect(area.x + x * kw + 2, area.y + y * kh + 1.5f, kw - 4, kh - 3), Mathf.Min(4, kh / 3), keyC);
-        }
-
-        private static void Wave(Painter2D p, Vector2 a, Vector2 b, Color c)
-        {
-            var d = b - a;
-            var n = new Vector2(-d.y, d.x).normalized * 2f;
-            p.strokeColor = c; p.lineWidth = 1.2f;
-            p.BeginPath(); p.MoveTo(a); p.BezierCurveTo(a + d * 0.33f + n, a + d * 0.66f - n, b); p.Stroke();
-        }
 
         private HashSet<int> IllegalParts()
         {
@@ -842,115 +754,50 @@ namespace DeviceForge.Client.Screens
             for (int i = 0; i < D.Parts.Count; i++)
             {
                 var pl = D.Parts[i];
-                var kind = (PartKind)pl.Kind;
                 bool lifted = _drag == DragKind.MovePart && i == _dragIndex;
-                var pr = Shrink(CellRect(pl.X, pl.Y, pl.W, pl.H), Mathf.Max(3, _cell * 0.09f));
-                BenchArt.PartPackage(p, pr, kind, lifted ? 0.3f : 1f);
-                bool labelled = pl.W * pl.H >= 2 && pr.width >= 40;
-                float gs = Mathf.Min(pr.width, pr.height) * (labelled ? 0.5f : 0.62f);
-                var gr = new Rect(pr.center.x - gs / 2, pr.center.y - gs / 2 - (labelled ? 6 : 0), gs, gs);
-                BenchArt.Glyph(p, kind, gr, BenchArt.A(BenchArt.PartAccent(kind), lifted ? 0.3f : 0.95f));
+                var pr = Shrink(CellRect(pl.X, pl.Y, pl.W, pl.H), 2);
                 if (bad.Contains(i))
                 {
                     float pulse = 0.65f + 0.35f * Mathf.Sin(_time * 5);
-                    Drawn.StrokeRoundRect(p, Shrink(pr, -3), 7, BenchArt.A(Theme.Red, pulse), 2.5f);
+                    Drawn.StrokeRoundRect(p, pr, 8, BenchArt.A(Theme.Red, pulse), 4);
                 }
-                if (i == Selection && !lifted) Drawn.StrokeRoundRect(p, Shrink(pr, -4), 8, Theme.Amber, Schematic ? 3 : 2);
+                if (i == Selection && !lifted) Drawn.StrokeRoundRect(p, Shrink(pr, -2), 9, Theme.Amber, 4);
                 if (i == _flash)
                 {
                     float k = Mathf.Clamp01((_flashUntil - _time) / 1.2f);
-                    Drawn.StrokeRoundRect(p, Shrink(pr, -4 - 8 * (1 - k)), 10, BenchArt.A(Theme.Amber, k), 2);
+                    Drawn.StrokeRoundRect(p, Shrink(pr, -2 - 10 * (1 - k)), 10, BenchArt.A(Theme.Amber, k), 3);
                 }
             }
-        }
-
-        private void DrawHotSpots(Painter2D p)
-        {
-            if (B == null || B.HotSpots == 0) return;
-            float strength = 0.75f + 0.25f * Mathf.Sin(_time * 3.2f);
-            for (int pi = 0; pi < D.Parts.Count; pi++)
-            {
-                var pl = D.Parts[pi];
-                if (pl.Kind != (int)PartKind.Soc) continue;
-                for (int y = pl.Y; y < pl.Y + pl.H; y++)
-                    for (int x = pl.X; x < pl.X + pl.W; x++)
-                    {
-                        if (x < 0 || y < 0 || x >= _cols || y >= _rows) continue;
-                        HotEdge(p, x, y, x + 1, y, strength);
-                        HotEdge(p, x, y, x - 1, y, strength);
-                        HotEdge(p, x, y, x, y + 1, strength);
-                        HotEdge(p, x, y, x, y - 1, strength);
-                    }
-            }
-        }
-
-        private void HotEdge(Painter2D p, int x, int y, int nx, int ny, float strength)
-        {
-            if (nx < 0 || ny < 0 || nx >= _cols || ny >= _rows || ny * _cols + nx >= B.Grid.Length) return;
-            int g = B.Grid[ny * _cols + nx];
-            bool hot = g == -2 || (g >= 0 && g < D.Parts.Count && D.Parts[g].Kind == (int)PartKind.Radio);
-            if (!hot) return;
-            // the shared edge of the two cells, in screen space (works on its side too)
-            var a = CellRect(x, y, 1, 1);
-            var b = CellRect(nx, ny, 1, 1);
-            Vector2 e0, e1;
-            if (Mathf.Abs(a.center.x - b.center.x) > 0.5f)
-            {
-                float ex = (a.center.x + b.center.x) / 2;
-                e0 = new Vector2(ex, a.yMin + 3); e1 = new Vector2(ex, a.yMax - 3);
-            }
-            else
-            {
-                float ey = (a.center.y + b.center.y) / 2;
-                e0 = new Vector2(a.xMin + 3, ey); e1 = new Vector2(a.xMax - 3, ey);
-            }
-            BenchArt.Glow(p, e0, e1, Theme.Red, strength);
         }
 
         private void DrawDisplayOutline(Painter2D p)
         {
-            var dr = DisplayRect();
             bool fits = B == null || D.Diagonal <= B.MaxFitDiagonal + 1e-9;
-            BenchArt.DashedRect(p, dr, BenchArt.A(fits ? Theme.Teal : Theme.Red, 0.5f), 1.2f, 5, 4);
+            if (fits && !_showDisplay) return;
+            var dr = DisplayRect();
+            var c = fits ? Theme.Teal : Theme.Red;
+            Drawn.FillRoundRect(p, dr, 6, BenchArt.A(c, 0.14f));
+            BenchArt.DashedRect(p, dr, BenchArt.A(c, 0.95f), 3, 8, 5);
         }
 
         private void DrawMissing(Painter2D p)
         {
-            if (D == null || ReadOnly || B == null || ArmedKind >= 0) return;
-            float pulse = 0.4f + 0.6f * (0.5f + 0.5f * Mathf.Sin(_time * 4));
-            bool soc = false, radio = false;
-            foreach (var pl in D.Parts) { if (pl.Kind == (int)PartKind.Soc) soc = true; if (pl.Kind == (int)PartKind.Radio) radio = true; }
+            if (D == null || ReadOnly || B == null) return;
+            float pulse = Tween.ReduceMotion ? 1 : 0.4f + 0.6f * (0.5f + 0.5f * Mathf.Sin(_time * 4));
+            for (int i = 0; i < 2; i++)
+                if (_socketAt[i] != null) Drawn.StrokeRoundRect(p, Shrink(_socketRect[i], 1), 8, BenchArt.A(Theme.Amber, pulse), 3);
+            if (B.BatW != 0 || ArmedKind >= 0) return;
             var grid = BenchModel.PartGrid(D, _cols, _rows);
-            if (!radio) PulseGap(p, grid, PartKind.Radio, pulse);
-            if (!soc) PulseGap(p, grid, PartKind.Soc, pulse);
-            if (B.BatW == 0)
-            {
-                int best = 0; Rect br = default;
-                for (int y = 0; y < _rows; y++)
-                    for (int x = 0; x < _cols; x++)
-                    {
-                        if (grid[y * _cols + x] != -1) continue;
-                        int rx, ry, rw, rh;
-                        Bench.LargestRect(grid, _cols, _rows, x, y, out rx, out ry, out rw, out rh);
-                        if (rw * rh > best) { best = rw * rh; br = CellRect(rx, ry, rw, rh); }
-                    }
-                if (best > 0) BenchArt.DashedRect(p, Shrink(br, 3), BenchArt.A(Theme.Blue, pulse), 2, 8, 5);
-            }
-        }
-
-        private void PulseGap(Painter2D p, int[] grid, PartKind k, float pulse)
-        {
-            int w, h;
-            Bench.Footprint(k, MiniPicks, out w, out h);
-            for (int y = 0; y + h <= _rows; y++)
-                for (int x = 0; x + w <= _cols; x++)
+            int best = 0; Rect br = default;
+            for (int y = 0; y < _rows; y++)
+                for (int x = 0; x < _cols; x++)
                 {
-                    string why;
-                    if (!BenchModel.Fits(grid, _cols, _rows, x, y, w, h, out why)) continue;
-                    if (BenchModel.EdgeProblem(k, _cols, _rows, x, y, w, h) != null) continue;
-                    BenchArt.DashedRect(p, Shrink(CellRect(x, y, w, h), 3), BenchArt.A(BenchArt.PartAccent(k), pulse), 2, 8, 5);
-                    return;
+                    if (grid[y * _cols + x] != -1) continue;
+                    int rx, ry, rw, rh;
+                    Bench.LargestRect(grid, _cols, _rows, x, y, out rx, out ry, out rw, out rh);
+                    if (rw * rh > best) { best = rw * rh; br = CellRect(rx, ry, rw, rh); }
                 }
+            if (best > 0) BenchArt.DashedRect(p, Shrink(br, 3), BenchArt.A(Theme.Blue, pulse), 3, 8, 5);
         }
 
         /// <summary>Armed part or battery tool: the cells a tap would fill pulse.</summary>
@@ -971,7 +818,7 @@ namespace DeviceForge.Client.Screens
                         Drawn.StrokeRoundRect(p, ar, 4, BenchArt.A(c, 0.45f + 2 * pulse), 1.5f);
                     }
             }
-            else if (BatteryTool && Schematic)
+            else if (BatteryTool)
             {
                 var grid = BenchModel.PartGrid(D, _cols, _rows);
                 for (int y = 0; y < _rows; y++)
@@ -1014,26 +861,30 @@ namespace DeviceForge.Client.Screens
                 {
                     var br = CellRect(_previewB.BatX, _previewB.BatY, _previewB.BatW, _previewB.BatH);
                     Drawn.FillRoundRect(p, Shrink(br, 2), 7, BenchArt.A(Theme.Blue, 0.18f));
-                    BenchArt.DashedRect(p, Shrink(br, 2), Theme.Blue, 2, 8, 5);
+                    BenchArt.DashedRect(p, Shrink(br, 2), Theme.Text, 3, 8, 5);
                 }
-                var ac = CellRect(_gx, _gy, 1, 1);
-                Drawn.StrokeRoundRect(p, Shrink(ac, 3), 5, _ghostFits ? Theme.Lime : Theme.Red, 2);
+                Drawn.StrokeRoundRect(p, Shrink(CellRect(_gx, _gy, 1, 1), 3), 5, _ghostFits ? Theme.Lime : Theme.Red, 4);
                 return;
             }
             // the battery it would leave behind
             if (_previewB != null && _previewB.BatW > 0 && _ghostFits)
-                BenchArt.DashedRect(p, Shrink(CellRect(_previewB.BatX, _previewB.BatY, _previewB.BatW, _previewB.BatH), 2), BenchArt.A(Theme.Blue, 0.85f), 1.5f, 6, 4);
-            var gr = Shrink(CellRect(_gx, _gy, _dw, _dh), 3);
+                BenchArt.DashedRect(p, Shrink(CellRect(_previewB.BatX, _previewB.BatY, _previewB.BatW, _previewB.BatH), 2), BenchArt.A(Theme.Text, 0.85f), 2, 6, 4);
+            var gr = Shrink(CellRect(_gx, _gy, _dw, _dh), 2);
             var c = _ghostLegal ? Theme.Lime : Theme.Red;
-            // target cells outlined lime (legal) or red (not)
-            for (int y = _gy; y < _gy + _dh; y++)
-                for (int x = _gx; x < _gx + _dw; x++)
-                    if (x >= 0 && y >= 0 && x < _cols && y < _rows) Drawn.StrokeRoundRect(p, Shrink(CellRect(x, y, 1, 1), 2), 4, BenchArt.A(c, 0.55f), 1.2f);
-            BenchArt.PartPackage(p, gr, _dragKind, 0.75f);
-            Drawn.FillRoundRect(p, gr, 6, BenchArt.A(c, 0.16f));
-            Drawn.StrokeRoundRect(p, Shrink(gr, -2), 7, c, 2);
-            float gs = Mathf.Min(gr.width, gr.height) * 0.5f;
-            BenchArt.Glyph(p, _dragKind, new Rect(gr.center.x - gs / 2, gr.center.y - gs / 2, gs, gs), BenchArt.A(BenchArt.PartAccent(_dragKind), 0.9f));
+            Drawn.FillRoundRect(p, gr, 8, BenchArt.A(c, 0.4f));
+            Drawn.StrokeRoundRect(p, gr, 8, c, 4);
+        }
+
+        /// <summary>The picture that rides over the target cells while a part is dragged.</summary>
+        private void PlaceGhostPicture()
+        {
+            bool on = _drag != DragKind.None && _ghostOn;
+            _ghostPic.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!on) return;
+            bool bat = _drag == DragKind.Battery;
+            _ghostPic.Key = bat ? ArtKeys.Cells(D.CellsTier) : KeyOf(_dragKind);
+            var r = bat ? CellRect(_gx, _gy, 1, 1) : CellRect(_gx, _gy, _dw, _dh);
+            Put(_ghostPic, Around(r.center, PicSide(r) * 1.12f));
         }
 
         // ---------------------------------------------------------------- hit tests
@@ -1235,8 +1086,8 @@ namespace DeviceForge.Client.Screens
             if (e.pointerType != UnityEngine.UIElements.PointerType.mouse || Layout.Touch) return;
             _pointer = e.position;
             int cx, cy;
-            if (CellAt(local, out cx, out cy)) { if (cx != _hx || cy != _hy) { _hx = cx; _hy = cy; UpdateCaption(); Redraw(); } }
-            else if (_hx >= 0) { _hx = _hy = -1; UpdateCaption(); Redraw(); }
+            if (CellAt(local, out cx, out cy)) { if (cx != _hx || cy != _hy) { _hx = cx; _hy = cy; Redraw(); } }
+            else if (_hx >= 0) { _hx = _hy = -1; Redraw(); }
         }
 
         private void UpdateDrag(Vector2 world)
@@ -1259,18 +1110,25 @@ namespace DeviceForge.Client.Screens
                 if (_drag == DragKind.Battery) { tx = Mathf.FloorToInt(f.x); ty = Mathf.FloorToInt(f.y); }
                 else { tx = Mathf.RoundToInt(f.x - _grab.x); ty = Mathf.RoundToInt(f.y - _grab.y); }
             }
+            int si = _drag == DragKind.NewPart && EasySocket ? (_dragKind == PartKind.Radio ? 0 : _dragKind == PartKind.Soc ? 1 : -1) : -1;
+            if (si >= 0 && _socketAt[si] != null && overBoard)
+            {
+                // the first lesson: near enough is good enough
+                var k = _socketRect[si];
+                float gx = Mathf.Max(0, Mathf.Max(k.xMin - local.x, local.x - k.xMax)), gy = Mathf.Max(0, Mathf.Max(k.yMin - local.y, local.y - k.yMax));
+                if (gx * gx + gy * gy < 60 * 60) { tx = _socketAt[si].X; ty = _socketAt[si].Y; _dw = _socketAt[si].W; _dh = _socketAt[si].H; }
+            }
             // a ghost shows while the footprint still touches the grid
             bool near = overBoard && tx + _dw > 0 && ty + _dh > 0 && tx < _cols && ty < _rows;
             _ghostOn = near;
-            Float?.Invoke(world, _drag == DragKind.Battery ? "Battery" : _drag == DragKind.MovePart ? "Remove " + Defs.Part(_dragKind).Name : Defs.Part(_dragKind).Name, true, !overBoard);
-            if (!near) { _gx = _gy = int.MinValue; _previewB = null; UpdateCaption(); Redraw(); return; }
+            Float?.Invoke(world, _drag == DragKind.Battery ? ArtKeys.Cells(D.CellsTier) : KeyOf(_dragKind), _drag == DragKind.MovePart && !overBoard, !near);
+            if (!near) { _gx = _gy = int.MinValue; _previewB = null; PlaceGhostPicture(); UpdateCaption(); Redraw(); return; }
             if (tx == _gx && ty == _gy) return;
             _gx = tx; _gy = ty;
             ComputeGhost();
             Sfx.Tick(1.4f);
-            UpdateCaption();
             Relayout();
-            Redraw();
+            PlaceGhostPicture();
         }
 
         private void ComputeGhost()
@@ -1280,7 +1138,7 @@ namespace DeviceForge.Client.Screens
             {
                 _ghostFits = _gx >= 0 && _gy >= 0 && _gx < _cols && _gy < _rows && grid[_gy * _cols + _gx] == -1;
                 _ghostLegal = _ghostFits;
-                _ghostWhy = _ghostFits ? null : "Drop the battery on a free cell";
+                _ghostWhy = _ghostFits ? null : "The battery needs a free cell";
                 _previewB = null;
                 if (_ghostFits && Eval != null)
                 {
@@ -1293,7 +1151,8 @@ namespace DeviceForge.Client.Screens
             _ghostFits = BenchModel.Fits(grid, _cols, _rows, _gx, _gy, _dw, _dh, out _ghostWhy);
             string edge = _ghostFits ? BenchModel.EdgeProblem(_dragKind, _cols, _rows, _gx, _gy, _dw, _dh) : null;
             _ghostLegal = _ghostFits && edge == null;
-            if (edge != null) _ghostWhy = edge;
+            if (edge != null)
+                _ghostWhy = Defs.Part(_dragKind).Edge == EdgeRule.AnyEdge ? "This one goes at an edge" : Sideways ? "The radio goes at the left or right end" : "The radio goes at the top or bottom";
             _previewB = null;
             if (_ghostFits && Eval != null)
             {
@@ -1412,8 +1271,10 @@ namespace DeviceForge.Client.Screens
             bool drop = _ghostOn && _ghostFits;
             if (!drop)
             {
-                if (_ghostOn) { Sfx.Error(); Tween.Shake(this, 6, 0.25f); }
+                bool wasOn = _ghostOn;
                 EndDrag();
+                if (kind == DragKind.NewPart && EasySocket && Missed != null && Missed(pk)) return;
+                if (wasOn) { Sfx.Error(); Tween.Shake(this, 6, 0.25f); }
                 Relayout();
                 Redraw();
                 return;
@@ -1448,6 +1309,7 @@ namespace DeviceForge.Client.Screens
             _ghostOn = false;
             _previewB = null;
             _gx = _gy = int.MinValue;
+            PlaceGhostPicture();
             UpdateCaption();
         }
 
@@ -1543,7 +1405,7 @@ namespace DeviceForge.Client.Screens
             {
                 Sfx.Error();
                 Tween.Shake(this, 6, 0.25f);
-                Message("No legal spot for the " + Defs.Part(k).Name + ". Make room or a bigger body.", Theme.Red);
+                Message("No room for it here", Theme.Red);
                 return;
             }
             BeforeEdit?.Invoke();
@@ -1571,7 +1433,7 @@ namespace DeviceForge.Client.Screens
                     float d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
                     if (d < best) { best = d; bx = x; by = y; }
                 }
-            if (bx < 0) { Sfx.Error(); Message("No free cell for the battery. Take a part off or grow the body.", Theme.Red); return; }
+            if (bx < 0) { Sfx.Error(); Message("No free cell left", Theme.Red); return; }
             BeforeEdit?.Invoke();
             D.BatteryX = bx; D.BatteryY = by;
             BatteryTool = false;
@@ -1607,7 +1469,7 @@ namespace DeviceForge.Client.Screens
         {
             if (ReadOnly || idx < 0 || idx >= D.Parts.Count) return;
             var pl = D.Parts[idx];
-            if (pl.W == pl.H) { Sfx.Tick(0.8f); Message("A square part looks the same turned.", Theme.TextDim); return; }
+            if (pl.W == pl.H) { Sfx.Tick(0.8f); Message("It is square: turning changes nothing", Theme.TextDim); return; }
             int nw = pl.H, nh = pl.W;
             int nx = Mathf.Clamp(pl.X, 0, Mathf.Max(0, _cols - nw)), ny = Mathf.Clamp(pl.Y, 0, Mathf.Max(0, _rows - nh));
             var grid = BenchModel.PartGrid(D, _cols, _rows, idx);
@@ -1616,7 +1478,7 @@ namespace DeviceForge.Client.Screens
             {
                 // try the other anchor: keep the bottom-right corner
                 nx = Mathf.Clamp(pl.X + pl.W - nw, 0, Mathf.Max(0, _cols - nw)); ny = Mathf.Clamp(pl.Y + pl.H - nh, 0, Mathf.Max(0, _rows - nh));
-                if (!BenchModel.Fits(grid, _cols, _rows, nx, ny, nw, nh, out why)) { Sfx.Error(); Message("No room to turn the " + Defs.Part((PartKind)pl.Kind).Name + " here", Theme.Red); return; }
+                if (!BenchModel.Fits(grid, _cols, _rows, nx, ny, nw, nh, out why)) { Sfx.Error(); Message("No room to turn it here", Theme.Red); return; }
             }
             BeforeEdit?.Invoke();
             pl.X = nx; pl.Y = ny; pl.W = nw; pl.H = nh;
@@ -1653,7 +1515,7 @@ namespace DeviceForge.Client.Screens
             Redraw();
         }
 
-        // ---------------------------------------------------------------- caption (Wide) / rule strip (Compact, Regular)
+        // ---------------------------------------------------------------- the line over the board
 
         private void Message(string text, Color c, float seconds = 2.5f)
         {
@@ -1677,9 +1539,8 @@ namespace DeviceForge.Client.Screens
             _noteUntil = on ? _time + seconds : 0;
             if (!on && !was) return;
             _noteLabel.text = text ?? "";
-            if (on) _noteBox.BringToFront();   // part labels are added as parts come
             _noteBox.style.right = ZoomMode ? 78 : 6;   // left of the minimap
-            _noteBox.style.bottom = Schematic ? 6 : 30;
+            _noteBox.style.bottom = 6;
             _noteBox.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
             if (on && !was) Tween.FadeIn(_noteBox, 0.2f);
             if (!on) Relayout();
@@ -1694,86 +1555,41 @@ namespace DeviceForge.Client.Screens
         private void UpdateCaption()
         {
             if (D == null) return;
-            bool important;
-            string text = CaptionText(out var color, out important);
-            _caption.text = text ?? "";
-            _caption.style.color = color;
-            if (!Schematic)
-            {
-                // Wide: the caption line under the board, as before
-                _caption.style.top = StyleKeyword.Auto; _caption.style.bottom = 2;
-                _caption.style.backgroundColor = new Color(0, 0, 0, 0);
-                _caption.style.display = DisplayStyle.Flex;
-                _caption.style.height = StyleKeyword.Auto;
-                return;
-            }
-            // schematic: a one-line strip over the board's label line, only while it has something to say
-            bool show = important && !string.IsNullOrEmpty(text);
+            Color color;
+            string text = CaptionText(out color);
+            bool show = !string.IsNullOrEmpty(text);
             _caption.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
-            _caption.style.top = Mathf.Max(0, _content.y);
-            _caption.style.bottom = StyleKeyword.Auto;
-            _caption.style.height = SLabel - 1;   // never over the body's top edge
-            _caption.style.left = 4; _caption.style.right = 4;   // the zoom buttons start under it
-            _caption.style.backgroundColor = new Color(0.08f, 0.094f, 0.114f, 0.94f);
-            Kit.Radius(_caption, 6);
-            _wDim.style.visibility = show ? Visibility.Hidden : Visibility.Visible;
-            _hDim.style.visibility = show || ZoomMode ? Visibility.Hidden : Visibility.Visible;   // zoomed, it would sit under [+]
+            if (!show) return;
+            _caption.text = text;
+            _caption.style.color = color;
+            _caption.style.right = ZoomMode ? 56 : 6;
+            // never over the place the part is about to land on
+            bool low = _drag != DragKind.None && _ghostOn && CellRect(_gx, _gy, _dw, _dh).yMin < contentRect.yMin + 36;
+            _caption.style.top = low ? new StyleLength(StyleKeyword.Auto) : new StyleLength(4f);
+            _caption.style.bottom = low ? new StyleLength(4f) : new StyleLength(StyleKeyword.Auto);
         }
 
-        private string CaptionText(out Color color, out bool important)
+        /// <summary>The one short line over the board, or null: the pictures say the rest.</summary>
+        private string CaptionText(out Color color)
         {
-            color = Theme.TextDim;
-            important = true;
+            color = Theme.Text;
             if (_drag != DragKind.None && _ghostOn)
             {
-                if (!_ghostFits || !_ghostLegal)
-                {
-                    color = Theme.Red;
-                    // on its side the device's top and bottom are the view's left and right ends
-                    return Sideways ? (_ghostWhy ?? "").Replace("the top or bottom edge", "the left or right end here") : _ghostWhy ?? "";
-                }
-                if (_previewB != null && B != null)
-                {
-                    int dc = _previewB.BatteryCells - B.BatteryCells;
-                    color = dc < 0 ? Theme.Warn : dc > 0 ? Theme.Lime : Theme.TextDim;
-                    return "Battery " + B.BatteryCells + " to " + _previewB.BatteryCells + " cells   ·   stamina " + B.Hours.ToString("0.0") + " to " + _previewB.Hours.ToString("0.0") + " h";
-                }
-                return "Drop to place";
+                if (!_ghostFits || !_ghostLegal) { color = Theme.Red; return _ghostWhy; }
+                if (_previewB == null || B == null) return null;
+                double dh = _previewB.Hours - B.Hours;
+                if (Math.Abs(dh) < 0.05) return null;
+                color = dh < 0 ? Theme.Warn : Theme.Lime;
+                return "Battery " + B.Hours.ToString("0.0") + " to " + _previewB.Hours.ToString("0.0") + " h";
             }
-            if (_drag == DragKind.MovePart && _moved && !_ghostOn) { color = Theme.Warn; return "Let go off the board to take the " + Defs.Part(_dragKind).Name + " off"; }
+            if (_drag == DragKind.MovePart && _moved && !_ghostOn) { color = Theme.Warn; return "Let go to take it off"; }
             if (_peeking) { color = Theme.Amber; return _peekTapped ? "Before: hold to keep looking" : "Before: as you opened it"; }
             if (_msg != null) { color = _msgColor; return _msg; }
-            if (ReadOnly)
-            {
-                color = Theme.TextDim;
-                return "Frozen: duplicate this design to edit it";
-            }
-            bool touch = Layout.Touch;
-            if (BatteryTool) { color = Theme.Blue; return touch ? "Tap a free cell: the battery fills the space around it" : "Battery tool: click a free cell. The battery fills the largest free rectangle around it."; }
-            if (ArmedKind >= 0)
-            {
-                color = Theme.Amber;
-                if (_armCells != null && Array.IndexOf(_armCells, true) < 0)
-                {
-                    color = Theme.Red;
-                    return "No legal spot for the " + Defs.Part((PartKind)ArmedKind).Name + ": make room or grow the body";
-                }
-                if (touch) return "Tap a glowing cell for the " + Defs.Part((PartKind)ArmedKind).Name;
-                return "Click the board to place the " + Defs.Part((PartKind)ArmedKind).Name + ". " + BenchModel.PartRule[ArmedKind] + ".";
-            }
-            important = false;
-            if (_hx >= 0)
-            {
-                int idx = PartAtCell(_hx, _hy);
-                if (idx >= 0)
-                {
-                    var pl = D.Parts[idx];
-                    return Defs.Part((PartKind)pl.Kind).Name + "   ·   drag to move   ·   right-click or R to turn   ·   Del to remove";
-                }
-                if (BatteryAtCell(_hx, _hy)) return "Battery " + B.BatW + " × " + B.BatH + " cells   ·   drag to re-anchor it";
-                if (B != null && _hy * _cols + _hx < B.Grid.Length && B.Grid[_hy * _cols + _hx] == -1) return "Dead cell: free, but outside the battery rectangle";
-            }
-            return _cols + " × " + _rows + " cells of 8 mm   ·   drag parts in from the bin, or click one to arm it";
+            if (ReadOnly) return null;   // the padlock says it
+            if (BatteryTool) return "Tap where the battery goes";
+            if (ArmedKind < 0) return null;
+            if (_armCells != null && Array.IndexOf(_armCells, true) < 0) { color = Theme.Red; return "No room: make space first"; }
+            return "Tap a green cell";
         }
 
         // ---------------------------------------------------------------- Before (a read-only look at an earlier state)
@@ -1835,7 +1651,7 @@ namespace DeviceForge.Client.Screens
 
         /// <summary>
         /// Plays the battery's change since an earlier result, once an edit is finished: gained cells light in order with a
-        /// rising tick, lost cells dim together with one low note, and the traces glow when no cell is dead any more. Under
+        /// rising tick, lost cells dim together with one low note, and the board glows when no cell is wasted any more. Under
         /// 400 ms in all; nothing plays when the cell count is the same. Reduce motion: only the figure and one tick.
         /// </summary>
         public void Flood(BenchResult from)
@@ -1866,7 +1682,7 @@ namespace DeviceForge.Client.Screens
             f.Delay = gain ? Mathf.Min(FloodStep, FloodSpan / n) : 0;
             int cells = B.BatteryCells - from.BatteryCells;
             double hours = B.Hours - from.Hours;
-            f.Text = Signed(cells, "0") + (Math.Abs(cells) == 1 ? " cell, " : " cells, ") + Signed(hours, "0.0") + " h";
+            f.Text = Math.Abs(hours) < 0.05 ? Signed(cells, "0") + (Math.Abs(cells) == 1 ? " cell" : " cells") : Signed(hours, "0.0") + " h";
             if (Tween.ReduceMotion)
             {
                 Sfx.Tick(gain ? 1.3f : 0.5f);
@@ -1919,28 +1735,20 @@ namespace DeviceForge.Client.Screens
             if (f.Told) return;
             f.Told = true;
             Kit.Haptic(HapticKind.Detent);
-            var at = _batteryAt.width > 0 ? _batteryAt : B.BatW > 0 ? CellRect(B.BatX, B.BatY, B.BatW, B.BatH) : _grid;
-            const float w = 112, h = 20;
+            var at = B.BatW > 0 ? CellRect(B.BatX, B.BatY, B.BatW, B.BatH) : _grid;
+            const float w = 84, h = 24;
             var r = contentRect;
             float right = r.xMax - (ZoomMode ? 74 : 4);   // zoomed, the buttons and the minimap hold the right edge
             float x = Mathf.Clamp(at.center.x, r.xMin + w / 2 + 4, Mathf.Max(r.xMin + w / 2 + 4, right - w / 2));
-            // above the Wh label in the middle, or the nearest row that is clear of the other labels too
-            float y = 0;
-            foreach (float dy in new[] { -21f, 21f, -42f, 42f })
-            {
-                y = Mathf.Clamp(at.center.y + dy, r.yMin + h / 2 + 2, Mathf.Max(r.yMin + h / 2 + 2, r.yMax - h / 2 - 2));
-                var at2 = new Rect(x - w / 2, y - h / 2, w, h);
-                if (!_labelsAt.Exists(l => l.Overlaps(at2))) break;
-            }
+            float y = Mathf.Clamp(at.center.y, r.yMin + h / 2 + 30, Mathf.Max(r.yMin + h / 2 + 30, r.yMax - h / 2 - 2));
             Place(_floodLabel, new Vector2(x, y), f.Text, w);
-            _floodLabel.style.height = h;
-            _floodLabel.style.top = y - h / 2;
             _floodLabel.style.color = f.Gain ? Theme.Lime : Theme.Warn;
             _floodLabel.style.display = DisplayStyle.Flex;
+            Tween.PopIn(_floodLabel, 0.2f);
             _floodLabelUntil = _time + 1.6f;
         }
 
-        private float TraceGlow()
+        private float CleanGlow()
         {
             if (_flood == null || !_flood.Clean) return 0;
             float k = (_time - _flood.Start) / (FloodSpan + FloodFade);
@@ -1959,6 +1767,8 @@ namespace DeviceForge.Client.Screens
                 if (f.Gain) BenchArt.FloodCell(p, Shrink(CellRect(c.x, c.y, 1, 1), 4), Mathf.Clamp01((t - i * f.Delay) / FloodFade));
                 else Drawn.FillRoundRect(p, Shrink(CellRect(c.x, c.y, 1, 1), 4), 4, BenchArt.A(Theme.Blue, 0.5f * (1 - Mathf.Clamp01(t / 0.2f))));
             }
+            float glow = CleanGlow();
+            if (glow > 0) Drawn.StrokeRoundRect(p, _grid, 8, BenchArt.A(Theme.Lime, glow), 5);
         }
 
         // ---------------------------------------------------------------- minimap (zoom mode)
@@ -1974,12 +1784,12 @@ namespace DeviceForge.Client.Screens
                 var c = _b._content;
                 var view = _b.contentRect;
                 if (c.width < 1 || c.height < 1) return;
-                FillRoundRect(p, r, 6, new Color(0.06f, 0.07f, 0.09f, 0.88f));
+                FillRoundRect(p, r, 6, new Color(Theme.Well.r, Theme.Well.g, Theme.Well.b, 0.9f));
                 StrokeRoundRect(p, r, 6, Theme.Hairline, 1);
                 float s = Mathf.Min((r.width - 8) / c.width, (r.height - 8) / c.height);
                 var o = new Vector2(r.center.x - c.width * s / 2, r.center.y - c.height * s / 2);
                 Rect M(Rect x) { return new Rect(o.x + (x.x - c.x) * s, o.y + (x.y - c.y) * s, x.width * s, x.height * s); }
-                FillRoundRect(p, M(_b._body), 2, BenchArt.A(BenchArt.Substrate, 0.9f));
+                FillRoundRect(p, M(_b._body), 2, BenchArt.A(Theme.BoardGreenLight, 0.9f));
                 if (_b.D != null)
                     foreach (var pl in _b.D.Parts) FillRoundRect(p, M(_b.CellRect(pl.X, pl.Y, pl.W, pl.H)), 1, BenchArt.A(BenchArt.PartAccent((PartKind)pl.Kind), 0.9f));
                 var v = M(view);

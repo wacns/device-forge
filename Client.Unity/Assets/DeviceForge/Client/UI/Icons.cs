@@ -6,14 +6,23 @@ namespace DeviceForge.Client.UI
 {
     public enum IconKind { Home, Bench, Research, Market, Products, Offers, Company, Finance, Pause, Play, Fast, Faster, Skip, Bell, Cash, Flask, Close, Check, Warn, Heat, Battery, Gear, Save, Trophy, Plus, Arrow, Menu, Wire, Back, More, Dice }
 
-    /// <summary>One icon family on a 24-unit grid, 2-unit round strokes (GAME_DESIGN §14.4), drawn with Painter2D.</summary>
+    /// <summary>
+    /// Pure controls (close, back, play, ...) are thick round glyphs on a 24-unit grid, drawn with Painter2D. Kinds that are
+    /// things (cash, heat, a room of the game) show their picture instead, when it exists (ArtKeys.Of).
+    /// </summary>
     public sealed class Icon : Drawn
     {
-        public IconKind Kind;
+        private IconKind _kind;
+        private bool _picture;
+        public IconKind Kind { get { return _kind; } set { _kind = value; UsePicture(); Redraw(); } }
         public Color Color = Theme.TextDim;
 
         public Icon(IconKind kind, float size = 24, Color? color = null)
         {
+            style.backgroundRepeat = new BackgroundRepeat(Repeat.NoRepeat, Repeat.NoRepeat);
+            style.backgroundSize = new BackgroundSize(BackgroundSizeType.Contain);
+            style.backgroundPositionX = new BackgroundPosition(BackgroundPositionKeyword.Center);
+            style.backgroundPositionY = new BackgroundPosition(BackgroundPositionKeyword.Center);
             Kind = kind;
             style.width = size; style.height = size;
             style.flexShrink = 0;
@@ -23,13 +32,21 @@ namespace DeviceForge.Client.UI
 
         public void SetColor(Color c) { Color = c; Redraw(); }
 
+        private void UsePicture()
+        {
+            string key = ArtKeys.Of(_kind);
+            _picture = Art.Has(key);
+            style.backgroundImage = _picture ? new StyleBackground(Art.Tex(key)) : new StyleBackground(StyleKeyword.None);
+        }
+
         protected override void Draw(Painter2D p, Rect r)
         {
+            if (_picture) return;
             float s = Mathf.Min(r.width, r.height) / 24f;
             Vector2 o = r.min;
             Vector2 P(float x, float y) { return o + new Vector2(x * s, y * s); }
             p.strokeColor = Color; p.fillColor = Color;
-            p.lineWidth = 2 * s; p.lineCap = LineCap.Round; p.lineJoin = LineJoin.Round;
+            p.lineWidth = 2.6f * s; p.lineCap = LineCap.Round; p.lineJoin = LineJoin.Round;
             void L(params float[] xy) { p.BeginPath(); p.MoveTo(P(xy[0], xy[1])); for (int i = 2; i < xy.Length; i += 2) p.LineTo(P(xy[i], xy[i + 1])); p.Stroke(); }
             void Poly(params float[] xy) { p.BeginPath(); p.MoveTo(P(xy[0], xy[1])); for (int i = 2; i < xy.Length; i += 2) p.LineTo(P(xy[i], xy[i + 1])); p.ClosePath(); p.Stroke(); }
             void FillPoly(params float[] xy) { p.BeginPath(); p.MoveTo(P(xy[0], xy[1])); for (int i = 2; i < xy.Length; i += 2) p.LineTo(P(xy[i], xy[i + 1])); p.ClosePath(); p.Fill(); }

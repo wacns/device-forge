@@ -1,86 +1,99 @@
-/* Solderline UI. Colours mirror Client/UI/Theme.cs (GAME_DESIGN §14.2). Layout is mostly inline (Kit.cs);
-   this sheet carries interaction states, which UI Toolkit only offers through selectors. */
+/* Solderline UI (docs/VISUAL.md §1.2, §1.3). Colours mirror Client/UI/Theme.cs and Worlds.cs. Layout is mostly inline (Kit*.cs);
+   this sheet carries the colours of the ten worlds and the interaction states, which UI Toolkit only offers through selectors. */
 
-.df-root { flex-grow: 1; background-color: rgb(16, 19, 23); color: rgb(232, 236, 241); }
+/* ---- worlds: a screen root, sheet or modal carries one of these; everything inside follows */
+.df-root { flex-grow: 1; background-color: rgb(23, 18, 46); color: rgb(255, 248, 236); --df-card: rgb(74, 43, 82); --df-light: rgb(96, 68, 103); --df-lighter: rgb(110, 85, 117); --df-edge: rgb(46, 27, 51); --df-ledge: rgb(60, 42, 64); --df-line: rgb(110, 85, 117); --df-accent: rgb(255, 159, 90); }
+.w-lab { --df-card: rgb(74, 43, 82); --df-light: rgb(96, 68, 103); --df-lighter: rgb(110, 85, 117); --df-edge: rgb(46, 27, 51); --df-ledge: rgb(60, 42, 64); --df-line: rgb(110, 85, 117); --df-accent: rgb(255, 159, 90); }
+.w-bench { --df-card: rgb(23, 80, 90); --df-light: rgb(51, 101, 110); --df-lighter: rgb(69, 115, 123); --df-edge: rgb(14, 50, 56); --df-ledge: rgb(32, 63, 68); --df-line: rgb(69, 115, 123); --df-accent: rgb(47, 211, 192); }
+.w-research { --df-card: rgb(70, 48, 140); --df-light: rgb(92, 73, 154); --df-lighter: rgb(107, 89, 163); --df-edge: rgb(43, 30, 87); --df-ledge: rgb(57, 45, 95); --df-line: rgb(107, 89, 163); --df-accent: rgb(176, 140, 255); }
+.w-market { --df-card: rgb(36, 71, 140); --df-light: rgb(62, 93, 154); --df-lighter: rgb(80, 108, 163); --df-edge: rgb(22, 44, 87); --df-ledge: rgb(38, 58, 95); --df-line: rgb(80, 108, 163); --df-accent: rgb(90, 169, 255); }
+.w-products { --df-card: rgb(122, 63, 42); --df-light: rgb(138, 86, 68); --df-lighter: rgb(149, 101, 85); --df-edge: rgb(76, 39, 26); --df-ledge: rgb(86, 53, 42); --df-line: rgb(149, 101, 85); --df-accent: rgb(255, 138, 76); }
+.w-deals { --df-card: rgb(116, 48, 92); --df-light: rgb(133, 73, 112); --df-lighter: rgb(144, 89, 125); --df-edge: rgb(72, 30, 57); --df-ledge: rgb(82, 45, 69); --df-line: rgb(144, 89, 125); --df-accent: rgb(255, 111, 168); }
+.w-company { --df-card: rgb(47, 95, 60); --df-light: rgb(72, 114, 83); --df-lighter: rgb(89, 127, 99); --df-edge: rgb(29, 59, 37); --df-ledge: rgb(45, 71, 51); --df-line: rgb(89, 127, 99); --df-accent: rgb(142, 219, 90); }
+.w-money { --df-card: rgb(94, 74, 28); --df-light: rgb(113, 96, 55); --df-lighter: rgb(126, 110, 73); --df-edge: rgb(58, 46, 17); --df-ledge: rgb(70, 60, 34); --df-line: rgb(126, 110, 73); --df-accent: rgb(255, 203, 61); }
+.w-sheet { --df-card: rgb(52, 51, 104); --df-light: rgb(76, 75, 122); --df-lighter: rgb(93, 92, 134); --df-edge: rgb(32, 32, 64); --df-ledge: rgb(47, 46, 76); --df-line: rgb(93, 92, 134); --df-accent: rgb(143, 162, 255); }
+.w-stage { --df-card: rgb(51, 42, 102); --df-light: rgb(75, 68, 120); --df-lighter: rgb(92, 85, 133); --df-edge: rgb(32, 26, 63); --df-ledge: rgb(46, 42, 74); --df-line: rgb(92, 85, 133); --df-accent: rgb(255, 176, 46); }
 
-/* ---- buttons */
+/* ---- buttons: solid blocks with a darker bottom edge; pressed they move down 2 u */
 .df-btn {
     flex-direction: row; align-items: center; justify-content: center;
-    height: 44px; padding-left: 18px; padding-right: 18px; margin: 0;
-    border-radius: 10px; border-width: 1px;
-    background-color: rgb(35, 41, 51); border-color: rgb(49, 57, 69);
-    color: rgb(232, 236, 241); font-size: 17px;
-    transition-property: background-color, border-color, translate, scale;
-    transition-duration: 0.12s, 0.12s, 0.12s, 0.08s;
-    transition-timing-function: ease-out-cubic;
+    height: 48px; padding-left: 18px; padding-right: 18px; margin: 0;
+    border-radius: 14px; border-width: 0; border-bottom-width: 3px;
+    background-color: var(--df-light); border-color: var(--df-ledge);
+    color: rgb(255, 248, 236); font-size: 17px;
+    transition-property: background-color, translate; transition-duration: 0.12s, 0.06s; transition-timing-function: ease-out-cubic;
 }
-.df-btn:hover { background-color: rgb(43, 50, 62); border-color: rgb(70, 80, 95); translate: 0 -1px; }
-.df-btn:active { scale: 0.97 0.97; }
-.df-btn:disabled { opacity: 0.4; }
-.df-btn--primary { background-color: rgb(255, 176, 46); border-color: rgb(255, 196, 90); color: rgb(24, 20, 12); -unity-font-style: bold; }
-.df-btn--primary:hover { background-color: rgb(255, 192, 84); border-color: rgb(255, 214, 140); }
-.df-btn--ghost { background-color: rgba(0, 0, 0, 0); border-color: rgba(0, 0, 0, 0); color: rgb(140, 150, 163); }
-.df-btn--ghost:hover { background-color: rgb(35, 41, 51); color: rgb(232, 236, 241); }
-.df-btn--danger { border-color: rgb(140, 55, 50); color: rgb(255, 120, 108); }
-.df-btn--danger:hover { background-color: rgb(70, 32, 32); }
-.df-btn--small { height: 32px; padding-left: 12px; padding-right: 12px; font-size: 14px; border-radius: 8px; }
-.df-btn--selected { border-color: rgb(255, 176, 46); background-color: rgb(52, 44, 30); }
+.df-btn:hover { background-color: var(--df-lighter); }
+.df-btn:active { translate: 0 2px; }
+.df-btn:disabled { opacity: 0.45; }
+.df-btn--primary { background-color: rgb(255, 176, 46); border-color: rgb(196, 122, 18); color: rgb(42, 22, 0); -unity-font-style: bold; }
+.df-btn--primary:hover { background-color: rgb(255, 192, 84); }
+.df-btn--ghost { background-color: rgba(0, 0, 0, 0); border-color: rgba(0, 0, 0, 0); color: rgb(217, 210, 230); }
+.df-btn--ghost:hover { background-color: var(--df-light); color: rgb(255, 248, 236); }
+.df-btn--danger { background-color: rgb(196, 52, 44); border-color: rgb(122, 28, 26); color: rgb(255, 248, 236); }
+.df-btn--danger:hover { background-color: rgb(214, 68, 58); }
+.df-btn--small { height: 32px; padding-left: 12px; padding-right: 12px; font-size: 14px; border-radius: 10px; }
+.df-btn--selected { border-width: 3px; border-color: rgb(255, 176, 46); }
 
-/* ---- rail */
-.df-rail-btn {
-    width: 56px; height: 56px; margin-bottom: 6px; border-radius: 12px; align-items: center; justify-content: center;
-    background-color: rgba(0, 0, 0, 0);
-    transition-property: background-color; transition-duration: 0.12s;
-}
-.df-rail-btn:hover { background-color: rgb(35, 41, 51); }
-.df-rail-btn--active { background-color: rgb(43, 50, 62); }
+/* ---- rail: the tile and bar colours of the active item are inline (each room has its own accent) */
+.df-rail-btn { align-items: center; justify-content: center; background-color: rgba(0, 0, 0, 0); transition-property: background-color; transition-duration: 0.12s; }
+.df-rail-btn:hover { background-color: rgba(255, 255, 255, 0.07); }
 
-/* ---- cards */
+/* ---- cards: the border is always there (card colour, darker below), so selecting does not move anything */
 .df-card {
-    background-color: rgb(26, 30, 36); border-radius: 12px; border-width: 1px; border-color: rgb(40, 47, 57);
-    padding: 18px;
+    background-color: var(--df-card); border-radius: 20px; border-width: 3px; padding: 18px;
+    border-color: var(--df-card); border-bottom-color: var(--df-edge);
 }
-.df-card--hover { transition-property: translate, border-color; transition-duration: 0.12s; }
-.df-card--hover:hover { translate: 0 -2px; border-color: rgb(70, 80, 95); }
-.df-card--selected { border-color: rgb(255, 176, 46); }
+.df-card--hover { transition-property: translate, background-color, scale; transition-duration: 0.1s; }
+.df-card--hover:hover { background-color: var(--df-light); }
+.df-card--hover:active { translate: 0 2px; }
+.df-card--selected { border-color: rgb(255, 176, 46); scale: 1.02 1.02; }
 
 /* ---- tabs */
-.df-tab { padding: 8px 16px; border-radius: 8px; color: rgb(140, 150, 163); font-size: 16px; margin-right: 4px; }
-.df-tab:hover { color: rgb(232, 236, 241); background-color: rgb(35, 41, 51); }
-.df-tab--active { color: rgb(16, 19, 23); background-color: rgb(232, 236, 241); }
+.df-tab { padding: 8px 16px; border-radius: 12px; color: rgb(217, 210, 230); font-size: 16px; margin-right: 4px; }
+.df-tab:hover { color: rgb(255, 248, 236); background-color: var(--df-light); }
+.df-tab--active, .df-tab--active:hover { color: rgb(20, 18, 43); background-color: var(--df-accent); }
+.df-pictab { color: rgb(217, 210, 230); }
+.df-pictab:hover { background-color: rgba(255, 255, 255, 0.07); }
+.df-pictab--active, .df-pictab--active:hover { color: rgb(255, 248, 236); background-color: var(--df-lighter); }
 
 /* ---- sliders */
 .df-slider { margin: 0; }
-.df-slider #unity-tracker { background-color: rgb(49, 57, 69); border-width: 0; height: 6px; margin-top: -3px; border-radius: 3px; }
-.df-slider #unity-dragger { background-color: rgb(255, 176, 46); border-width: 0; width: 20px; height: 20px; margin-top: -10px; border-radius: 10px; }
+.df-slider #unity-tracker { background-color: rgb(20, 18, 43); border-width: 0; height: 10px; margin-top: -5px; border-radius: 5px; }
+.df-slider #unity-dragger { background-color: rgb(255, 176, 46); border-width: 0; width: 22px; height: 22px; margin-top: -11px; border-radius: 11px; }
 .df-slider #unity-dragger-border { display: none; }
 .df-slider > .unity-base-field__label { display: none; }
 
 /* ---- text field */
 .df-field > .unity-base-field__label { display: none; }
-.df-field #unity-text-input { background-color: rgb(16, 19, 23); border-color: rgb(49, 57, 69); border-radius: 8px; color: rgb(232, 236, 241); font-size: 18px; padding: 8px; }
+.df-field #unity-text-input { background-color: rgb(20, 18, 43); border-width: 2px; border-color: var(--df-line); border-radius: 12px; color: rgb(255, 248, 236); font-size: 18px; padding: 8px; }
+.df-field:focus #unity-text-input { border-color: rgb(255, 176, 46); }
 
 /* ---- scroll views */
 .df-scroll .unity-scroller--vertical { width: 8px; }
-.df-scroll .unity-scroller--vertical .unity-base-slider__dragger { background-color: rgb(60, 68, 80); border-width: 0; border-radius: 4px; width: 6px; }
+.df-scroll .unity-scroller--vertical .unity-base-slider__dragger { background-color: rgba(255, 248, 236, 0.35); border-width: 0; border-radius: 4px; width: 6px; }
 .df-scroll .unity-scroller--vertical .unity-base-slider__tracker { background-color: rgba(0, 0, 0, 0); border-width: 0; }
 .df-scroll .unity-scroller__low-button, .df-scroll .unity-scroller__high-button { display: none; }
 
 /* ---- list rows */
-.df-row { flex-direction: row; align-items: center; padding: 10px 12px; border-radius: 8px; }
-.df-row:hover { background-color: rgb(35, 41, 51); }
+.df-row { flex-direction: row; align-items: center; padding: 10px 12px; border-radius: 12px; }
+.df-row:hover { background-color: rgba(255, 255, 255, 0.07); }
+
+/* ---- small tap things */
+.df-picbtn:hover { background-color: rgba(255, 255, 255, 0.07); }
+.df-picbtn:active { background-color: rgba(255, 255, 255, 0.14); translate: 0 2px; }
+.df-why:active { scale: 0.92 0.92; }
 
 /* ---- tooltip */
-.df-tip { position: absolute; background-color: rgb(43, 50, 62); border-color: rgb(70, 80, 95); border-width: 1px; border-radius: 8px; padding: 10px 12px; max-width: 420px; font-size: 15px; color: rgb(232, 236, 241); }
+.df-tip { position: absolute; background-color: rgb(23, 18, 46); border-width: 2px; border-radius: 14px; padding: 10px 12px; max-width: 420px; font-size: 15px; color: rgb(255, 248, 236); }
 
 /* ---- size classes (docs/LAYOUT.md §2). The root carries df-compact / df-regular / df-wide and df-touch / df-mouse.
    Wide keeps the rules above; Compact and Regular make every control a 44 u target. */
-.df-compact .df-btn { height: 44px; min-width: 44px; padding-left: 14px; padding-right: 14px; font-size: 14px; border-radius: 8px; }
-.df-regular .df-btn { height: 44px; min-width: 44px; padding-left: 16px; padding-right: 16px; font-size: 16px; }
-.df-compact .df-btn--small { height: 44px; padding-left: 12px; padding-right: 12px; font-size: 13px; border-radius: 8px; }
+.df-compact .df-btn { height: 44px; min-width: 44px; padding-left: 14px; padding-right: 14px; font-size: 14px; }
+.df-regular .df-btn { height: 48px; min-width: 44px; padding-left: 16px; padding-right: 16px; font-size: 16px; }
+.df-compact .df-btn--small { height: 44px; padding-left: 12px; padding-right: 12px; font-size: 13px; }
 .df-regular .df-btn--small { height: 44px; padding-left: 12px; padding-right: 12px; font-size: 14px; }
 .df-touch .df-btn--small { height: 44px; }
-.df-touch .df-btn:hover { translate: 0 0; }
 
 .df-compact .df-tab { height: 44px; padding: 0 12px; font-size: 14px; -unity-text-align: middle-center; margin-right: 2px; }
 .df-regular .df-tab { height: 44px; padding: 0 14px; font-size: 15px; -unity-text-align: middle-center; }
@@ -89,26 +102,32 @@
 .df-compact .df-row { padding: 6px 8px; min-height: 44px; }
 .df-regular .df-row { min-height: 44px; }
 
-.df-compact .df-card { border-radius: 10px; }
+.df-compact .df-card { border-radius: 16px; }
+.df-regular .df-card { border-radius: 18px; }
 
 .df-compact .df-slider, .df-regular .df-slider, .df-touch .df-slider { min-height: 44px; }
-.df-compact .df-slider #unity-dragger, .df-regular .df-slider #unity-dragger, .df-touch .df-slider #unity-dragger { width: 24px; height: 24px; margin-top: -12px; border-radius: 12px; }
+.df-compact .df-slider #unity-dragger, .df-regular .df-slider #unity-dragger, .df-touch .df-slider #unity-dragger { width: 26px; height: 26px; margin-top: -13px; border-radius: 13px; }
 
 .df-compact .df-field #unity-text-input { font-size: 16px; min-height: 44px; padding: 10px; }
 .df-regular .df-field #unity-text-input { min-height: 48px; padding: 10px; }
-
-.df-compact .df-tip, .df-regular .df-tip { font-size: 14px; padding: 12px; }
 
 .df-compact .df-scroll .unity-scroller--vertical { width: 4px; }
 .df-compact .df-scroll .unity-scroller--vertical .unity-base-slider__dragger { width: 4px; }
 
 /* ---- shell bits */
 .df-iconbtn { background-color: rgba(0, 0, 0, 0); transition-property: background-color; transition-duration: 0.12s; }
-.df-iconbtn:hover { background-color: rgb(35, 41, 51); }
-.df-iconbtn:active { background-color: rgb(43, 50, 62); }
-.df-link:hover { background-color: rgb(35, 41, 51); border-radius: 8px; }
-.df-stepper-btn:hover { background-color: rgb(35, 41, 51); }
-.df-stepper-btn:active { background-color: rgb(52, 44, 30); }
-.df-touch .df-rail-btn:hover, .df-touch .df-iconbtn:hover, .df-touch .df-row:hover { background-color: rgba(0, 0, 0, 0); }
-.df-touch .df-rail-btn--active:hover { background-color: rgb(43, 50, 62); }
-.df-rail-btn:active, .df-row:active { background-color: rgb(43, 50, 62); }
+.df-iconbtn:hover { background-color: rgba(255, 255, 255, 0.07); }
+.df-link:hover { background-color: rgba(255, 255, 255, 0.07); border-radius: 12px; }
+.df-stepper-btn { border-radius: 12px; background-color: var(--df-light); }
+.df-stepper-btn:hover { background-color: var(--df-lighter); }
+.df-stepper-btn:active { background-color: rgb(196, 122, 18); }
+
+/* a finger leaves no hover behind */
+.df-touch .df-btn:hover { background-color: var(--df-light); }
+.df-touch .df-btn--primary:hover { background-color: rgb(255, 176, 46); }
+.df-touch .df-btn--ghost:hover { background-color: rgba(0, 0, 0, 0); }
+.df-touch .df-btn--danger:hover { background-color: rgb(196, 52, 44); }
+.df-touch .df-card--hover:hover { background-color: var(--df-card); }
+.df-touch .df-rail-btn:hover, .df-touch .df-iconbtn:hover, .df-touch .df-row:hover, .df-touch .df-picbtn:hover, .df-touch .df-pictab:hover { background-color: rgba(0, 0, 0, 0); }
+.df-touch .df-pictab--active:hover { background-color: var(--df-lighter); }
+.df-iconbtn:active, .df-rail-btn:active, .df-row:active { background-color: rgba(255, 255, 255, 0.14); }

@@ -119,21 +119,18 @@ namespace DeviceForge.Core
         /// <summary>The rating input for a design launched in a later week, against today's shelf: only the time since the last phone in its band moves.</summary>
         public RatingInput RatingInputAt(Design d, BenchResult b, double price, int week)
         {
-            var inp = RatingInputFor(d, b, price, -1, d.Owner);
-            if (inp.WeeksSinceSameBand < 999) inp.WeeksSinceSameBand += Math.Max(0, week - S.Week);
-            return inp;
+            return RatingInputFor(d, b, price, -1, d.Owner, Math.Max(S.Week, week));
         }
 
         /// <summary>First week a new player phone at this price is not marked down for following another one in its band (the current week when nothing is).</summary>
         public int CooldownEnds(double price)
         {
-            int band = (int)Market.BandOf(price, Year);
-            for (int i = S.Products.Count - 1; i >= 0; i--)
-            {
-                var p = S.Products[i];
-                if (p.Owner < 0 && p.Review != null && p.Band == band) return Math.Max(S.Week, p.LaunchWeek + SameBandWeeks);
-            }
-            return S.Week;
+            Band band, other; double part;
+            Market.Between(price, Year, out band, out other, out part);
+            int ends = S.Week;
+            foreach (var p in S.Products)
+                if (p.Owner < 0 && p.Review != null && (p.Band == (int)band || part >= 0.10 && p.Band == (int)other)) ends = Math.Max(ends, p.LaunchWeek + SameBandWeeks);
+            return ends;
         }
 
         /// <summary>

@@ -29,8 +29,8 @@ namespace DeviceForge.Core
         }
 
         /// <summary>
-        /// One week of sales in every band. Every product on sale is listed in its own band and in the
-        /// adjacent bands with a −1.2 handicap. Units = D × share, limited by the player's stock.
+        /// One week of sales in every band. Every product on sale is seen by the bands its price is near:
+        /// in full at a band's reference price, up to a −1.2 handicap by the next one (Market.Handicap). Units = D × share, limited by the player's stock.
         /// Also runs the same model without the player's products, for rivals' share-loss reactions.
         /// </summary>
         private void Sales()
@@ -39,13 +39,10 @@ namespace DeviceForge.Core
             foreach (var p in S.Products) if (OnSale(p) && p.LaunchWeek <= S.Week) live.Add(p);
 
             // live shelf appeal, once per product per week
-            var med = new double[3][];
-            var vmed = new double[3];
-            for (int b = 0; b < 3; b++) { med[b] = Medians((Band)b); vmed[b] = ValueMedian((Band)b); }
+            var bands = Bands(-1);
             foreach (var p in live)
             {
-                int missing = Rating.MissingMustHaves(p.Design, Evaluate(p.Design), (Band)p.Band, Year, null);
-                p.Reff = p.Review != null ? Rating.ShelfAppeal(p.Review, p.Axis, p.Price, (Band)p.Band, FracYear, med[p.Band], vmed[p.Band], missing) : 5.5;
+                p.Reff = p.Review == null ? 5.5 : Appeal(p, p.Price, ShelfIn(bands, BandPrice(p, p.Price)));
             }
 
             var want = new Dictionary<int, double>();
@@ -58,9 +55,7 @@ namespace DeviceForge.Core
                 var entries = new List<Entry>();
                 foreach (var p in live)
                 {
-                    int diff = Math.Abs(p.Band - b);
-                    if (diff > 1) continue;
-                    var en = new Entry { P = p, Handicap = diff == 1 ? Defs.SpilloverHandicap : 0 };
+                    var en = new Entry { P = p, Handicap = Market.Handicap(BandPrice(p, p.Price), (Band)b, Year) };
                     en.U = Utility(p, (Band)b, en.Handicap);
                     entries.Add(en);
                 }
@@ -91,6 +86,7 @@ namespace DeviceForge.Core
                 int units = (int)Math.Floor(w + 0.5);
                 if (p.Owner < 0)
                 {
+                    units = Math.Max(units, WindowUnits(p));
                     int available = Math.Max(0, p.Stock - p.BulkReserved);
                     if (units >= available && units > 0)
                     {
@@ -354,25 +350,40 @@ namespace DeviceForge.Core
         /// </summary>
         public double ForecastUnits(Design d, BenchResult b, double price, double awareness, double rating)
         {
-            var band = Market.BandOf(price, Year);
             double total = 0;
             for (int bb = 0; bb < 3; bb++)
             {
-                int diff = Math.Abs((int)band - bb);
-                if (diff > 1) continue;
                 double D = Market.Demand((Band)bb, S.Week);
                 double e = Defs.Segments[bb].Elasticity;
-                double U = 0.9 * (rating - 5.5) - e * Math.Log(price / Market.Ref((Band)bb, Year)) + S.Loyalty[bb] - (diff == 1 ? Defs.SpilloverHandicap : 0);
+                double U = 0.9 * (rating - 5.5) - e * Math.Log(price / Market.Ref((Band)bb, Year)) + S.Loyalty[bb] - Market.Handicap(price, (Band)bb, Year);
                 double w = Math.Max(0.0001, awareness) * Math.Exp(U);
                 double denom = Math.Exp(Defs.U0Mature) + w;
                 foreach (var p in S.Products)
                 {
                     if (!OnSale(p) || p.Owner < 0) continue;
-                    int pd = Math.Abs(p.Band - bb);
-                    if (pd > 1) continue;
-                    denom += Math.Max(0.0001, p.A) * Math.Exp(Utility(p, (Band)bb, pd == 1 ? Defs.SpilloverHandicap : 0));
+                    denom += Math.Max(0.0001, p.A) * Math.Exp(Utility(p, (Band)bb, Market.Handicap(BandPrice(p, p.Price), (Band)bb, Year)));
                 }
                 total += D * w / denom;
+            }
+            return total;
+        }
+
+        /// <summary>What holds a phone on sale back in a band at a price (§7.3), as Sales uses it: 0 in its own crowd, more the further away (see <see cref="Market.Handicap"/>).</summary>
+        public double BandHandicap(Product p, int band, double price) { return Market.Handicap(BandPrice(p, price), (Band)band, Year); }
+
+        /// <summary>Weekly units the market would take of a phone on sale at another price, this week, before stock limits.</summary>
+        public double UnitsAtPrice(Product p, double price)
+        {
+            double reff = LiveAppeal(p, price), total = 0;
+            double fresh = -1.0 * Rating.Clamp((S.Week - p.LaunchWeek - 13) / 52.0, 0, 1);
+            for (int b = 0; b < 3; b++)
+            {
+                double loyalty = p.Owner < 0 ? S.Loyalty[b] : S.Rivals[p.Owner].Loyalty[b];
+                double u = 0.9 * (reff - 5.5) - Defs.Segments[b].Elasticity * Math.Log(Math.Max(1, price) / Market.Ref((Band)b, Year)) + loyalty + fresh + p.Bundle - BandHandicap(p, b, price);
+                double w = Math.Max(0.0001, p.A) * Math.Exp(u), denom = Math.Exp(U0(S.Week)) + w;
+                foreach (var q in S.Products)
+                    if (q != p && OnSale(q)) denom += Math.Max(0.0001, q.A) * Math.Exp(Utility(q, (Band)b, BandHandicap(q, b, q.Price)));
+                total += Market.Demand((Band)b, S.Week) * w / denom;
             }
             return total;
         }

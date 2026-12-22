@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using DeviceForge.Client.UI;
 using DeviceForge.Core;
 using UnityEngine;
 using Axis = DeviceForge.Core.Axis;
@@ -44,25 +45,87 @@ namespace DeviceForge.Client.Screens
     /// </summary>
     public static class BenchModel
     {
-        public static readonly string[] PartShort = { "SoC", "Radio", "Audio", "Vib.", "IR" };
+        /// <summary>The parts in plain words (docs/VISUAL.md §1.4), by PartKind.</summary>
+        public static readonly string[] PartName = { "Chip", "Radio", "Sound", "Buzz", "Infrared" };
 
         public static readonly string[] PartRule =
         {
-            "Anywhere. Keep it off the radio and battery",
-            "Must touch the top or bottom edge",
-            "Must touch an edge (needs a grille)",
-            "Anywhere",
-            "Must touch an edge (needs a window)",
+            "It fits anywhere. Keep it away from the radio and the battery: it gets hot",
+            "It must touch the top or bottom end, where the aerial is",
+            "It must touch an edge, for its little holes",
+            "It fits anywhere",
+            "It must touch an edge, for its window",
         };
 
         public static readonly string[] PartBlurb =
         {
-            "The brain: core and on-package memory. Feeds PERF; the clock trades points for heat.",
-            "The voice link. Feeds FEATURES and some PERF. Runs warm.",
-            "Speaker and mic. Cheap FEATURES.",
-            "Silent alert motor. Very cheap FEATURES.",
-            "Infrared link for contacts and remotes. Cheap FEATURES.",
+            "The brain. A better one is faster, and warmer.",
+            "It makes the calls. It gets a little warm.",
+            "Speaker and microphone in one.",
+            "It shakes for silent alerts.",
+            "Sends contacts through the air to another phone.",
         };
+
+        /// <summary>The battery's chemistry in plain words.</summary>
+        public static string CellName(int tier)
+        {
+            switch (tier) { case 1: return "Nickel"; case 2: return "Lithium"; case 3: return "Lithium 2"; case 4: return "Slim lithium"; default: return "Battery " + tier; }
+        }
+
+        public static readonly string[] InputName = { "Keypad", "Compact", "Slider" };
+        public static readonly string[] InputPic = { "parts/input_full", "parts/input_compact", "parts/input_slider" };
+
+        /// <summary>A cost line of Core.Bench as a picture and a plain word.</summary>
+        public static string CostLine(string name, Design d, int assembly, out string picture)
+        {
+            switch (name)
+            {
+                case "SoC": picture = ArtKeys.Soc(d.SocTier); return "Chip";
+                case "Radio": picture = ArtKeys.Radio(d.RadioTier); return "Radio";
+                case "Display": picture = ArtKeys.Display(d.DisplayTier); return "Screen";
+                case "Audio": picture = "parts/audio"; return "Sound";
+                case "Vibration": picture = "parts/vibration"; return "Buzz";
+                case "IR port": picture = "parts/ir"; return "Infrared";
+                case "Battery": picture = ArtKeys.Cells(d.CellsTier); return "Battery";
+                case "Shell": picture = "parts/size_thick"; return "Body";
+                case "Input": picture = InputPic[Mathf.Clamp(d.Input, 0, 2)]; return "Keys";
+                case "Assembly": picture = ArtKeys.Tier(TrackId.Assembly, assembly); return "Putting together";
+                default: picture = "icons/stat_cost"; return name;
+            }
+        }
+
+        /// <summary>Where the player can do something about an issue.</summary>
+        public enum FixAt { Nothing, Part, Parts, Body, Screen, Chip, Battery }
+
+        /// <summary>An issue in a few plain words, with the picture of what it is about and where to fix it. Core's full text stays in the tip.</summary>
+        public static string IssueWords(Issue i, Design d, out string picture, out FixAt fix)
+        {
+            string t = i.Text ?? "";
+            bool part = i.Part >= 0 && i.Part < d.Parts.Count;
+            var kind = part ? (PartKind)d.Parts[i.Part].Kind : PartKind.Soc;
+            picture = part ? ArtKeys.Part(kind, kind == PartKind.Radio ? d.RadioTier : d.SocTier) : "icons/state_warn";
+            fix = part ? FixAt.Part : FixAt.Nothing;
+            bool Is(string start) { return t.StartsWith(start, StringComparison.Ordinal); }
+            if (Is("Width")) { picture = "parts/size_width"; fix = FixAt.Body; return "Change the width"; }
+            if (Is("Height")) { picture = "parts/size_height"; fix = FixAt.Body; return "Change the height"; }
+            if (Is("Thickness")) { picture = "parts/size_thick"; fix = FixAt.Body; return "Change the thickness"; }
+            if (t.Contains("needs Assembly")) { picture = InputPic[Mathf.Clamp(d.Input, 0, 2)]; fix = FixAt.Screen; return "Keys not invented yet"; }
+            if (Is("No SoC")) { picture = ArtKeys.Soc(d.SocTier); fix = FixAt.Parts; return "Put a chip in"; }
+            if (Is("No radio")) { picture = ArtKeys.Radio(d.RadioTier); fix = FixAt.Parts; return "Put a radio in"; }
+            if (Is("Only one")) return "One is enough";
+            if (Is("No signal path")) return "The radio goes at an end";
+            if (t.Contains("needs an opening")) return PartName[(int)kind] + " goes at an edge";
+            if (t.Contains("sticks out")) return PartName[(int)kind] + " sticks out";
+            if (t.Contains("overlaps")) return "Two parts on one spot";
+            if (Is("No room for a battery")) { picture = ArtKeys.Cells(d.CellsTier); fix = FixAt.Battery; return "Make room for the battery"; }
+            if (t.Contains("wasted")) { picture = "parts/board_waste"; fix = FixAt.Nothing; return t.Substring(0, t.IndexOf(' ')) + " wasted spots"; }
+            if (Is("Hot spot")) { picture = "parts/board_hotspot"; return t.Contains("battery") ? "Chip heats the battery" : "Chip heats the radio"; }
+            if (Is("The screen does not fit")) { picture = "parts/size_screen"; fix = FixAt.Screen; return "Screen too big"; }
+            if (Is("Fails heat")) { picture = "parts/clock_fast"; fix = FixAt.Chip; return "Much too hot"; }
+            if (Is("Runs hot")) { picture = "parts/clock_fast"; fix = FixAt.Chip; return "Too hot: the chip slows"; }
+            if (Is("Cool and quiet")) { picture = "icons/stat_heat"; return "Stays cool: a bonus"; }
+            return Client.App.Words.Short(t, 6);
+        }
 
         /// <summary>The track that sets a part's tier, or null for fixed parts.</summary>
         public static TrackId? TrackOf(PartKind k)
@@ -80,8 +143,9 @@ namespace DeviceForge.Client.Screens
             var s = new BenchSnap { D = d, Year = g.Year };
             s.B = g.Evaluate(d);
             s.Band = Market.BandOf(d.PlannedPrice, g.Year);
-            s.Med = g.Medians(s.Band);
-            s.Omega = Market.Omega(s.Band, g.FracYear);
+            var shelf = g.ShelfAt(d.PlannedPrice);   // what buyers at this price compare it with
+            s.Med = shelf.Medians;
+            s.Omega = shelf.Omega;
             s.Qx = Rating.Qx(s.B.Axis, s.Med, s.Omega, s.R);
             // the centre is today's rating (§8.5); the free focus group sets the width (±1.5)
             s.EstMid = g.RateNow(d, d.PlannedPrice).R;
@@ -210,10 +274,11 @@ namespace DeviceForge.Client.Screens
 
         public static readonly string[] PresetBlurbs =
         {
-            "Big and cheap with a long-life battery. Aimed at Value.",
-            "The Pip 1 layout: balanced, aimed at Mainstream.",
-            "Thin and light, shorter stamina. Aimed at Mainstream.",
+            "Big, cheap and it talks for days.",
+            "A bit of everything. A safe start.",
+            "Thin and light. A smaller battery.",
         };
+        public static readonly string[] PresetPic = { "parts/preset_brick", "parts/preset_everyday", "parts/preset_slim" };
 
         /// <summary>A starter template (not yet added to the game); call Game.NewDesign on it.</summary>
         public static Design Preset(Game g, int i)
@@ -254,18 +319,19 @@ namespace DeviceForge.Client.Screens
             return found;
         }
 
-        public static string Status(Game g, Design d, out Color c)
+        /// <summary>What became of a design, with its picture (null for a draft).</summary>
+        public static string Status(Game g, Design d, out string picture)
         {
             var p = ProductOf(g, d);
-            c = UI.Theme.TextDim;
-            if (p == null) { if (d.Locked) return "Shipped"; c = UI.Theme.Amber; return "Draft"; }
+            picture = null;
+            if (p == null) { if (d.Locked) { picture = "icons/state_lock"; return "Built"; } return "Draft"; }
             switch ((ProductStage)p.Stage)
             {
-                case ProductStage.Prototyping: c = UI.Theme.Teal; return "Prototype";
-                case ProductStage.Ready: c = UI.Theme.Lime; return "Ready";
-                case ProductStage.OnSale: c = UI.Theme.Lime; return "On sale";
-                case ProductStage.Clearance: c = UI.Theme.Warn; return "Clearance";
-                default: return "Retired";
+                case ProductStage.Prototyping: picture = "icons/stat_time"; return "Being built";
+                case ProductStage.Ready: picture = "icons/state_ok"; return "Ready";
+                case ProductStage.OnSale: picture = "icons/stat_sales"; return "On sale";
+                case ProductStage.Clearance: picture = "icons/stat_price"; return "Selling off";
+                default: picture = "icons/state_lock"; return "Retired";
             }
         }
     }

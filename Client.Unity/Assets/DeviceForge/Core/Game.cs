@@ -10,6 +10,10 @@ namespace DeviceForge.Core
         OverdraftWarning, Insolvency, Bankrupt, FacilityUnlocked, CandidatesRefreshed, Info,
         /// <summary>A rival's copy of a player product went on sale (sent instead of RivalLaunched). ProductId is the copy, Id the player product it copies.</summary>
         RivalClone,
+        /// <summary>A past choice on an event card comes back. Id is the DilemmaType.</summary>
+        CardFollowUp,
+        /// <summary>The story years are over (after YearEnd of 2002): show the ending. See Game.EraEndDue.</summary>
+        EraEnd,
     }
 
     /// <summary>Transient notification for the client (not saved). The client turns these into toasts, set pieces and auto-pauses.</summary>
@@ -21,6 +25,17 @@ namespace DeviceForge.Core
         public int Id = -1;
         public string Text = "";
         public GameEvent(EventKind k, string text, int productId = -1) { Kind = k; Text = text; ProductId = productId; }
+    }
+
+    /// <summary>What buyers at one price compare a phone with (see <see cref="Game.ShelfAt"/>).</summary>
+    public sealed class Shelf
+    {
+        public Band Band;
+        public int OtherBand;            // the neighbour band that also counts; equal to Band when OtherShare is 0
+        public double OtherShare;        // its part, 0 to about 0.55
+        public double[] Medians, Omega;
+        public double ValueMedian;       // median score per dollar
+        public double PocketCm3;         // body volume a pocket takes at this price
     }
 
     /// <summary>
@@ -69,13 +84,44 @@ namespace DeviceForge.Core
             if (old) S.SaveVersion = 2;
             if (S.Chime == null) S.Chime = new int[0];
             if (S.SaveVersion < 3) S.SaveVersion = 3;   // clone source and boot chime: zero and empty already mean "none"
+            if (S.RunId == null) S.RunId = "";
+            if (S.Seen == null) S.Seen = new List<string>();
+            if (S.Goals == null) S.Goals = new List<string>();
+            if (S.CardLog == null) S.CardLog = new List<CardRecord>();
+            if (S.DilemmasSeen == null) S.DilemmasSeen = new List<int>();
+            if (S.Products != null)
+                foreach (var p in S.Products)
+                    if (p.Review != null && p.Review.Omega == null) p.Review.Omega = new double[0];
+            if (S.SaveVersion < 4)
+            {
+                // cards seen were packed as product * 8 + type, and year * 8 + 2 for exam season
+                foreach (int key in S.DilemmasSeen)
+                {
+                    if (key < 0) continue;
+                    int type = key % 8, id = key / 8;
+                    if (type == (int)DilemmaType.ExamPromo) S.CardLog.Add(new CardRecord { Type = type, Week = Math.Max(0, (id - Defs.StartYear) * Defs.WeeksPerYear + 31) });
+                    else S.CardLog.Add(new CardRecord { Type = type, ProductId = id, Week = Math.Max(0, S.LastDilemmaWeek) });
+                }
+                S.DilemmasSeen.Clear();
+                // a company already past the ending is not interrupted by it
+                if (S.Week >= (FirstEraEnd + 1 - Defs.StartYear) * Defs.WeeksPerYear) S.EraEnd = EraEndState.KeptPlaying;
+                S.SaveVersion = 4;
+            }
         }
 
         public static Game FromState(GameState s) { return new Game(s); }
 
+        /// <summary>A normal game: no lesson, and a finished first phone on the bench.</summary>
         public static Game NewGame(ulong seed, string companyName = "Pip & Co.", int color = 0)
         {
-            var s = new GameState { Seed = seed, CompanyName = companyName, CompanyColor = color };
+            return NewGame(new NewGameOptions { Seed = seed, CompanyName = companyName, Color = color, Tutorial = false });
+        }
+
+        public static Game NewGame(NewGameOptions o)
+        {
+            ulong seed = o.Seed;
+            var s = new GameState { Seed = seed, CompanyName = CleanName(o.CompanyName) ?? "Pip & Co.", CompanyColor = o.Color, RunId = o.RunId ?? "" };
+            if (o.Tutorial) s.TutorialMode = (int)TutorialModes.On;
             var rng = new Rng(seed);
             rng.Save(out s.RngState, out s.RngInc);
             var g = new Game(s);
@@ -125,7 +171,7 @@ namespace DeviceForge.Core
             S.Counterparties.Add(new Counterparty { Name = "Northgate Ventures" });
             RefreshCandidates();
             S.CandidatesRefresh = 13;
-            var pip = Bench.Pip1();
+            var pip = TutorialOn ? Bench.Pip1Unfinished() : Bench.Pip1();
             pip.Id = S.NextId++;
             S.Designs.Add(pip);
             SaveRng();
@@ -240,9 +286,58 @@ namespace DeviceForge.Core
             var counted = Counted(b, excludeId);
             if (counted.Count < 3) return 1.0 / Market.Ref(b, Year);
             var xs = new List<double>();
-            foreach (var p in counted) xs.Add(p.Review.Qx / Math.Max(1, p.Price));
-            return Market.Median(xs);
+            // each phone's index was measured against buyers at its own price, so its price is weighed against theirs too
+            foreach (var p in counted) xs.Add(p.Review.Qx * Market.RefAt(p.Price, Year) / Math.Max(1, p.Price));
+            return Market.Median(xs) / Market.Ref(b, Year);
         }
+
+        /// <summary>
+        /// What buyers at a price compare a phone with today: the band's figures, sliding into the neighbour band's
+        /// between the two reference prices (see <see cref="Market.Between"/>). Judge one phone with this, not with
+        /// Medians(band) and ValueMedian(band), which describe a whole band.
+        /// </summary>
+        public Shelf ShelfAt(double price, int excludeId = -1) { return ShelfIn(Bands(excludeId), price); }
+
+        /// <summary>What each band expects this week, put in order: see <see cref="Bands"/>.</summary>
+        private sealed class BandShelf { public double[][] Medians; public double[] ValueMedian; }
+
+        /// <summary>
+        /// The live figures of the three bands. Buyers of a dearer band never expect less than those of a cheaper one, on
+        /// any axis or in quality for its price; without that a few odd launches could make a cheaper phone look worse.
+        /// </summary>
+        private BandShelf Bands(int excludeId)
+        {
+            var t = new BandShelf { Medians = new double[3][], ValueMedian = new double[3] };
+            for (int b = 0; b < 3; b++)
+            {
+                t.Medians[b] = Medians((Band)b, excludeId);
+                t.ValueMedian[b] = ValueMedian((Band)b, excludeId);
+                if (b == 0) continue;
+                for (int k = 0; k < 5; k++) t.Medians[b][k] = Math.Max(t.Medians[b][k], t.Medians[b - 1][k]);
+                t.ValueMedian[b] = Math.Max(t.ValueMedian[b], t.ValueMedian[b - 1] * Market.Ref((Band)(b - 1), Year) / Market.Ref((Band)b, Year));
+            }
+            return t;
+        }
+
+        private Shelf ShelfIn(BandShelf t, double price)
+        {
+            Band b, o; double w;
+            Market.Between(price, Year, out b, out o, out w);
+            int i = (int)b, j = (int)o;
+            var s = new Shelf { Band = b, OtherBand = j, OtherShare = w, Medians = (double[])t.Medians[i].Clone(), Omega = Market.Omega(b, FracYear), ValueMedian = t.ValueMedian[i], PocketCm3 = Defs.PocketCm3[i] };
+            if (w <= 0) return s;
+            var om = Market.Omega(o, FracYear);
+            for (int k = 0; k < 5; k++)
+            {
+                s.Medians[k] = Slide(s.Medians[k], t.Medians[j][k], w);
+                s.Omega[k] += w * (om[k] - s.Omega[k]);
+            }
+            s.ValueMedian = Slide(s.ValueMedian, t.ValueMedian[j], w);
+            s.PocketCm3 += w * (Defs.PocketCm3[j] - s.PocketCm3);
+            return s;
+        }
+
+        private static double Slide(double a, double b, double w) { return a <= 0 || b <= 0 ? a : Math.Exp(Math.Log(a) * (1 - w) + Math.Log(b) * w); }
 
         // ---------------------------------------------------------------- mastery and world firsts
 
@@ -284,29 +379,38 @@ namespace DeviceForge.Core
         /// <summary>Builds the rating input for a design launched now at a price (used at launch, for the focus group and counterfactuals).</summary>
         public RatingInput RatingInputFor(Design d, BenchResult b, double price, int excludeId, int owner)
         {
-            var band = Market.BandOf(price, Year);
-            var inp = new RatingInput { Price = price, Band = band, FracYear = FracYear };
+            return RatingInputFor(d, b, price, excludeId, owner, S.Week);
+        }
+
+        /// <summary>The same for a launch in a later week against today's shelf: only the time since the last phone in its band moves.</summary>
+        private RatingInput RatingInputFor(Design d, BenchResult b, double price, int excludeId, int owner, int atWeek)
+        {
+            var shelf = ShelfAt(price, excludeId);
+            var band = shelf.Band;
+            var other = (Band)shelf.OtherBand;
+            double part = shelf.OtherShare;
+            var inp = new RatingInput { Price = price, Band = band, FracYear = FracYear, OtherBand = shelf.OtherBand, OtherShare = part };
             Array.Copy(b.Axis, inp.Axis, 5);
-            inp.Medians = Medians(band, excludeId);
-            inp.ValueMedian = ValueMedian(band, excludeId);
-            inp.MissingMustHaves = Rating.MissingMustHaves(d, b, band, Year, inp.MissingNames);
+            inp.Medians = shelf.Medians;
+            inp.Omega = shelf.Omega;
+            inp.ValueMedian = shelf.ValueMedian;
+            inp.Volume = b.Volume; inp.PocketCm3 = shelf.PocketCm3;
+            inp.MissingMustHaves = Missing(d, b, band, other, part, inp.MissingNames);
             inp.ThrottleContext = b.ThrottleContext;
 
             // innovation
             int launches = 0;
-            Product predecessor = null, lastSameBand = null;
-            var lastRatings = new List<double>();
+            Product predecessor = null;
+            var last = new Product[3];
+            var ratingSum = new double[3]; var ratingCount = new int[3];
             for (int i = S.Products.Count - 1; i >= 0; i--)
             {
                 var p = S.Products[i];
                 if (p.Owner != owner || p.Review == null || p.Id == excludeId) continue;
                 launches++;
                 if (d.PredecessorId >= 0 && (p.Id == d.PredecessorId || p.Design.Id == d.PredecessorId)) predecessor = p;
-                if (p.Band == (int)band)
-                {
-                    if (lastSameBand == null) lastSameBand = p;
-                    if (lastRatings.Count < 3) lastRatings.Add(p.Review.R);
-                }
+                if (last[p.Band] == null) last[p.Band] = p;
+                if (ratingCount[p.Band] < 3) { ratingCount[p.Band]++; ratingSum[p.Band] += p.Review.R; }
             }
             inp.CompanyLaunchIndex = owner < 0 ? launches + 1 : 99;
             var used = TiersUsed(d, owner < 0);
@@ -318,10 +422,19 @@ namespace DeviceForge.Core
             {
                 var pu = TiersUsed(predecessor.Design, owner < 0);
                 for (int t = 0; t < 6; t++) if (used[t] > pu[t]) inp.NewTierInLine = true;
-                inp.NoRealUpgrade = predecessor.Review != null && Rating.Qx(b.Axis, inp.Medians, Market.Omega(band, FracYear)) < predecessor.Review.Qx * 1.10;
+                // both phones against today's shelf; the mark fades in between +10% and +5%, so a dollar never flips it
+                double was = Rating.Qx(predecessor.Axis, inp.Medians, inp.Omega), now = Rating.Qx(b.Axis, inp.Medians, inp.Omega);
+                double gain = was > 0 ? now / was - 1 : 1;
+                inp.NoRealUpgrade = gain < 0.10;
+                inp.NoUpgradeShare = Rating.Clamp((0.10 - gain) / 0.05, 0, 1);
             }
-            if (lastSameBand != null) inp.WeeksSinceSameBand = S.Week - lastSameBand.LaunchWeek;
-            if (lastRatings.Count > 0) { double sum = 0; foreach (var r in lastRatings) sum += r; inp.AvgLastRatings = sum / lastRatings.Count; }
+            // the last phone in this band marks the next one down for 26 weeks; between two bands, both count by their part
+            double fresh = Math.Max(0, 1 - WeeksSince(last[(int)band], atWeek) / SameBandWeeks);
+            if (part > 0) fresh += part * (Math.Max(0, 1 - WeeksSince(last[(int)other], atWeek) / SameBandWeeks) - fresh);
+            inp.WeeksSinceSameBand = fresh > 0 ? SameBandWeeks * (1 - fresh) : 999;
+            double over = Expect(ratingSum[(int)band], ratingCount[(int)band]);
+            if (part > 0) over += part * (Expect(ratingSum[(int)other], ratingCount[(int)other]) - over);
+            inp.AvgLastRatings = over > 0 ? 7 + over : 0;
             // obsolete parts: a tier at least 4 years old with 2+ newer tiers available in the world
             foreach (var t in new[] { TrackId.Silicon, TrackId.Radio, TrackId.Display, TrackId.Cells })
             {
@@ -330,14 +443,48 @@ namespace DeviceForge.Core
             }
             if (owner < 0)
             {
-                Product last = null;
-                foreach (var p in S.Products) if (p.Owner < 0 && p.Review != null && p.Id != excludeId) last = p;
-                inp.DefectReputation = last != null && last.DefectRate > 0.06;
+                Product newest = null;
+                foreach (var p in S.Products) if (p.Owner < 0 && p.Review != null && p.Id != excludeId) newest = p;
+                inp.DefectReputation = newest != null && newest.DefectRate > 0.06;
                 inp.Scandal = (S.Flags & FlagScandal) != 0;
-                inp.Brand = S.Loyalty[(int)band];
             }
-            else inp.Brand = S.Rivals[owner].Loyalty[(int)band];
+            var loyalty = owner < 0 ? S.Loyalty : S.Rivals[owner].Loyalty;
+            inp.Brand = loyalty[(int)band] + part * (loyalty[(int)other] - loyalty[(int)band]);
             return inp;
+        }
+
+        private static double WeeksSince(Product p, int week) { return p == null ? 999 : week - p.LaunchWeek; }
+        private static double Expect(double sum, int n) { return n > 0 ? Math.Max(0, sum / n - 7) : 0; }
+
+        private double Missing(Design d, BenchResult b, Band band, Band other, double part, List<string> names)
+        {
+            double m = Rating.MissingMustHaves(d, b, band, Year, names);
+            if (part > 0) m += part * (Rating.MissingMustHaves(d, b, other, Year, null) - m);
+            return m;
+        }
+
+        /// <summary>
+        /// Live shelf appeal of a phone on sale at a price (§7.3), as Sales uses it: judged by the buyers of the band it
+        /// was launched in, up to that band's edges; a cut below the edge is simply better value.
+        /// </summary>
+        public double LiveAppeal(Product p, double price)
+        {
+            if (p.Review == null) return 5.5;
+            var s = ShelfAt(BandPrice(p, price));
+            return Appeal(p, price, s);
+        }
+
+        private double Appeal(Product p, double price, Shelf s)
+        {
+            double missing = Missing(p.Design, Evaluate(p.Design), s.Band, (Band)s.OtherBand, s.OtherShare, null);
+            return Rating.ShelfAppeal(p.Review, p.Axis, price, s.Band, FracYear, s.Medians, s.ValueMedian, missing, s.Omega);
+        }
+
+        /// <summary>A price held inside the band the phone was launched in.</summary>
+        private double BandPrice(Product p, double price)
+        {
+            var b = (Band)p.Band;
+            return Math.Max(Market.Lo(b, Year), Math.Min(Market.Hi(b, Year), price));
         }
 
         public Review RateNow(Design d, double price, int excludeId = -1)

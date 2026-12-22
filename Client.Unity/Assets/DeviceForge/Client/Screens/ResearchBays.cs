@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using DeviceForge.Client.App;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
@@ -8,116 +7,219 @@ using UnityEngine.UIElements;
 
 namespace DeviceForge.Client.Screens
 {
+    /// <summary>A step's picture inside its progress ring, or the empty desk.</summary>
+    public sealed class ResearchRing : VisualElement
+    {
+        private readonly Ring _ring;
+        private readonly Picture _pic;
+        private readonly float _size;
+        private float _shown = -1;
+        private int _key = -1;
+
+        public ResearchRing(float size)
+        {
+            _size = size;
+            pickingMode = PickingMode.Ignore;
+            style.width = size; style.height = size;
+            style.flexShrink = 0;
+            style.alignItems = Align.Center;
+            style.justifyContent = Justify.Center;
+            _ring = new Ring { Width = Mathf.Max(5, size * 0.1f), Track = Theme.Well };
+            _ring.pickingMode = PickingMode.Ignore;
+            _ring.style.position = Position.Absolute;
+            _ring.style.left = _ring.style.right = _ring.style.top = _ring.style.bottom = 0;
+            Add(_ring);
+            _pic = Kit.Pic("research/bay_idle", size);
+            Add(_pic);
+        }
+
+        /// <summary>track -1: a free desk (done: with the gift of the step that was just finished).</summary>
+        public void Set(int track, int tier, float progress, bool done = false)
+        {
+            bool busy = track >= 0;
+            int key = busy ? track * 16 + tier : done ? 1000 : 1001;
+            _ring.style.display = busy ? DisplayStyle.Flex : DisplayStyle.None;
+            if (key != _key)
+            {
+                bool first = _key < 0;
+                _key = key;
+                _shown = -1;
+                _pic.Key = busy ? ArtKeys.Tier(track, tier) : done ? "research/bay_done" : "research/bay_idle";
+                _pic.style.width = _pic.style.height = busy ? _size * 0.66f : _size;
+                _ring.Color = Theme.Lime;
+                if (!first) Tween.PopIn(_pic, 0.25f);
+            }
+            float to = Mathf.Clamp01(progress);
+            if (_shown < 0 || panel == null) { _shown = to; Tween.Cancel(_ring); _ring.Value = to; _ring.Redraw(); return; }
+            if (Mathf.Abs(_shown - to) < 0.0005f) return;
+            float from = _shown;
+            _shown = to;
+            Tween.To(0.7f, k => { _ring.Value = Mathf.Lerp(from, to, k); _ring.Redraw(); }, Tween.OutCubic, null, 0, _ring);
+        }
+    }
+
     /// <summary>
-    /// One research bay (§6.2): the project, a progress ring, the RP a week it gets, its ETA,
-    /// priority (Low / Normal / High) and Cancel. An idle bay warns that RP is being lost.
+    /// One desk on top of the Research screen: the empty desk with Pick, or the step's picture in its ring with the weeks
+    /// left. A tap on a busy desk opens its sheet (pace and stop).
     /// </summary>
-    public sealed class ResearchBayCard : VisualElement
+    public sealed class ResearchDesk : VisualElement
     {
         private readonly int _index;
-        private readonly Shell _shell;
-        private readonly Ring _ring;
-        private readonly Label _pct, _caps, _title, _line1, _line2, _idleHint;
-        private readonly VisualElement _controls, _info;
-        private readonly Button[] _prio = new Button[3];
-        private float _shownRing = -1;
-        private bool _idle;
-        private readonly bool _inSheet;
-        private IVisualElementScheduledItem _breathe;
-        private int _lastTrack = -2, _lastTier;
+        private readonly ResearchRing _ring;
+        private readonly Label _title;
+        private readonly VisualElement _weeks;
+        private readonly Label _weeksText;
+        private readonly Button _pick;
+        private bool _done, _quiet;
 
-        private static Game G { get { return Session.G; } }
-
-        /// <param name="inSheet">In the Compact sheet: the sheet itself has the button that starts a project, so no hint line here.</param>
-        public ResearchBayCard(int index, Shell shell, bool inSheet = false)
+        public ResearchDesk(int index, float height, Action onPick, Action onOpen)
         {
-            _inSheet = inSheet;
             _index = index;
-            _shell = shell;
+            var t = Theme.T;
+            name = index == 0 ? "research-bays" : "research-desk-" + (index + 1);
             AddToClassList("df-card");
-            Kit.Pad(this, Layout.Wide ? 16 : Theme.T.CardPad);
-            Kit.Radius(this, Theme.T.Radius);
+            AddToClassList("df-card--hover");
+            Kit.Pad(this, 0);
+            Kit.Radius(this, t.Radius);
+            style.height = height;
             style.flexDirection = FlexDirection.Row;
             style.alignItems = Align.Center;
-            style.flexGrow = 1;
-            style.flexBasis = 0;
-            style.minWidth = Layout.Wide ? 340 : 0;
-            style.marginRight = Layout.Wide ? 12 : Theme.T.Gap;
-
-            float ringSize = Layout.Wide ? 100 : Layout.Regular ? 84 : 72;
-            var ringHost = new VisualElement();
-            ringHost.style.width = ringSize; ringHost.style.height = ringSize;
-            ringHost.style.flexShrink = 0;
-            _ring = new Ring { Width = 9 };
-            _ring.style.position = Position.Absolute;
-            _ring.style.left = 0; _ring.style.right = 0; _ring.style.top = 0; _ring.style.bottom = 0;
-            ringHost.Add(_ring);
-            _pct = Kit.Display("", 22, Theme.Text, true);
-            _pct.style.position = Position.Absolute;
-            _pct.style.left = 0; _pct.style.right = 0; _pct.style.top = 0; _pct.style.bottom = 0;
-            _pct.style.unityTextAlign = TextAnchor.MiddleCenter;
-            ringHost.Add(_pct);
-            Kit.Tip(ringHost, RingTip);
-            Add(ringHost);
-
-            _info = new VisualElement();
-            _info.style.flexGrow = 1;
-            _info.style.flexShrink = 1;
-            _info.style.marginLeft = Theme.T.Pad;
-            _info.style.minWidth = 0;
-            _caps = Kit.Caps("Bay " + (index + 1));
-            _info.Add(_caps);
-            _title = Kit.Display("", 20, Theme.Text, true);
-            _title.style.marginTop = 2;
+            style.flexShrink = 1; style.flexGrow = 1; style.flexBasis = 0;
+            style.minWidth = 0;
+            style.maxWidth = Layout.Compact ? 300 : 380;
+            style.marginRight = t.Gap;
+            style.paddingLeft = 4; style.paddingRight = 6;
+            _ring = new ResearchRing(height - 8);
+            Add(_ring);
+            var words = new VisualElement();
+            words.pickingMode = PickingMode.Ignore;
+            words.style.flexShrink = 1; words.style.flexGrow = 1; words.style.minWidth = 0;
+            words.style.marginLeft = 6;
+            _title = Kit.Display("", Theme.FsSmall, Theme.Text, true);
             _title.style.whiteSpace = WhiteSpace.NoWrap;
             _title.style.overflow = Overflow.Hidden;
             _title.style.textOverflow = TextOverflow.Ellipsis;
-            _info.Add(_title);
-            _line1 = Kit.Text("", Theme.FsSmall, Theme.TextDim);
-            _line1.style.marginTop = 4;
-            Kit.Tip(_line1, RateTip);
-            _info.Add(_line1);
-            _line2 = Kit.Text("", Theme.FsSmall, Theme.TextDim);
-            Kit.Tip(_line2, EtaTip);
-            _info.Add(_line2);
-            _idleHint = Kit.Text("", Theme.FsSmall, Theme.TextDim);
-            _idleHint.style.marginTop = 4;
-            _info.Add(_idleHint);
+            _title.AddToClassList("df-ellipsis");
+            words.Add(_title);
+            _weeks = new VisualElement();
+            _weeks.style.flexDirection = FlexDirection.Row;
+            _weeks.style.alignItems = Align.Center;
+            _weeks.Add(Kit.Pic("icons/stat_time", 18));
+            _weeksText = Kit.Display("", Theme.FsSmall, Theme.Text);
+            _weeksText.style.marginLeft = 4;
+            _weeksText.style.whiteSpace = WhiteSpace.NoWrap;
+            _weeks.Add(_weeksText);
+            words.Add(_weeks);
+            Add(words);
+            _pick = Kit.Button("Pick", onPick, Kit.BtnKind.Primary);
+            _pick.name = "desk-pick";
+            _pick.style.flexShrink = 0;
+            _pick.RegisterCallback<ClickEvent>(e => e.StopPropagation());   // the desk around it has a tap of its own
+            Add(_pick);
+            Kit.Click(this, () => { if (Bay != null && Bay.Track < 0) onPick(); else onOpen(); });
+        }
 
+        private Bay Bay { get { var g = Session.G; return g != null && _index < g.S.Bays.Count ? g.S.Bays[_index] : null; } }
+
+        /// <summary>A step was finished here this week: the gift stays on the desk until the next one starts.</summary>
+        public void MarkDone() { _done = true; }
+
+        /// <summary>One amber button at a time: Pick steps back while the drawer shows Start.</summary>
+        public void Quiet(bool quiet) { _quiet = quiet; _pick.EnableInClassList("df-btn--primary", !quiet); }
+
+        public void Apply(ResearchModel.BaySim sim, bool canPick)
+        {
+            var bay = Bay;
+            if (bay == null) return;
+            bool idle = bay.Track < 0;
+            if (!idle) _done = false;
+            var td = idle ? null : Defs.Tier((TrackId)bay.Track, bay.Tier);
+            _ring.Set(bay.Track, bay.Tier, td != null && td.Rp > 0 ? (float)(bay.RpDone / td.Rp) : 0, _done);
+            _title.text = idle ? "Free desk" : ResearchModel.PlainName((TrackId)bay.Track, bay.Tier);
+            _pick.style.display = idle && canPick ? DisplayStyle.Flex : DisplayStyle.None;
+            _weeks.style.display = idle ? DisplayStyle.None : DisplayStyle.Flex;
+            int eta = !idle && sim != null && _index < sim.Eta.Length ? sim.Eta[_index] : -1;
+            _weeksText.text = eta > 0 ? eta + (eta == 1 ? " week" : " weeks") : "stuck";
+            // a short desk (two of them on the smallest phones) shows the empty desk and Pick, no words
+            _title.style.display = idle && canPick && layout.width > 1 && layout.width < 170 ? DisplayStyle.None : DisplayStyle.Flex;
+            Quiet(_quiet);
+        }
+    }
+
+    /// <summary>A desk in the desks sheet: the ring, weeks left, points, the pace (slow, normal, fast) and Stop.</summary>
+    public sealed class ResearchBayCard : VisualElement
+    {
+        private static readonly string[] Pace = { "Slow", "Normal", "Fast" };
+        private readonly int _index;
+        private readonly Shell _shell;
+        private readonly ResearchRing _ring;
+        private readonly Label _title;
+        private readonly VisualElement _figures, _controls;
+        private readonly Kit.StatPill _weeks, _points, _rate;
+        private readonly Button[] _prio = new Button[3];
+        private ResearchModel.BaySim _sim;
+
+        private static Game G { get { return Session.G; } }
+        private Bay Bay { get { return G != null && _index < G.S.Bays.Count ? G.S.Bays[_index] : null; } }
+
+        public ResearchBayCard(int index, Shell shell)
+        {
+            _index = index;
+            _shell = shell;
+            var t = Theme.T;
+            AddToClassList("df-card");
+            Kit.Pad(this, t.CardPad - 2);
+            Kit.Radius(this, t.Radius);
+            style.flexDirection = FlexDirection.Row;
+            style.alignItems = Align.Center;
+            style.flexShrink = 0;
+            _ring = new ResearchRing(Layout.Compact ? 96 : 120);
+            Add(_ring);
+            var info = new VisualElement();
+            info.style.flexGrow = 1; info.style.flexShrink = 1; info.style.minWidth = 0;
+            info.style.marginLeft = t.Pad;
+            _title = Kit.Display("", Theme.FsBig, Theme.Text, true);
+            info.Add(_title);
+            _figures = new VisualElement();
+            _figures.style.flexDirection = FlexDirection.Row;
+            _figures.style.flexWrap = Wrap.Wrap;
+            _weeks = Fig("icons/stat_time", () => "Weeks left with today's team and paces. When another desk finishes, its points move here and this gets shorter.");
+            _points = Fig("icons/rp", () => "Research points done and needed. One desk uses at most a third of a step in a week, so every step takes 3 weeks or more.");
+            _rate = Fig("icons/stat_profit", RateTip);
+            info.Add(_figures);
             _controls = new VisualElement();
             _controls.style.flexDirection = FlexDirection.Row;
-            _controls.style.alignItems = Align.Center;
-            _controls.style.marginTop = Theme.Sp(10);
             _controls.style.flexWrap = Wrap.Wrap;
+            _controls.style.marginTop = t.GapS;
             var seg = new VisualElement();
             seg.AddToClassList("df-seg");
             seg.style.flexDirection = FlexDirection.Row;
+            seg.style.marginRight = t.Pad;
             for (int i = 0; i < 3; i++)
             {
                 int p = i;
-                var b = Kit.Button(ResearchModel.PriorityNames[i], () => SetPriority(p), Kit.BtnKind.Normal, true);
-                b.style.marginRight = Layout.Wide ? 4 : 0;
-                b.style.paddingLeft = b.style.paddingRight = 10;
-                Kit.Tip(b, () => PriorityTip(p));
+                var b = Kit.Button(Pace[i], () => { if (G == null) return; G.SetBayPriority(_index, p); Session.Changed(); }, Kit.BtnKind.Normal, true);
+                b.style.marginRight = 4;
+                Kit.Tip(b, () => PaceTip(p));
                 _prio[i] = b;
                 seg.Add(b);
             }
             _controls.Add(seg);
-            _controls.Add(Kit.Spacer());
-            var cancel = Kit.Button("Cancel", ConfirmCancel, Kit.BtnKind.Danger, true);
-            Kit.Tip(cancel, () =>
-            {
-                var bay = Bay;
-                return bay == null || bay.Track < 0 ? "" : "Stop this project and get " + Game.Money(bay.CashPaid * 0.5) + " back (half of the " + Game.Money(bay.CashPaid) + " paid).";
-            });
-            _controls.Add(cancel);
-            _info.Add(_controls);
-            Add(_info);
+            var stop = Kit.ActionButton("Stop", "icons/act_remove", ConfirmCancel);
+            stop.name = "desk-stop";
+            _controls.Add(stop);
+            info.Add(_controls);
+            Add(info);
         }
 
-        private Bay Bay { get { return G != null && _index < G.S.Bays.Count ? G.S.Bays[_index] : null; } }
-
-        private ResearchModel.BaySim _sim;
+        private Kit.StatPill Fig(string key, Func<string> tip)
+        {
+            var s = new Kit.StatPill(key, "", tip);
+            s.style.minHeight = Theme.T.MinTarget;
+            s.style.marginRight = Theme.T.Pad;
+            _figures.Add(s);
+            return s;
+        }
 
         public void Apply(ResearchModel.BaySim sim)
         {
@@ -125,230 +227,108 @@ namespace DeviceForge.Client.Screens
             var bay = Bay;
             if (bay == null) return;
             bool idle = bay.Track < 0;
-            if (idle != _idle || _lastTrack == -2) SetIdle(idle);
-            _idle = idle;
-            if (idle)
-            {
-                _caps.text = ("Bay " + (_index + 1) + " · idle").ToUpperInvariant();
-                _caps.style.color = Theme.Warn;
-                _title.text = "Idle: RP is being lost";
-                _title.style.color = Theme.Warn;
-                double rp = G.RpPerWeek();
-                _line1.text = rp.ToString("0.0") + " RP a week goes nowhere until this bay has a project.";
-                _line2.text = "";
-                _idleHint.text = _inSheet ? "" : Layout.Touch ? "Tap a bright tile, then Start." : "Click a bright tile below to start one.";
-                _pct.text = "—";
-                _pct.style.color = Theme.Warn;
-                _ring.Color = Theme.Warn;
-                _ring.Track = ResearchModel.A(Theme.Warn, 0.18f);
-                AnimateRing(0);
-                _lastTrack = -1;
-                return;
-            }
-            var t = (TrackId)bay.Track;
-            var td = Defs.Tier(t, bay.Tier);
-            var tc = ResearchModel.TrackColor(t);
-            _caps.text = ("Bay " + (_index + 1) + " · " + ResearchModel.PriorityNames[bay.Priority] + " priority").ToUpperInvariant();
-            _caps.style.color = Theme.TextDim;
-            _title.text = Defs.Track(t).Name + " · " + td.Name;
-            _title.style.color = Theme.Text;
-            double take = sim != null && _index < sim.FirstWeek.Length ? sim.FirstWeek[_index] : 0;
-            int eta = sim != null && _index < sim.Eta.Length ? sim.Eta[_index] : -1;
-            _line1.text = bay.RpDone.ToString("0") + " of " + td.Rp + " RP · " + take.ToString("0.0") + " RP/wk here";
-            _line2.text = eta > 0 ? "Done in about " + ResearchModel.Weeks(eta) + " (" + Game.DateString(G.S.Week + eta) + ")" : "Stalled: no RP is reaching this bay";
-            _line2.style.color = eta > 0 ? Theme.Text : Theme.Warn;
-            _idleHint.text = "";
-            float v = td.Rp > 0 ? (float)(bay.RpDone / td.Rp) : 0;
-            _pct.text = (v * 100).ToString("0") + "%";
-            _pct.style.color = Theme.Text;
-            _ring.Color = tc;
-            _ring.Track = Theme.Hairline;
-            if (_lastTrack != bay.Track || _lastTier != bay.Tier) _shownRing = 0;
-            AnimateRing(v);
-            _lastTrack = bay.Track; _lastTier = bay.Tier;
+            _controls.style.display = _figures.style.display = idle ? DisplayStyle.None : DisplayStyle.Flex;
+            var td = idle ? null : Defs.Tier((TrackId)bay.Track, bay.Tier);
+            _ring.Set(bay.Track, bay.Tier, td != null && td.Rp > 0 ? (float)(bay.RpDone / td.Rp) : 0);
+            _title.text = idle ? "Free desk" : ResearchModel.PlainName((TrackId)bay.Track, bay.Tier);
+            if (idle) return;
+            int eta = _index < sim.Eta.Length ? sim.Eta[_index] : -1;
+            _weeks.Set(eta > 0 ? eta + " wk" : "stuck");
+            _points.Set(bay.RpDone.ToString("0") + " / " + td.Rp);
+            _rate.Set("+" + (_index < sim.FirstWeek.Length ? sim.FirstWeek[_index] : 0).ToString("0.0") + " / wk");
             for (int i = 0; i < 3; i++) _prio[i].EnableInClassList("df-btn--selected", i == bay.Priority);
-        }
-
-        private void SetIdle(bool idle)
-        {
-            _controls.style.display = idle ? DisplayStyle.None : DisplayStyle.Flex;
-            _breathe?.Pause();
-            _breathe = null;
-            if (idle)
-            {
-                _breathe = schedule.Execute(() =>
-                {
-                    float k = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2.6f);
-                    Kit.Border(this, ResearchModel.A(Theme.Warn, Tween.ReduceMotion ? 0.6f : 0.25f + 0.5f * k));
-                }).Every(33);
-                style.backgroundColor = ResearchModel.A(Theme.Warn, 0.05f);
-            }
-            else
-            {
-                Kit.Border(this, Theme.Hairline);
-                style.backgroundColor = Theme.Panel;
-                Tween.PopIn(_info, 0.3f);
-            }
-        }
-
-        private void AnimateRing(float to)
-        {
-            if (_shownRing < 0) { _shownRing = to; _ring.Value = to; _ring.Redraw(); return; }
-            float from = _shownRing;
-            _shownRing = to;
-            if (Mathf.Abs(from - to) < 0.0005f) { _ring.Value = to; _ring.Redraw(); return; }
-            Tween.To(0.7f, k => { _ring.Value = Mathf.Lerp(from, to, k); _ring.Redraw(); }, Tween.OutCubic, null, 0, _ring);
-        }
-
-        private void SetPriority(int p)
-        {
-            if (G == null) return;
-            G.SetBayPriority(_index, p);
-            Session.Changed();
         }
 
         private void ConfirmCancel()
         {
             var bay = Bay;
             if (bay == null || bay.Track < 0) return;
-            var t = (TrackId)bay.Track;
-            var td = Defs.Tier(t, bay.Tier);
             int track = bay.Track, tier = bay.Tier;
-            // a small confirm: an Alert on every class (LAYOUT §4.9), the commit (danger) on the right
-            _shell.Alert("Stop " + Defs.Track(t).Name + " " + td.Name + "?",
-                "You get " + Game.Money(G.CancelRefund(_index)) + " back, half of the " + Game.Money(bay.CashPaid) + " paid at the start. The " + bay.RpDone.ToString("0") + " RP already put into it is kept: starting this tier again resumes from there. The bay goes idle.",
-                "Cancel project", () =>
-            {
-                var b = Bay;
-                if (b == null || b.Track != track || b.Tier != tier) return;
-                double back = G.CancelRefund(_index), kept = b.RpDone;
-                G.CancelResearch(_index);
-                Sfx.Thump();
-                _shell.Toast(Defs.Track(t).Name + " " + td.Name + " paused. " + Game.Money(back) + " refunded" + (kept > 0 ? ", " + kept.ToString("0") + " RP kept." : "."), Theme.Warn, IconKind.Flask);
-                Session.Changed();
-            }, "Keep researching", true);
-        }
-
-        // ---------------------------------------------------------------- tips
-
-        private string RingTip()
-        {
-            var bay = Bay;
-            if (bay == null) return "";
-            if (bay.Track < 0) return "This bay has no project. Research points only count in a bay with a project; the rest of the week's RP is lost.";
-            var td = Defs.Tier((TrackId)bay.Track, bay.Tier);
-            return bay.RpDone.ToString("0.0") + " of " + td.Rp + " RP done. A project takes at most a third of its RP in one week, so every tier takes 3 weeks or more.";
+            string what = ResearchModel.PlainName((TrackId)track, tier);
+            _shell.Alert("Stop " + what + "?",
+                "You get " + Game.Money(G.CancelRefund(_index)) + " back, half of what you paid. The " + bay.RpDone.ToString("0") + " points already done are kept.",
+                "Stop it", () =>
+                {
+                    var b = Bay;
+                    if (b == null || b.Track != track || b.Tier != tier) return;
+                    double back = G.CancelRefund(_index);
+                    G.CancelResearch(_index);
+                    Sfx.Thump();
+                    _shell.Toast(what + " stopped: " + Game.Money(back) + " back", Theme.Warn, "research/bay_idle");
+                    Session.Changed();
+                }, "Keep going", true);
         }
 
         private string RateTip()
         {
             var bay = Bay;
-            if (bay == null || bay.Track < 0 || _sim == null || G == null) return "";
-            var td = Defs.Tier((TrackId)bay.Track, bay.Tier);
+            if (bay == null || bay.Track < 0 || _sim == null) return "";
+            double cap = Defs.Tier((TrackId)bay.Track, bay.Tier).Rp / 3.0;
             double take = _index < _sim.FirstWeek.Length ? _sim.FirstWeek[_index] : 0;
-            double cap = td.Rp / 3.0;
-            string s = "Next week this bay gets " + take.ToString("0.0") + " of the " + _sim.Pool.ToString("0.0") + " RP made. Bays split RP by priority: High 50%, Normal 30%, Low 20%, scaled to the bays that are busy.";
-            if (take >= cap - 0.05) s += " It is at its cap of " + cap.ToString("0.0") + " RP a week (a third of " + td.Rp + "); the excess spills to other bays.";
-            return s;
+            return "Next week this desk gets " + take.ToString("0.0") + " of the " + _sim.Pool.ToString("0.0") + " points made. The desks share by pace: fast 50, normal 30, slow 20."
+                + (take >= cap - 0.05 ? " It is at its limit of " + cap.ToString("0.0") + " a week; the rest goes to other desks." : "");
         }
 
-        private string EtaTip()
-        {
-            var bay = Bay;
-            if (bay == null || bay.Track < 0) return "";
-            return "Assumes today's RP a week and priorities stay as they are. When another bay finishes, its share moves here and this ETA shortens.";
-        }
-
-        private string PriorityTip(int p)
+        private string PaceTip(int p)
         {
             if (G == null) return "";
-            double wsum = 0;
+            double sum = 0;
             int busy = 0;
             for (int i = 0; i < G.S.Bays.Count; i++)
             {
                 var b = G.S.Bays[i];
                 if (b.Track < 0) continue;
                 busy++;
-                wsum += ResearchModel.PriorityWeights[i == _index ? p : b.Priority];
+                sum += ResearchModel.PriorityWeights[i == _index ? p : b.Priority];
             }
-            double share = wsum > 0 ? ResearchModel.PriorityWeights[p] / wsum : 1;
-            string w = p == 2 ? "50%" : p == 1 ? "30%" : "20%";
-            if (busy <= 1) return ResearchModel.PriorityNames[p] + " priority (weight " + w + "). With one busy bay it gets all the RP up to its weekly cap, whatever the priority.";
-            return ResearchModel.PriorityNames[p] + " priority (weight " + w + "): this bay would get " + (share * 100).ToString("0") + "% of the RP split.";
+            if (busy <= 1) return Pace[p] + ": with one busy desk it gets all the points anyway.";
+            return Pace[p] + ": this desk would get " + (ResearchModel.PriorityWeights[p] / sum * 100).ToString("0") + "% of the points.";
         }
     }
 
-    /// <summary>The RP generation card: RP a week and every factor of §6.4.</summary>
+    /// <summary>Where research points come from: the total, then people, skill, mood, lab and chief, each as a picture line.</summary>
     public sealed class ResearchRpCard : VisualElement
     {
-        private readonly Label _total, _lost;
+        private readonly Label _total, _lost, _next;
+        private readonly VisualElement _lostRow;
         private readonly Label[] _vals = new Label[5];
-        private readonly Label[] _keys = new Label[5];
-        private readonly Label _next;
         private double _shown = -1;
         private ResearchModel.BaySim _sim;
         private static Game G { get { return Session.G; } }
 
-        /// <param name="fill">In a sheet: take the width given instead of the strip's fixed width.</param>
-        public ResearchRpCard(bool fill = false)
+        public ResearchRpCard()
         {
-            AddToClassList("df-card");
-            Kit.Pad(this, Layout.Wide ? 16 : Theme.T.CardPad);
-            Kit.Radius(this, Theme.T.Radius);
-            if (fill) style.flexGrow = 1;
-            else style.width = Layout.Wide ? 420 : 340;
-            style.flexShrink = 0;
-            style.marginRight = fill ? 0 : Layout.Wide ? 12 : Theme.T.Gap;
+            var t = Theme.T;
             style.flexDirection = FlexDirection.Row;
-
-            var left = new VisualElement();
-            left.style.width = Layout.Wide ? 150 : fill ? 150 : 132;
+            style.flexShrink = 0;
+            var left = Kit.Card();
+            left.style.alignItems = Align.Center;
+            left.style.justifyContent = Justify.Center;
+            left.style.width = Layout.Compact ? 170 : 220;
             left.style.flexShrink = 0;
-            left.Add(Kit.Caps("RP a week"));
-            var row = new VisualElement();
-            row.style.flexDirection = FlexDirection.Row;
-            row.style.alignItems = Align.Center;
-            row.style.marginTop = 6;
-            row.style.flexShrink = 0;   // the card is shorter than its neighbour's content: never squash the number
-            row.Add(new Icon(IconKind.Flask, 22, Theme.Teal));
-            _total = Kit.Display("", 34, Theme.Teal, true);
-            _total.style.marginLeft = 6;
-            row.Add(_total);
-            left.Add(row);
-            Kit.Tip(row, () => "RP a week = 4 × heads^0.55 × (0.5 + 0.1 × skill) × morale × (1 + 0.05 × lab level), ×1.10 with a Chief Engineer. " + (Layout.Touch ? "Tap each line for its part." : "Hover each line for its part."));
-            _lost = Kit.Text("", Theme.FsTiny, Theme.Warn);
-            _lost.style.marginTop = 6;
-            _lost.style.flexShrink = 0;
-            Kit.Tip(_lost, LostTip);
-            left.Add(_lost);
-            _next = Kit.Text("", Theme.FsTiny, Theme.TextDim);
-            _next.style.marginTop = 4;
-            _next.style.flexShrink = 0;
-            Kit.Tip(_next, () => "Headcount has diminishing returns (heads^0.55): each engineer adds a little less than the last. Hire on the Company screen.");
-            left.Add(_next);
+            left.style.marginRight = t.Gap;
+            left.Add(Kit.Pic("icons/rp", Layout.Compact ? 72 : 96));
+            _total = Kit.Display("", Theme.FsTitle, Theme.Text, true);
+            left.Add(_total);
+            left.Add(Kit.Dim("each week"));
+            _lostRow = Kit.Chip("icons/state_warn", "", Theme.Warn);
+            _lost = _lostRow.Q<Label>("text");
+            _lostRow.style.marginTop = 6;
+            left.Add(_lostRow);
+            var next = Kit.Chip("icons/nav_company", "");
+            _next = next.Q<Label>("text");
+            next.style.marginTop = 6;
+            left.Add(next);
+            Kit.Tip(left, () => LostTip() + "One more engineer would add " + ResearchModel.Breakdown(G).NextEngineer.ToString("0.0") + " a week. Hire on the Company screen.");
             Add(left);
-
             var right = new VisualElement();
-            right.style.flexGrow = 1;
-            right.style.marginLeft = Layout.Wide ? 14 : 10;
-            right.style.borderLeftWidth = 1;
-            right.style.borderLeftColor = Theme.Hairline;
-            right.style.paddingLeft = Layout.Wide ? 14 : 10;
-            string[] keys = { "Team", "Skill", "Morale", "Lab level", "Chief Engineer" };
+            right.style.flexGrow = 1; right.style.flexShrink = 1; right.style.minWidth = 0;
+            string[] keys = { "icons/nav_company", "icons/fx_skill", "icons/fx_morale", ArtKeys.LabLevel(Math.Max(1, G.S.LabLevel)), "people/seat_empty" };
+            string[] words = { "People", "Skill", "Mood", "Lab", "Chief" };
             for (int i = 0; i < 5; i++)
             {
                 int idx = i;
-                var r = new VisualElement();
-                r.style.flexDirection = FlexDirection.Row;
-                r.style.alignItems = Align.Center;
-                r.style.height = fill && Layout.Touch ? 36 : Layout.Compact ? 26 : 23;   // a sheet has the room for finger-sized rows
-                _keys[i] = Kit.Text(keys[i], Theme.FsTiny, Theme.TextDim);
-                r.Add(_keys[i]);
-                r.Add(Kit.Spacer());
-                _vals[i] = Kit.Display("", 14, Theme.Text);
-                r.Add(_vals[i]);
-                Kit.Tip(r, () => LineTip(idx));
-                right.Add(r);
+                right.Add(DeskUi.PicLine(keys[i], words[i], out _vals[i], () => LineTip(idx)));
             }
             Add(right);
         }
@@ -361,127 +341,94 @@ namespace DeviceForge.Client.Screens
             if (_shown < 0) _total.text = b.Total.ToString("0.0");
             else if (Math.Abs(_shown - b.Total) > 0.01) Tween.Count(_total, _shown, b.Total, v => v.ToString("0.0"), _total);
             _shown = b.Total;
-            _keys[0].text = "Team · " + b.Heads + (b.Heads == 1 ? " head" : " heads");
-            _vals[0].text = b.Base.ToString("0.00") + " RP";
-            _keys[1].text = "Skill · " + G.S.Skill.ToString("0.0");
+            _vals[0].text = b.Heads + "  =  " + b.Base.ToString("0.0");
             _vals[1].text = "×" + b.SkillF.ToString("0.00");
-            _keys[2].text = "Morale" + (b.Crunch ? " · crunch" : "");
             _vals[2].text = "×" + b.Morale.ToString("0.00");
             _vals[2].style.color = b.Morale < 0.995 ? Theme.Warn : b.Morale > 1.005 ? Theme.Lime : Theme.Text;
-            _keys[3].text = "Lab level · " + G.S.LabLevel;
             _vals[3].text = "×" + b.LabF.ToString("0.00");
-            _keys[4].text = "Chief Engineer";
             _vals[4].text = b.Chief ? "×1.10" : "none";
-            _vals[4].style.color = b.Chief ? Theme.Lime : Theme.TextFaint;
-            if (sim != null && sim.Lost > 0.05)
-            {
-                _lost.text = sim.Lost.ToString("0.0") + " RP lost next week";
-                _lost.style.display = DisplayStyle.Flex;
-            }
-            else _lost.style.display = DisplayStyle.None;
-            _next.text = b.AtCap ? "Staff at the " + G.Facility.Name + "'s cap" : "Next hire: " + Kit.Signed(b.NextEngineer, "0.0") + " RP/wk";
+            bool lost = sim != null && sim.Lost > 0.05;
+            _lostRow.style.display = lost ? DisplayStyle.Flex : DisplayStyle.None;
+            if (lost) _lost.text = sim.Lost.ToString("0.0") + " wasted";
+            _next.text = b.AtCap ? "Full" : "+" + b.NextEngineer.ToString("0.0");
         }
 
         private string LostTip()
         {
-            if (_sim == null || G == null) return "";
-            bool anyBusy = false;
-            foreach (var b in G.S.Bays) if (b.Track >= 0) anyBusy = true;
-            if (!anyBusy) return "No bay has a project, so all " + _sim.Pool.ToString("0.0") + " RP made next week is lost. Start a project.";
-            return "Every busy bay is at its weekly cap (a third of its project's RP), so " + _sim.Lost.ToString("0.0") + " RP has nowhere to go. Start a project in a free bay to use it.";
+            if (_sim == null || _sim.Lost <= 0.05) return "";
+            foreach (var b in G.S.Bays) if (b.Track >= 0) return _sim.Lost.ToString("0.0") + " points have nowhere to go next week: the busy desks are at their limit. ";
+            return "No desk is busy, so all " + _sim.Pool.ToString("0.0") + " points are wasted next week. ";
         }
 
-        private string LineTip(int i)
+        private static string LineTip(int i)
         {
             if (G == null) return "";
             var b = ResearchModel.Breakdown(G);
             switch (i)
             {
-                case 0: return "4 × heads^0.55 = 4 × " + b.Heads + "^0.55 = " + b.Base.ToString("0.00") + ". Heads are your " + G.S.Engineers + " engineers plus you, the founder. Leads are not counted here.";
-                case 1: return "Pool skill " + G.S.Skill.ToString("0.0") + " (head-weighted average, 1 to 10): 0.5 + 0.1 × skill = ×" + b.SkillF.ToString("0.00") + ". New hires this year join at skill " + Math.Min(10, 4 + 0.1 * (G.Year - Defs.StartYear)).ToString("0.0") + ".";
-                case 2: return "Morale runs 0.7 to 1.1 and drifts back toward 1.0 by 1% a week." + (b.Crunch ? " Crunch takes 0.10 off for " + G.S.CrunchWeeks + " more weeks." : "") + " Awards and products rated 8 or more lift it.";
-                case 3: return "Lab level " + G.S.LabLevel + ": +5% RP per level. The next level costs " + Game.Money(Defs.LabCost(G.S.LabLevel)) + " (Company screen); this facility allows up to level " + (2 * G.S.Facility + 2) + ".";
-                default: return b.Chief ? "Your Chief Engineer adds 10% to RP a week (and a small bonus on every axis)." : "No Chief Engineer. Hiring one adds 10% to RP a week (Company screen).";
+                case 0: return "Your " + G.S.Engineers + " engineers and you: 4 × " + b.Heads + "^0.55 = " + b.Base.ToString("0.00") + ". Each new person adds a little less than the one before.";
+                case 1: return "Average skill " + G.S.Skill.ToString("0.0") + " of 10: 0.5 + 0.1 × skill.";
+                case 2: return "Mood runs from 0.7 to 1.1 and drifts back to 1.0." + (b.Crunch ? " Overtime takes 0.10 off for " + G.S.CrunchWeeks + " more weeks." : "") + " Trophies and phones rated 8 or more lift it.";
+                case 3: return "Lab level " + G.S.LabLevel + ": 5% more per level. The next one costs " + Game.Money(Defs.LabCost(G.S.LabLevel)) + " on the Company screen.";
+                default: return b.Chief ? "Your Chief Engineer adds 10%." : "No Chief Engineer yet. One adds 10%.";
             }
         }
     }
 
-    /// <summary>The focus surcharge meter (§6.5): each track's share of the last 52 weeks' research cash against a fair share.</summary>
+    /// <summary>Balance between the six tracks: each one's share of the last year's research money against a fair share.</summary>
     public sealed class ResearchFocusCard : VisualElement
     {
         private readonly Kit.Bar[] _bars = new Kit.Bar[6];
-        private readonly Label[] _share = new Label[6];
         private readonly Label[] _sur = new Label[6];
-        private readonly Label _caption;
-        private readonly bool _short;   // the narrow tablet card: the total is in the tip
         private static Game G { get { return Session.G; } }
 
-        /// <param name="fill">In a sheet: as tall as its rows (never squashed), with taller rows for a finger.</param>
-        public ResearchFocusCard(bool fill = false)
+        public ResearchFocusCard()
         {
-            AddToClassList("df-card");
-            Kit.Pad(this, Layout.Wide ? 14 : Theme.T.CardPad);
-            Kit.Radius(this, Theme.T.Radius);
-            if (fill) style.flexShrink = 0;   // a zero basis here would flatten the card to nothing in the sheet's column
-            else { style.flexGrow = 1; style.flexBasis = 0; }
-            style.minWidth = fill ? 0 : Layout.Wide ? 380 : 260;
-            _short = !fill && !Layout.Wide;
-            var head = new VisualElement();
-            head.style.flexDirection = FlexDirection.Row;
-            head.style.alignItems = Align.Center;
-            var cap = Kit.Caps(fill ? "Share of research cash" : "Focus surcharge");
-            cap.style.flexShrink = 0;
-            head.Add(cap);
-            head.Add(Kit.Spacer());
-            _caption = Kit.Text("", Theme.FsTiny, Theme.TextFaint);
-            _caption.style.whiteSpace = WhiteSpace.NoWrap;
-            head.Add(_caption);
-            Kit.Tip(head, () => G == null ? "" : "Research cash costs more on a track that takes more than its fair share: 1 + (share − 1 / open tracks). Share is over the last 52 weeks; open tracks are those with a tier you could start. RP is never surcharged.");
-            Add(head);
+            var t = Theme.T;
+            style.flexDirection = FlexDirection.Row;
+            style.alignItems = Align.Center;
+            style.flexShrink = 0;
+            var pic = Kit.Pic("research/surcharge", Layout.Compact ? 130 : 180);
+            pic.style.marginRight = t.Pad;
+            Add(pic);
+            var well = Kit.Well();
+            well.style.flexGrow = 1; well.style.flexShrink = 1; well.style.minWidth = 0;
             for (int i = 0; i < 6; i++)
             {
-                var t = (TrackId)i;
+                var tr = (TrackId)i;
                 var row = new VisualElement();
                 row.style.flexDirection = FlexDirection.Row;
                 row.style.alignItems = Align.Center;
-                row.style.height = fill && Layout.Touch ? 30 : Layout.Compact ? 24 : Layout.Regular ? 20 : 18;
-                row.style.marginTop = i == 0 ? 6 : 0;
-                var name = Kit.Display(Defs.Track(t).Name, 13, Theme.TextDim);
-                name.style.width = Layout.Wide ? 74 : 80;
-                row.Add(name);
-                _bars[i] = new Kit.Bar(ResearchModel.TrackColor(t), 6);
+                row.style.height = Theme.T.MinTarget;
+                row.Add(Kit.Pic(ArtKeys.Track(tr), 36));
+                _bars[i] = new Kit.Bar(ArtKeys.TrackColor(tr), 14, Theme.Hex(0x2C2950));
                 _bars[i].style.flexGrow = 1;
+                _bars[i].style.marginLeft = 8;
                 row.Add(_bars[i]);
-                _share[i] = Kit.Display("", 13, Theme.TextDim);
-                _share[i].style.width = 46;
-                _share[i].style.unityTextAlign = TextAnchor.MiddleRight;
-                row.Add(_share[i]);
-                _sur[i] = Kit.Display("", 13, Theme.Warn, true);
-                _sur[i].style.width = 52;
+                _sur[i] = Kit.Display("", Theme.Fs, Theme.Text, true);
+                _sur[i].style.width = 60;
                 _sur[i].style.unityTextAlign = TextAnchor.MiddleRight;
                 row.Add(_sur[i]);
-                Kit.Tip(row, () => G == null ? "" : ResearchModel.SurchargeLine(G, t));
-                Add(row);
+                Kit.Tip(row, () => G == null ? "" : ResearchModel.SurchargeLine(G, tr));
+                well.Add(row);
             }
+            Add(well);
         }
 
         public void Apply()
         {
             if (G == null) return;
             int open = G.OpenTracks();
-            double total = 0;
             for (int i = 0; i < 6; i++)
             {
+                double total;
                 var t = (TrackId)i;
-                double share = ResearchModel.FocusShare(G, t, out total);
-                _bars[i].SetValue((float)share);
+                _bars[i].SetValue((float)ResearchModel.FocusShare(G, t, out total));
                 _bars[i].SetMarker(1f / open);
-                _share[i].text = total > 0 ? (share * 100).ToString("0") + "%" : "—";
                 double sur = G.Surcharge(t) - 1;
-                _sur[i].text = sur > 0.0005 ? "+" + (sur * 100).ToString("0") + "%" : "0%";
-                _sur[i].style.color = sur > 0.0005 ? Theme.Warn : Theme.TextFaint;
+                _sur[i].text = sur > 0.0005 ? "+" + (sur * 100).ToString("0") + "%" : "+0%";
+                _sur[i].style.color = sur > 0.0005 ? Theme.Warn : Theme.TextDim;
             }
-            _caption.text = total > 0 && _short ? "fair share " + (100.0 / open).ToString("0") + "%" : total > 0 ? Game.Money(total) + " in 52 wks · fair share " + (100.0 / open).ToString("0") + "%" : "Nothing spent yet";
         }
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using DeviceForge.Client.App;
+using DeviceForge.Client.Tutorial;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
 using UnityEngine;
@@ -9,11 +10,10 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.SetPieces
 {
     /// <summary>
-    /// Moment 2, Launch (GAME_DESIGN §13.3; 8 s the first time per venue, 2.5 s after). The slice's venue is
-    /// the garage stage: lights down, a spotlight and a pedestal; the device rises; three callouts draw
-    /// leader lines to its best parts; the price counter rolls down from the top of the band and locks with
-    /// a thump; the hype meter fills; "On sale now". Then the Review reveal plays on the same stage.
-    /// Only the player's launches get the show; rival launches stay toasts.
+    /// Moment 2, Launch (docs/VISUAL.md §3.10; about 6 s the first time per venue, 2.5 s after): the curtain opens on the
+    /// venue's stage, the phone stands on its plinth, its best parts pop up as pictures, the price counts down and locks,
+    /// "On sale!" and the audience jumps. Then the critics' cards on the same stage, except in the lesson, which shows them
+    /// later. Only the player's launches get the show; rival launches stay toasts.
     /// </summary>
     public static class LaunchShow
     {
@@ -30,7 +30,10 @@ namespace DeviceForge.Client.SetPieces
                 var g = Session.G;
                 var p = g != null ? g.ProductById(e.ProductId) : null;
                 if (p == null || p.Owner >= 0 || !Play(s, p.Id))
-                    s.Toast(e.Text, p != null && p.Owner >= 0 ? Theme.OwnerColor(p.Owner, 0) : Theme.Lime, IconKind.Products, () => s.Show(ScreenId.Products));
+                {
+                    bool rival = p != null && p.Owner >= 0;
+                    s.Toast(Words.Event(g, e) ?? e.Text, rival ? Theme.OwnerColor(p.Owner, 0) : Theme.Lime, rival ? ArtKeys.Boss(p.Owner) : "icons/nav_products", () => s.Show(rival ? ScreenId.Market : ScreenId.Products));
+                }
             };
             // A launch committed when stock is already in goes on sale inside the verb, outside Tick, so its
             // Launched event never reaches Flows.HandleEvents. Catch it on the next state change instead.
@@ -56,7 +59,7 @@ namespace DeviceForge.Client.SetPieces
                 if (p.Owner >= 0 || p.Review == null || p.LaunchWeek != g.S.Week || Shown.Contains(p.Id)) continue;
                 int id = p.Id;
                 Shown.Add(id);
-                _shell.Root.schedule.Execute(() => { if (!PlayNow(_shell, id)) _shell.Toast("The " + p.Name + " is on sale", Theme.Lime, IconKind.Products, () => _shell.Show(ScreenId.Products)); }).StartingIn(50);
+                _shell.Root.schedule.Execute(() => { if (!PlayNow(_shell, id)) _shell.Toast(p.Name + " is on sale!", Theme.Lime, "icons/nav_products", () => _shell.Show(ScreenId.Products)); }).StartingIn(50);
             }
         }
 
@@ -89,288 +92,202 @@ namespace DeviceForge.Client.SetPieces
 
         private static void Build(SetPieceStage st, Game g, Product p)
         {
-            bool relay = st.Relaying;
+            bool relay = st.Relaying, lesson = Lesson.Active;
             int venue = Mathf.Clamp(p.Venue, 0, Defs.Venues.Length - 1);
             st.BeginPhase("launch.v" + venue, 1);
-            bool reviewsReached = false;
+            bool reviewsReached = lesson;
             st.OnClosed = () =>
             {
                 SetPiece.RestorePreview();
                 if (!reviewsReached && p.Review != null)
-                    st.Shell.Toast("Reviews are in: the " + p.Name + " scores " + p.Review.R.ToString("0.0") + ". " + (Layout.Touch ? "Tap" : "Click") + " for the breakdown.", Theme.RatingColor(p.Review.R), IconKind.Products,
+                    st.Shell.Toast("The critics gave it " + p.Review.R.ToString("0.0"), Theme.RatingColor(p.Review.R), ArtKeys.Persona(1, p.Review.R),
                         () => { if (Flows.OpenReview != null) Flows.OpenReview(st.Shell, p.Id); });
             };
-            Action toReviews = () => { reviewsReached = true; ReviewReveal.Begin(st, g, p); };
-            // a resize mid-show jumps on to the reviews, laid out for the new size
-            st.Relayout = toReviews;
-            if (relay) { toReviews(); return; }
+            Action onward = () =>
+            {
+                if (lesson) { st.Done(); st.Close(); return; }   // the lesson sells for a few weeks first, then turns the cards
+                reviewsReached = true;
+                ReviewReveal.Begin(st, g, p);
+            };
+            // a resize mid-show jumps on, laid out for the new size
+            st.Relayout = onward;
+            if (relay) { onward(); return; }
 
+            bool first = true;
+            foreach (var q in g.S.Products) if (q.Owner < 0 && q.LaunchWeek >= 0 && q.Id != p.Id) first = false;
             var d = p.Design;
             var b = g.Evaluate(d);
             var root = st.Root;
+            var back = st.Back;
             var safe = st.Safe;
-            root.style.backgroundColor = Theme.Hex(0x08090B);
+            var scr = st.Screen;
 
-            // ---- geometry (LAYOUT §4.10). Wide / Regular: today's 1920 x 1080 composition fitted into the safe area
-            // (S = scale of the stage picture; text keeps its class tokens). Compact: device 60% of the safe height,
-            // two callouts at most 220 wide, the price under the device, the name at the bottom.
-            float W = st.W, H = st.H;
-            bool compact = st.Compact || W < 760 || H < 480;
-            float S, cx, vy, view, pedTop;
-            // the device stands on the pedestal: its base is at this fraction of the square view
+            // ---- the stage (Root coordinates: the pictures bleed under the insets)
+            var scene = new SceneArt(st, ArtKeys.VenueStage(venue), 960, 432);
+            back.Add(scene);
+            back.Add(StageKit.Shade(true, scr.y * 0.26f, 0.6f));
+            bool booth = venue == 2;
+            var spot = scene.At(0.5f, booth ? 0.858f : venue <= 1 ? 0.864f : 0.852f);
+            float plW = Mathf.Min(scr.x * 0.28f, scr.y * 0.56f), plH = plW / 2;
+            float footY = spot.y;
+            if (!booth)
+            {
+                float top = Mathf.Min(spot.y + plH * 0.06f, scr.y) - plH;
+                back.Add(StageKit.Put(Kit.Pic("scenes/set_plinth", plW, plH), spot.x - plW / 2, top));
+                footY = top + plH * 0.34f;
+            }
+            float insTop = st.ToRoot(Vector2.zero).y;
+            float nameH = Theme.T.FsHuge * 1.25f;
             float stand = SetPiece.Preview != null ? SetPiece.BaseFraction(d) : SetPiece.BodyRect(d, 1).yMax;
-            var o = Vector2.zero;   // the 1920 x 1080 frame's origin in Safe (Wide / Regular)
-            if (compact)
-            {
-                view = Mathf.Round(H * 0.64f);
-                S = view / 560f;
-                cx = W / 2;
-                vy = Mathf.Max(Theme.T.FsTiny + Theme.T.FsHuge * 1.15f + 6, H * 0.13f);
-                pedTop = vy + view * stand - 4 * S;
-            }
-            else
-            {
-                S = Mathf.Min(W / 1920f, H / 1080f);
-                o = new Vector2((W - 1920 * S) / 2, (H - 1080 * S) / 2);
-                view = 560 * S;
-                cx = o.x + 960 * S;
-                pedTop = o.y + 760 * S;
-                vy = pedTop - view * stand + 4 * S;
-            }
-            Func<float, float, Vector2> F = (x, y) => new Vector2(o.x + x * S, o.y + y * S);
+            float view = Mathf.Min((footY - insTop - nameH) / (stand - 0.07f), scr.x * 0.46f);
+            var devBox = SetPiece.Abs(spot.x - view / 2, footY - view * stand, view, view);
+            devBox.Add(SetPiece.DeviceView(d, view, -24, false));
+            var glow = new SetPiece.Glow { Color = Theme.Hex(0xFFE6B3), Strength = 0.5f };
+            glow.style.position = Position.Absolute;
+            glow.style.left = spot.x - view * 0.8f; glow.style.top = footY - view * 1.3f; glow.style.width = view * 1.6f; glow.style.height = view * 1.6f;
+            back.Add(glow);
+            back.Add(devBox);
 
-            var scene = new LaunchGarage { Lights = 1, Spot = 0, S = S, Ped = st.ToRoot(new Vector2(cx, pedTop)) };
-            scene.style.position = Position.Absolute;
-            scene.style.left = 0; scene.style.right = 0; scene.style.top = 0; scene.style.bottom = 0;
-            st.Back.Add(scene);
-            // the pool of light on the floor (a smooth glow, no rings)
-            var poolC = st.ToRoot(new Vector2(cx, pedTop + 40 * S));
-            var pool = new SetPiece.Glow { Color = Theme.Hex(0xFFE6B3), Strength = 0 };
-            var poolBox = SetPiece.Abs(poolC.x - 380 * S, poolC.y - 70 * S, 760 * S, 140 * S);
-            pool.style.flexGrow = 1;
-            poolBox.Add(pool);
-            st.Back.Add(poolBox);
-            Action<float> spot = v => { scene.Spot = v; scene.Redraw(); pool.Strength = 0.42f * v; };
+            int[] crowds = { 5, 7, 9, 12, 14 };
+            float head = Mathf.Clamp(scr.y * 0.24f, 80, 190);
+            var crowd = new Crowd(scr.x, head, Mathf.Min(crowds[venue], Mathf.Max(5, (int)(scr.x / (head * 0.78f)))), p.Id);
+            back.Add(crowd);
 
-            // the device above the pedestal
-            var devBox = SetPiece.Abs(cx - view / 2, vy, view, view);
-            var device = SetPiece.DeviceView(d, view, -24, false);
-            devBox.Add(device);
-            safe.Add(devBox);
+            // ---- the name on top
+            var name = SetPiece.Headline(p.Name, Theme.FsHuge, Theme.Text);
+            name.style.whiteSpace = WhiteSpace.NoWrap;
+            var nameBox = SetPiece.Centered(name, 0, st.SkipReserve);
+            safe.Add(nameBox);
 
-            // callouts to the best parts: three on Wide / Regular, two on Compact (one each side)
-            int count = compact ? 2 : 3;
-            var best = BestAxes(p, count);
-            var leaders = new LaunchLeaders { Elbow = Mathf.Max(24, 60 * S) };
-            leaders.style.position = Position.Absolute;
-            leaders.style.left = 0; leaders.style.right = 0; leaders.style.top = 0; leaders.style.bottom = 0;
-            safe.Add(leaders);
-            var body = SetPiece.BodyRect(d, view);
+            // ---- left: its best parts as pictures; right: the price and who hears of it
+            float cx = spot.x - st.ToRoot(Vector2.zero).x;   // the phone's middle in Safe
+            float bodyHalf = view * 0.3f;
+            float sideW = Mathf.Max(120, Mathf.Min(cx - bodyHalf - 16, st.W * 0.3f));
+            float sideTop = nameH + (st.H - nameH) * (st.Compact ? 0.02f : 0.16f);
+            var left = new VisualElement { pickingMode = PickingMode.Ignore };
+            StageKit.Put(left, Mathf.Max(0, cx - bodyHalf - sideW), sideTop);
+            left.style.width = sideW;
+            left.style.alignItems = Align.FlexEnd;
+            safe.Add(left);
             var callouts = new List<VisualElement>();
-            Vector2[] ends;
-            float calloutW;
-            if (compact)
+            foreach (int k in BestAxes(p, st.Compact ? 2 : 3))
             {
-                float side = view * 0.42f + Mathf.Max(24, view * 0.12f);
-                ends = new[] { new Vector2(cx - side, vy + view * 0.34f), new Vector2(cx + side, vy + view * 0.62f) };
-                calloutW = Mathf.Min(220, cx - side - 8);
-            }
-            else
-            {
-                ends = new[] { F(500, 300), F(1420, 360), F(520, 600) };
-                calloutW = st.Wide ? 520 : 280;
-            }
-            var anchors = new Vector2[best.Length];
-            for (int i = 0; i < best.Length; i++) anchors[i] = new Vector2(cx - view / 2, vy) + Anchor(best[i], body, d, view);
-            // give each part the callout slot its leader can reach without crossing another:
-            // the right-most part goes right, the higher of the other two top-left, the lower bottom-left
-            var slotOf = new int[best.Length];
-            if (best.Length == 3)
-            {
-                int right = 0;
-                for (int i = 1; i < 3; i++) if (anchors[i].x > anchors[right].x) right = i;
-                int a = right == 0 ? 1 : 0, c2 = 3 - right - a;
-                if (anchors[c2].y < anchors[a].y) { int t = a; a = c2; c2 = t; }
-                slotOf[a] = 0; slotOf[right] = 1; slotOf[c2] = 2;
-            }
-            else if (best.Length == 2)
-            {
-                bool firstRight = anchors[0].x > anchors[1].x;
-                slotOf[0] = firstRight ? 1 : 0; slotOf[1] = firstRight ? 0 : 1;
-            }
-            else for (int i = 0; i < best.Length; i++) slotOf[i] = i;
-            for (int bi = 0; bi < best.Length; bi++)
-            {
-                int k = best[bi];
-                int i = slotOf[bi];
-                var anchor = anchors[bi];
-                bool leftSide = ends[i].x < cx;
-                leaders.Add(anchor, ends[i]);
-                var c = Callout(g, p, b, k, st.Wide, compact);
-                c.style.position = Position.Absolute;
-                c.style.top = ends[i].y - (compact ? 22 : 34);
-                c.style.maxWidth = calloutW;
-                if (leftSide) c.style.right = W - ends[i].x + 8; else c.style.left = ends[i].x + 8;
+                var c = Callout(p, b, k);
+                c.style.marginBottom = st.Compact ? 8 : 16;
                 c.style.opacity = 0;
-                safe.Add(c);
                 callouts.Add(c);
+                left.Add(c);
             }
 
-            // the price counter (FsHuge under the device; today's 112 on Wide)
-            var priceBox = new VisualElement();
-            priceBox.style.position = Position.Absolute;
-            priceBox.style.left = 0; priceBox.style.right = 0;
-            priceBox.style.top = pedTop + (LaunchGarage.PedH + 26) * S + (compact ? 2 : 6 * S);   // under the pedestal, never on it
-            priceBox.style.alignItems = Align.Center;
-            priceBox.pickingMode = PickingMode.Ignore;
-            var priceCaps = Kit.Caps("Launch price · " + Defs.BandNames[Mathf.Clamp(p.Band, 0, 2)], Theme.TextDim);
-            priceBox.Add(priceCaps);
-            var price = Kit.Display(Game.Money(p.Price), SetPiece.Fs(112, Theme.FsHuge), Theme.Text, true);
-            price.style.unityTextAlign = TextAnchor.MiddleCenter;
-            price.style.letterSpacing = st.Wide ? 2 : 1;
-            priceBox.Add(price);
-            priceBox.style.opacity = 0;
-            safe.Add(priceBox);
-            double startPrice = BandTop(p, g);
-
-            // the hype meter: bottom right of the frame (Wide / Regular), bottom left on Compact
+            var right = new VisualElement { pickingMode = PickingMode.Ignore };
+            StageKit.Put(right, Mathf.Min(st.W - sideW, cx + bodyHalf), sideTop);
+            right.style.width = sideW;
+            right.style.alignItems = Align.FlexStart;
+            safe.Add(right);
+            var tag = StageKit.Panel(st.Compact ? 8 : 14);
+            tag.style.flexDirection = FlexDirection.Row;
+            tag.style.alignItems = Align.Center;
+            tag.Add(Kit.Pic("icons/stat_price", st.Compact ? 44 : 72));
+            var price = Kit.Display(Game.Money(p.Price), Theme.FsHuge, Theme.Text, true);
+            price.style.marginLeft = 6;
+            price.style.whiteSpace = WhiteSpace.NoWrap;
+            tag.Add(price);
+            tag.style.opacity = 0;
+            Kit.Tip(tag, () => "Launch price, " + Defs.BandNames[Mathf.Clamp(p.Band, 0, 2)] + " shelf.");
+            right.Add(tag);
             var v = Defs.Venues[venue];
-            var hype = new VisualElement();
-            hype.style.position = Position.Absolute;
-            float hypeW;
-            if (compact)
-            {
-                hypeW = Mathf.Min(200, W / 2 - 80);
-                hype.style.left = 0; hype.style.bottom = 0;
-            }
-            else
-            {
-                float rightEdge = o.x + 1780 * S;
-                hypeW = Mathf.Min(440, rightEdge - (cx + 120));
-                hype.style.left = rightEdge - hypeW; hype.style.top = o.y + 820 * S;
-            }
-            hype.style.width = hypeW;
-            hype.Add(Kit.Caps(v.Name + (venue > 0 ? " · opening reach" : ""), Theme.Amber));
-            var hbar = new Kit.Bar(Theme.Amber, compact ? 8 : 10);
-            hbar.style.marginTop = Theme.Sp(10); hbar.style.marginBottom = Theme.Sp(8);
-            hype.Add(hbar);
-            var htext = Kit.Dim(venue > 0 ? "+" + (v.P * 100).ToString("0") + "% of buyers reached a week for the first 4 weeks" : "No launch event: word of mouth does the work", Theme.FsSmall);
-            if (compact) htext.style.display = DisplayStyle.None;   // the tip carries it
-            hype.Add(htext);
-            hype.pickingMode = PickingMode.Position;
-            Kit.Tip(hype, () => "Launch reach (p_launch " + v.P.ToString("0.00") + ") adds to marketing for 4 weeks" + (venue > 0 ? ": +" + (v.P * 100).ToString("0") + "% of buyers reached a week for the first 4 weeks" : "") + ". Awareness starts at " + (p.A * 100).ToString("0") + "% of " + Defs.BandNames[Mathf.Clamp(p.Band, 0, 2)] + " buyers. Bigger venues open with the Workshop and later facilities.");
-            hype.style.opacity = 0;
-            safe.Add(hype);
-            float hypeFill = Mathf.Clamp01((float)(v.P / 0.10));
-
-            // the caps line, On sale now, and the name
-            float reserve = st.SkipReserve;
-            var kicker = Kit.Caps(g.S.CompanyName + " presents", Theme.Text);   // it sits in the spotlight: dim grey would vanish
-            safe.Add(SetPiece.Centered(kicker, compact ? 0 : o.y + 60 * S, reserve));
-            var onSale = SetPiece.Headline("ON SALE NOW", SetPiece.Fs(84, compact ? Theme.FsHuge : Theme.FsGiant), Theme.Amber);
-            onSale.style.rotate = new Rotate(new Angle(-3));
-            onSale.AddToClassList("df-overlap-ok");   // tilted: only its bounding box reaches the line above
+            var reach = StageKit.Panel(6);
+            reach.style.marginTop = 8;
+            reach.Add(new Kit.StatPill("icons/stat_reach", (p.A * 100).ToString("0") + "%", null, false, st.Compact ? 28 : 40, Theme.FsBig));
+            reach.style.opacity = 0;
+            Kit.Tip(reach, () => (p.A * 100).ToString("0") + "% of " + Defs.BandNames[Mathf.Clamp(p.Band, 0, 2)] + " buyers know this phone today. "
+                + (venue > 0 ? v.Name + ": +" + (v.P * 100).ToString("0") + "% of buyers hear of it every week for 4 weeks." : "No show this time: word of mouth does the work."));
+            right.Add(reach);
+            var onSale = StageKit.Ribbon("On sale!", st.Compact ? 30 : st.Regular ? 46 : 60);
+            onSale.style.marginTop = st.Compact ? 12 : 24;
             onSale.style.opacity = 0;
-            safe.Add(SetPiece.Centered(onSale, compact ? Theme.T.FsTiny + 4 : o.y + 96 * S, reserve));
-            var name = SetPiece.Headline(p.Name.ToUpperInvariant(), SetPiece.Fs(44, Theme.FsTitle), Theme.Text);
-            name.style.opacity = 0;
-            if (compact)
-            {
-                var nw = SetPiece.Centered(name, 0, hypeW + 12);
-                nw.style.top = StyleKeyword.Auto; nw.style.bottom = 0;
-                safe.Add(nw);
-            }
-            else safe.Add(SetPiece.Centered(name, Mathf.Min(o.y + 1000 * S, H - Theme.T.FsTitle * 1.3f - 4), reserve));
-            var hint = st.SkipControl();
+            right.Add(onSale);
 
+            Curtain curtain = null;
+            if (!st.Short && !st.Reduced) { curtain = new Curtain(scr); back.Add(curtain); }
+            var hint = st.SkipControl();
+            st.OnSkip = onward;
+
+            double startPrice = BandTop(p, g);
             Action lockPrice = () =>
             {
                 Tween.Cancel(price);
                 price.text = Game.Money(p.Price);
                 Sfx.Thump();
-                Tween.Shake(priceBox, 3, 0.25f);
-                Tween.Pulse(price, 0.05f, 0.3f);
+                Kit.Haptic(HapticKind.Snap);
+                Tween.Pulse(tag, 0.12f, 0.3f);
             };
             Action rollPrice = () =>
             {
-                priceBox.style.opacity = 1;
-                Tween.FadeIn(priceBox, 0.2f);
-                float dur = st.Short ? 0.45f : 0.9f;
+                Tween.PopIn(tag, 0.25f);
                 int lastTick = -1;
-                Tween.To(dur, k =>
+                Tween.To(st.Short ? 0.45f : 0.8f, k =>
                 {
-                    double val = startPrice + (p.Price - startPrice) * k;
-                    price.text = Game.Money(Math.Round(val));
+                    price.text = Game.Money(Math.Round(startPrice + (p.Price - startPrice) * k));
                     int tick = Mathf.FloorToInt(k * 12);
                     if (tick != lastTick) { lastTick = tick; Sfx.Tick(1.3f - 0.03f * tick); }
                 }, Tween.OutExpo, st.Guard(lockPrice), 0, price);
             };
-            Action endState = () =>
+            Action sale = () =>
             {
-                scene.Lights = 0; spot(1);
-                devBox.style.opacity = 1; devBox.style.translate = new Translate(0, 0);
-                leaders.Progress = 1; leaders.Redraw();
-                foreach (var c in callouts) c.style.opacity = 1;
-                priceBox.style.opacity = 1; price.text = Game.Money(p.Price);
-                hype.style.opacity = 1; hbar.SetValue(hypeFill);
-                onSale.style.opacity = 1; name.style.opacity = 1;
+                onSale.style.opacity = 1;
+                Tween.PopIn(onSale, 0.35f);
+                Tween.FadeIn(reach, 0.3f, 0.15f);
+                crowd.Hop(first ? 5 : 3);
+                Reward.Confetti(first ? 80 : 40, first ? 2.2f : 1.4f);
+                if (first) Sfx.Fanfare(); else Sfx.Coin();
+                Kit.Haptic(HapticKind.Stamp);
             };
-            st.OnSkip = toReviews;
 
             if (st.Reduced)
             {
-                endState();
+                foreach (var c in callouts) c.style.opacity = 1;
+                tag.style.opacity = reach.style.opacity = onSale.style.opacity = 1;
                 SetPiece.Fade(root, 0, 1, 1f);
                 Sfx.Thump();
-                st.At(1.8f, () => { st.Done(); toReviews(); });
+                st.At(2.6f, () => { st.Done(); onward(); });
                 return;
             }
 
             if (st.Short)
             {
-                scene.Lights = 0; spot(1);
-                devBox.style.opacity = 1;
-                name.style.opacity = 1;
                 Tween.FadeIn(root, 0.25f);
-                st.At(0.35f, rollPrice);
-                st.At(1.3f, () => { onSale.style.opacity = 1; Tween.PopIn(onSale, 0.3f); Sfx.Coin(); });
-                st.At(2.5f, () => { st.Done(); toReviews(); });
+                foreach (var c in callouts) c.style.opacity = 1;
+                st.At(0.3f, rollPrice);
+                st.At(1.2f, sale);
+                st.At(2.6f, () => { st.Done(); onward(); });
                 return;
             }
 
-            // full: 8 s
-            float rise = 160 * Mathf.Max(S, 0.5f);
+            // full: about 6 s
+            name.style.opacity = 0;
+            curtain.Open(0);
             devBox.style.opacity = 0;
-            devBox.style.translate = new Translate(0, rise);
-            Tween.To(0.9f, k => { scene.Lights = 1 - k; scene.Redraw(); }, Tween.InOutCubic, null, 0, scene);
-            st.At(0.6f, () => { Sfx.Thump(); Tween.To(0.5f, k => spot(k), Tween.OutCubic, null, 0, "launch-spot"); });
-            st.At(1.0f, () =>
+            Sfx.Thump();
+            st.At(0.45f, () => { Sfx.Whoosh(); Tween.To(1.0f, k => curtain.Open(k), Tween.InOutCubic, null, 0, curtain); });
+            st.At(1.05f, () =>
             {
-                Sfx.Whoosh();
-                Tween.To(1.3f, k => { devBox.style.opacity = Mathf.Clamp01(k * 2); devBox.style.translate = new Translate(0, rise * (1 - k)); }, Tween.OutCubic, null, 0, devBox);
-                SetPiece.TurnPreview(-150, 2.4f, true);
-                name.style.opacity = 1; Tween.FadeIn(name, 0.6f, 0.6f);
+                Tween.PopIn(devBox, 0.5f);
+                SetPiece.TurnPreview(-170, 1.6f, true);
+                Tween.PopIn(name, 0.4f, 0.2f);
+                crowd.Hop(1);
+                Sfx.Chime();
             });
-            st.At(2.5f, () =>
+            for (int i = 0; i < callouts.Count; i++)
             {
-                Tween.To(0.9f, k => { leaders.Progress = k; leaders.Redraw(); }, Tween.InOutCubic, null, 0, leaders);
-                for (int i = 0; i < callouts.Count; i++)
-                {
-                    var c = callouts[i];
-                    int ii = i;
-                    c.style.opacity = 1;
-                    Tween.SlideIn(c, ends[slotOf[i]].x < cx ? -30 : 30, 0.35f, 0.3f + 0.3f * i);
-                    c.schedule.Execute(st.Guard(() => Sfx.Click())).StartingIn((long)(300 + 300 * ii));
-                }
-            });
-            st.At(5.5f, rollPrice);
-            st.At(6.5f, () =>
-            {
-                hype.style.opacity = 1; Tween.FadeIn(hype, 0.25f);
-                Tween.To(0.8f, k => hbar.SetValue(hypeFill * k), Tween.OutCubic, null, 0, hbar);
-            });
-            st.At(7.5f, () => { onSale.style.opacity = 1; Tween.PopIn(onSale, 0.35f); Sfx.Coin(); hint.style.display = DisplayStyle.None; });
-            st.At(8.4f, () => { st.Done(); toReviews(); });
+                var c = callouts[i];
+                st.At(2.2f + 0.45f * i, () => { Tween.SlideIn(c, -30, 0.3f); Sfx.Place(); });
+            }
+            float t = 2.4f + 0.45f * callouts.Count;
+            st.At(t, rollPrice);
+            st.At(t + 1.0f, sale);
+            st.At(t + 1.4f, () => hint.style.display = DisplayStyle.None);
+            st.At(t + (first ? 3.2f : 2.6f), () => { st.Done(); onward(); });
         }
 
         /// <summary>Where the price counter starts: the top of the launch band (the Flagship band has no top: 1.6 × its reference).</summary>
@@ -382,7 +299,7 @@ namespace DeviceForge.Client.SetPieces
             return Math.Floor(hi);
         }
 
-        /// <summary>The axes (three, or two on Compact) where the device beats the launch median by the most.</summary>
+        /// <summary>The axes (three, or two on Compact) where the phone beats the launch median by the most.</summary>
         private static int[] BestAxes(Product p, int count = 3)
         {
             var idx = new List<int> { 0, 1, 2, 3, 4 };
@@ -391,207 +308,60 @@ namespace DeviceForge.Client.SetPieces
             return idx.GetRange(0, Mathf.Clamp(count, 1, 5)).ToArray();
         }
 
-        /// <summary>Where a part sits on the front view (relative to the device view): the chip mid-body, the screen, the battery low, the shell's edge, the radio at the top.</summary>
-        private static Vector2 Anchor(int axis, Rect body, Design d, float size)
-        {
-            if (SetPiece.Preview != null)
-            {
-                // the turntable fits the device to the frame, three-quarter view: anchors as fractions of it
-                Vector2[] f = { new Vector2(0.47f, 0.56f), new Vector2(0.52f, 0.34f), new Vector2(0.5f, 0.74f), new Vector2(0.6f, 0.5f), new Vector2(0.44f, 0.14f) };
-                return f[Mathf.Clamp(axis, 0, 4)] * size;
-            }
-            var scr = SetPiece.ScreenRect(d, size);
-            switch (axis)
-            {
-                case 0: return new Vector2(body.center.x - body.width * 0.1f, body.center.y + body.height * 0.08f);
-                case 1: return new Vector2(scr.center.x + scr.width * 0.2f, scr.center.y - scr.height * 0.1f);
-                case 2: return new Vector2(body.center.x + body.width * 0.15f, body.yMax - body.height * 0.18f);
-                case 3: return new Vector2(body.xMax - 2, body.center.y + body.height * 0.2f);
-                default: return new Vector2(body.center.x - body.width * 0.25f, body.yMin + body.height * 0.06f);
-            }
-        }
-
-        private static VisualElement Callout(Game g, Product p, BenchResult b, int k, bool wide, bool compact)
+        /// <summary>One of its best parts: a big picture, one figure, one word. The comparison with the market is in the tip.</summary>
+        private static VisualElement Callout(Product p, BenchResult b, int k)
         {
             var d = p.Design;
-            string head, sub;
+            string pic, big, word, more;
             switch (k)
             {
                 case 0:
                 {
                     var t = Defs.Tier(TrackId.Silicon, d.SocTier);
-                    head = (t != null ? t.Name : "Tier " + d.SocTier) + " chip";
-                    sub = "clocked at " + (d.Clock * 100).ToString("0") + "%";
+                    pic = ArtKeys.Soc(d.SocTier); big = b.Axis[0].ToString("0"); word = "Speed";
+                    more = (t != null ? t.Name : "Tier " + d.SocTier) + " chip, clocked at " + (d.Clock * 100).ToString("0") + "%";
                     break;
                 }
                 case 1:
                 {
                     var t = Defs.Tier(TrackId.Display, d.DisplayTier);
-                    head = d.Diagonal.ToString("0.0") + "\" " + (t != null ? t.Name : "display");
-                    sub = "display";
+                    pic = ArtKeys.Display(d.DisplayTier); big = d.Diagonal.ToString("0.0") + "\""; word = "Screen";
+                    more = t != null ? t.Name + " display" : "Display";
                     break;
                 }
                 case 2:
-                    head = b.Hours.ToString("0") + " hours";
-                    sub = "on a " + Defs.ChemistryName(d.CellsTier) + " charge";
+                    pic = ArtKeys.Cells(d.CellsTier); big = b.Hours.ToString("0") + " h"; word = "Battery";
+                    more = Defs.ChemistryName(d.CellsTier) + " battery";
                     break;
                 case 3:
-                    head = d.T.ToString("0") + " mm thin";
-                    sub = b.Mass.ToString("0") + " g in the hand";
+                    pic = "parts/size_thick"; big = d.T.ToString("0") + " mm"; word = "Body";
+                    more = b.Mass.ToString("0") + " g in the hand";
                     break;
                 default:
                 {
                     var t = Defs.Tier(TrackId.Radio, d.RadioTier);
                     int extras = 0;
                     foreach (var pl in d.Parts) if (pl.Kind >= (int)PartKind.Audio) extras++;
-                    head = (t != null ? t.Name : "Radio") + " radio";
-                    sub = extras > 0 ? "plus " + extras + " extra" + (extras > 1 ? "s" : "") : Defs.InputNames[Mathf.Clamp(d.Input, 0, 2)].ToLowerInvariant();
+                    pic = ArtKeys.Radio(d.RadioTier); big = extras > 0 ? "+" + extras : b.Axis[4].ToString("0"); word = "Extras";
+                    more = (t != null ? t.Name : "Radio") + " radio" + (extras > 0 ? " and " + extras + (extras > 1 ? " extras" : " extra") : "");
                     break;
                 }
             }
             double ratio = p.Review != null ? p.Review.R_k[k] : 1;
-            var c = Kit.Col(2);
-            c.style.borderLeftWidth = 3; c.style.borderLeftColor = Theme.Axis[k];
-            c.style.paddingLeft = Theme.Sp(12);
-            c.Add(Kit.Caps(Defs.AxisNames[k] + " · " + Math.Round(ratio * 100) + (compact ? "% of median" : "% of the median"), Theme.Axis[k]));
-            c.Add(Kit.Display(head, wide ? 30 : Theme.FsBig, Theme.Text, true));   // Compact 18, Regular 22
-            c.Add(Kit.Dim(sub, Theme.FsSmall));
-            c.pickingMode = PickingMode.Ignore;
+            var c = StageKit.Panel(Layout.Compact ? 5 : 10);
+            c.style.flexDirection = FlexDirection.Row;
+            c.style.alignItems = Align.Center;
+            c.style.paddingRight = Layout.Compact ? 12 : 20;
+            c.Add(Kit.PicTile(pic, Theme.T.TilePic, Theme.Axis[k]));
+            var w = new VisualElement { pickingMode = PickingMode.Ignore };
+            w.style.marginLeft = 8;
+            var bl = Kit.Display(big, Theme.FsTitle, Theme.Text, true);
+            bl.style.whiteSpace = WhiteSpace.NoWrap;
+            w.Add(bl);
+            w.Add(Kit.Dim(word, Theme.FsSmall));
+            c.Add(w);
+            Kit.Tip(c, () => more + ". " + Math.Round(ratio * 100) + "% of the middle phone on its shelf.");
             return c;
-        }
-    }
-
-    /// <summary>
-    /// The garage stage: a roll-up door, a concrete floor, a spotlight cone and a pedestal (all Painter2D).
-    /// Composed around the pedestal: Ped is the pedestal top's centre (local u) and S the picture scale (1 = the
-    /// 1920 x 1080 frame), so the walls and floor fill any screen shape without stretching the props.
-    /// The light pool on the floor is a separate SetPiece.Glow (smooth, no rings).
-    /// </summary>
-    public sealed class LaunchGarage : Drawn
-    {
-        /// <summary>Height of the pedestal's side (picture units); its front edge reaches 26 lower.</summary>
-        public const float PedH = 40;
-        public float Lights = 1;   // 1 work lights on, 0 lights down
-        public float Spot;         // spotlight 0..1
-        public Vector2 Ped = new Vector2(960, 760);
-        public float S = 1;
-
-        public LaunchGarage() { pickingMode = PickingMode.Ignore; }
-
-        protected override void Draw(Painter2D p, Rect r)
-        {
-            float s = S;
-            var ped = Ped;
-            Vector2 P(float x, float y) { return new Vector2(ped.x + (x - 960) * s, ped.y + (y - 760) * s); }
-            float horizon = P(0, 720).y;
-            float amb = 0.25f + 0.75f * Lights;
-            Color wall = Color.Lerp(Theme.Hex(0x0B0C0E), Theme.Hex(0x23262B), amb);
-            Color floor = Color.Lerp(Theme.Hex(0x09090A), Theme.Hex(0x1A1B1E), amb);
-            // wall and roll-up door slats
-            Quad(p, new Vector2(r.xMin, r.yMin), new Vector2(r.xMax, r.yMin), new Vector2(r.xMax, horizon), new Vector2(r.xMin, horizon), wall);
-            var door = Color.Lerp(wall, Color.white, 0.04f);
-            Quad(p, P(420, 80), P(1500, 80), P(1500, 720), P(420, 720), door);
-            for (float y = 120; y < 720; y += 44) Line(p, P(420, y), P(1500, y), Color.Lerp(wall, Color.black, 0.35f), Mathf.Max(1, 2 * s));
-            Line(p, P(420, 80), P(420, 720), Color.Lerp(wall, Color.black, 0.5f), Mathf.Max(1.5f, 6 * s));
-            Line(p, P(1500, 80), P(1500, 720), Color.Lerp(wall, Color.black, 0.5f), Mathf.Max(1.5f, 6 * s));
-            // pegboard and shelf hints on the side walls
-            for (float x = 90; x < 340; x += 26) for (float y = 210; y < 470; y += 26) Circle(p, P(x, y), Mathf.Max(0.8f, 2 * s), Color.Lerp(wall, Color.black, 0.4f));
-            FillRoundRect(p, new Rect(P(1590, 190), new Vector2(260 * s, 10 * s)), 2, Color.Lerp(wall, Theme.Copper, 0.25f));
-            FillRoundRect(p, new Rect(P(1590, 262), new Vector2(260 * s, 10 * s)), 2, Color.Lerp(wall, Theme.Copper, 0.25f));
-            // floor, with perspective joints running to the bottom edge
-            Quad(p, new Vector2(r.xMin, horizon), new Vector2(r.xMax, horizon), new Vector2(r.xMax, r.yMax), new Vector2(r.xMin, r.yMax), floor);
-            Line(p, new Vector2(r.xMin, horizon), new Vector2(r.xMax, horizon), Color.Lerp(floor, Color.white, 0.08f), Mathf.Max(1, 2 * s));
-            for (int i = -9; i <= 9; i++)
-            {
-                var a = P(960 + i * 90, 720);
-                var b = P(960 + i * 420, 1080);
-                float t = (r.yMax - a.y) / Mathf.Max(1, b.y - a.y);
-                Line(p, a, Vector2.LerpUnclamped(a, b, Mathf.Max(1, t)), Color.Lerp(floor, Color.black, 0.3f), 1);
-            }
-
-            if (Spot > 0.001f)
-            {
-                // the cone, built from layered translucent trapezoids, from the top edge to the floor
-                // many thin layers with rounded feet, so neither the sides nor the floor edge show steps
-                const int n = 28;
-                for (int i = 0; i < n; i++)
-                {
-                    float k = i / (float)(n - 1);
-                    float top = Mathf.Lerp(76, 30, k) * s, bot = Mathf.Lerp(310, 120, k) * s;
-                    float y = P(960, Mathf.Lerp(782, 762, k)).y, dip = Mathf.Lerp(70, 34, k) * s;
-                    p.fillColor = new Color(1f, 0.93f, 0.78f, 0.0088f * Spot);
-                    p.BeginPath();
-                    p.MoveTo(new Vector2(ped.x - top, r.yMin)); p.LineTo(new Vector2(ped.x + top, r.yMin));
-                    p.LineTo(new Vector2(ped.x + bot, y));
-                    p.BezierCurveTo(new Vector2(ped.x + bot * 0.8f, y + dip), new Vector2(ped.x - bot * 0.8f, y + dip), new Vector2(ped.x - bot, y));
-                    p.ClosePath(); p.Fill();
-                }
-            }
-            // the pedestal
-            float lit = 0.3f + 0.7f * Mathf.Max(Spot, Lights * 0.5f);
-            var side = Color.Lerp(Theme.Hex(0x15171B), Theme.Hex(0x3A3F48), lit);
-            var top2 = Color.Lerp(Theme.Hex(0x1C1F24), Theme.Hex(0x5A616D), lit);
-            Quad(p, P(800, 760), P(1120, 760), P(1120, 760 + PedH), P(800, 760 + PedH), side);
-            p.fillColor = side; Ellipse(p, P(960, 760 + PedH), 160 * s, 26 * s);
-            p.fillColor = top2; Ellipse(p, P(960, 760), 160 * s, 26 * s);
-            Line(p, P(800, 760), P(800, 760 + PedH), new Color(0, 0, 0, 0.3f), Mathf.Max(1, 2 * s));
-            Line(p, P(1120, 760), P(1120, 760 + PedH), new Color(1, 1, 1, 0.08f * lit), Mathf.Max(1, 2 * s));
-        }
-
-        private static void Quad(Painter2D p, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color col)
-        {
-            p.fillColor = col;
-            p.BeginPath(); p.MoveTo(a); p.LineTo(b); p.LineTo(c); p.LineTo(d); p.ClosePath(); p.Fill();
-        }
-
-        private static void Ellipse(Painter2D p, Vector2 c, float rx, float ry)
-        {
-            const int n = 40;
-            p.BeginPath();
-            for (int i = 0; i <= n; i++)
-            {
-                float a = i * Mathf.PI * 2 / n;
-                var v = new Vector2(c.x + rx * Mathf.Cos(a), c.y + ry * Mathf.Sin(a));
-                if (i == 0) p.MoveTo(v); else p.LineTo(v);
-            }
-            p.ClosePath();
-            p.Fill();
-        }
-    }
-
-    /// <summary>Leader lines from the device's parts to their callouts (local u), drawn in with a dot at each end.</summary>
-    public sealed class LaunchLeaders : Drawn
-    {
-        private readonly List<Vector2> _a = new List<Vector2>(), _b = new List<Vector2>();
-        public float Progress;
-        /// <summary>Length of the horizontal run into each callout.</summary>
-        public float Elbow = 60;
-
-        public LaunchLeaders() { pickingMode = PickingMode.Ignore; }
-
-        public void Add(Vector2 anchor, Vector2 end) { _a.Add(anchor); _b.Add(end); }
-
-        protected override void Draw(Painter2D p, Rect r)
-        {
-            if (Progress <= 0) return;
-            for (int i = 0; i < _a.Count; i++)
-            {
-                float k = Mathf.Clamp01(Progress * 1.6f - i * 0.3f);
-                if (k <= 0) continue;
-                var a = r.position + _a[i];
-                var e = r.position + _b[i];
-                var elbow = new Vector2(e.x + (a.x < e.x ? -Elbow : Elbow), e.y);
-                Circle(p, a, 5, Theme.Text);
-                Circle(p, a, 9, new Color(1, 1, 1, 0.15f));
-                float l1 = Vector2.Distance(a, elbow), l2 = Vector2.Distance(elbow, e), total = l1 + l2;
-                float d = total * k;
-                p.strokeColor = new Color(1, 1, 1, 0.75f); p.lineWidth = 1.5f;
-                p.BeginPath(); p.MoveTo(a);
-                if (d <= l1) p.LineTo(Vector2.Lerp(a, elbow, d / Mathf.Max(1, l1)));
-                else { p.LineTo(elbow); p.LineTo(Vector2.Lerp(elbow, e, (d - l1) / Mathf.Max(1, l2))); }
-                p.Stroke();
-                if (k >= 1) Circle(p, e, 3, Theme.Text);
-            }
         }
     }
 }

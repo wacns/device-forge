@@ -70,7 +70,8 @@ namespace DeviceForge.Client.UI
         {
             var e = new VisualElement();
             e.AddToClassList("df-card");
-            float p = Mathf.Approximately(pad, 18) ? Theme.T.CardPad : Theme.Sp(pad);
+            // the block's own 3 u border (Main.uss: the card colour, a darker bottom edge, amber when selected) is part of the padding
+            float p = Mathf.Max(0, (Mathf.Approximately(pad, 18) ? Theme.T.CardPad : Theme.Sp(pad)) - 2);
             e.style.paddingLeft = e.style.paddingRight = e.style.paddingTop = e.style.paddingBottom = p;
             Radius(e, Theme.T.Radius);
             return e;
@@ -170,7 +171,7 @@ namespace DeviceForge.Client.UI
             e.style.height = Theme.T.Chip;
             Radius(e, Theme.T.Chip / 2);
             if (filled) e.style.backgroundColor = color;
-            else { e.style.backgroundColor = new Color(color.r, color.g, color.b, 0.14f); Border(e, new Color(color.r, color.g, color.b, 0.45f)); }
+            else { e.style.backgroundColor = Theme.Well; Border(e, new Color(color.r, color.g, color.b, 0.45f)); }   // coloured words only on a well
             var l = Display(text, Theme.FsTiny, filled ? Theme.Ink : color);
             e.Add(l);
             e.style.flexShrink = 0;
@@ -199,7 +200,7 @@ namespace DeviceForge.Client.UI
             public Bar(Color color, float height = 8, Color? track = null)
             {
                 style.height = height;
-                style.backgroundColor = track ?? Theme.Hairline;
+                style.backgroundColor = track ?? Theme.Well;
                 Radius(this, height / 2);
                 style.overflow = Overflow.Hidden;
                 style.flexShrink = 0;
@@ -249,7 +250,7 @@ namespace DeviceForge.Client.UI
             row.AddToClassList("df-seg");
             row.AddToClassList("df-tabs");
             row.style.flexDirection = FlexDirection.Row;
-            row.style.backgroundColor = Theme.Panel;
+            row.style.backgroundColor = Theme.Well;
             Radius(row, Theme.T.RadiusCtl);
             Pad(row, Theme.T.Class == SizeClass.Wide ? 4 : 2);
             row.style.alignSelf = Align.FlexStart;

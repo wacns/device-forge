@@ -10,414 +10,133 @@ using Axis = DeviceForge.Core.Axis;
 namespace DeviceForge.Client.Screens
 {
     /// <summary>
-    /// The gauges (§5.4): Unit cost, Score index with the axis stack, Heat vs Cooling, Power and stamina, Space.
-    /// Every figure rides a spring (§14.5) and every gauge has a "Why?" with the sums.
-    /// Looks (docs/LAYOUT.md §4.2): a strip of five cards (Wide 172 u, Regular 132 u, or 96 u "dense" with the detail
-    /// in Why?), or a stack of full-width cards (the Compact Specs tab). <see cref="BuildChips"/> adds the always-visible
-    /// Compact gauge chips, fed by the same springs, so every board edit shows its effect without switching tabs.
+    /// The gauges (docs/VISUAL.md §3.2): six dark wells of a picture and a figure: cost, score, heat, battery hours, space
+    /// and what is left to fix. No captions; a tap opens the well's own page (BenchSheets.cs), which starts with pictures and
+    /// has the full sums behind its "?". Every figure rides a spring (§14.5). On tablets and desktops each well also has its
+    /// bar, and the score its five axes. Marks: a light tick where the design was when it was opened, an amber notch where a
+    /// suggestion lands.
     /// </summary>
     public sealed class BenchGauges : VisualElement
     {
-        public enum Look { Strip, Dense, Stack }
+        public const int Cost = 0, Score = 1, Heat = 2, Hours = 3, Space = 4, Fix = 5;
 
         private BenchSnap _s;
-        private readonly Look _look;
+        private readonly bool _tall;
         private readonly List<Kit.BenchSpring> _springs = new List<Kit.BenchSpring>();
-        private readonly List<VisualElement> _cards = new List<VisualElement>();
-
-        // cost
-        private readonly Kit.BenchSpring _cost = new Kit.BenchSpring();
-        private Label _costValue, _costSub, _costMargin;
-        private CostBar _costBar;
-        // score
-        private readonly Kit.BenchSpring _score = new Kit.BenchSpring();
+        private readonly Kit.BenchSpring _cost = new Kit.BenchSpring(), _score = new Kit.BenchSpring(), _heat = new Kit.BenchSpring(), _ratio = new Kit.BenchSpring(),
+            _hours = new Kit.BenchSpring(), _bat = new Kit.BenchSpring();
         private readonly Kit.BenchSpring[] _axis = { new Kit.BenchSpring(), new Kit.BenchSpring(), new Kit.BenchSpring(), new Kit.BenchSpring(), new Kit.BenchSpring() };
-        private Label _scoreValue, _scoreSub;
-        private AxisStack _stack;
-        private readonly Label[] _axisValue = new Label[5], _axisMed = new Label[5];
-        private readonly Kit.Bar[] _axisBar = new Kit.Bar[5];
-        // heat
-        private readonly Kit.BenchSpring _heat = new Kit.BenchSpring(), _ratio = new Kit.BenchSpring();
-        private Label _heatValue, _heatSub, _heatStatus;
-        private HeatBar _heatBar;
-        // power
-        private readonly Kit.BenchSpring _hours = new Kit.BenchSpring(), _wh = new Kit.BenchSpring();
-        private Label _hoursValue, _powerSub, _powerStatus;
-        private Kit.Bar _hoursBar;
-        // space
-        private readonly Kit.BenchSpring _bat = new Kit.BenchSpring();
-        private Label _spaceValue, _spaceSub, _massLine;
-        private SpaceBar _spaceBar;
-        // Compact chips: cost, score, heat, stamina, space, issues
-        private Label[] _chipValue;
-        private VisualElement[] _chip;
-
-        // marks: where the design was when it was opened, and where a suggestion would land
-        private BenchMarks _open, _target;
+        private readonly VisualElement[] _well = new VisualElement[6];
+        private readonly Picture[] _pic = new Picture[6];
+        private readonly Label[] _value = new Label[6];
         private readonly BenchTicks[] _ticks = new BenchTicks[5];
-        private BenchTicks[] _chipTicks;
-        private bool _chipsTight;
-        private const float ChipScale = 7;
-
-        private static readonly string[] AxisShort = { "PERF", "SCRN", "STAM", "BUILD", "FEAT" };
+        private readonly Kit.Bar _heatBar, _hoursBar;
+        private readonly CostBar _costBar;
+        private readonly SpaceBar _spaceBar;
+        private readonly Kit.Bar[] _axisBar = new Kit.Bar[5];
+        private BenchMarks _open, _target;
         private bool _first = true;
         private int _lastHeatZone = -1;
 
-        public BenchGauges(Look look = Look.Strip)
+        private static readonly string[] Pics = { "icons/stat_cost", "icons/stat_score", "icons/stat_heat", "icons/axis_stamina", "icons/stat_space", "icons/state_ok" };
+        private static readonly string[] Tips =
         {
-            _look = look;
-            bool stack = look == Look.Stack;
-            style.flexDirection = stack ? FlexDirection.Column : FlexDirection.Row;
-            if (!stack) style.height = look == Look.Dense ? 96 : Layout.Wide ? 172 : 132;
+            "What one phone costs to make.", "How good it is. 100 is as good as the others at this price.", "Heat. Past the white line the chip slows down.",
+            "Hours of battery.", "Battery cells on the board.", "What is left to fix.",
+        };
+
+        /// <summary>tall: tablets and desktops, with a bar under every figure. onTap gets the well's index.</summary>
+        public BenchGauges(bool tall, bool narrow, Action<int> onTap)
+        {
+            _tall = tall;
+            style.flexDirection = FlexDirection.Row;
             style.flexShrink = 0;
-            _springs.Add(_cost); _springs.Add(_score); _springs.AddRange(_axis); _springs.Add(_heat); _springs.Add(_ratio);
-            _springs.Add(_hours); _springs.Add(_wh); _springs.Add(_bat);
-            _cards.Add(BuildCost());
-            _cards.Add(BuildScore());
-            _cards.Add(BuildHeat());
-            _cards.Add(BuildPower());
-            _cards.Add(BuildSpace());
-            foreach (var c in _cards) Add(c);
-            for (int i = 1; i < childCount; i++)
-            {
-                if (stack) this[i].style.marginTop = Theme.T.Gap;
-                else this[i].style.marginLeft = Theme.T.Gap;
-            }
-        }
-
-        /// <summary>The gauge card for a chip index (0 cost, 1 score, 2 heat, 3 power, 4 space).</summary>
-        public VisualElement CardAt(int i) { return _cards[Mathf.Clamp(i, 0, _cards.Count - 1)]; }
-
-        private bool Stacked { get { return _look == Look.Stack; } }
-        private bool Dense { get { return _look == Look.Dense; } }
-        /// <summary>A Regular strip card is about 170 u wide inside: shorter words, slightly smaller figures.</summary>
-        private bool Tight { get { return !Stacked && !Layout.Wide; } }
-
-        private VisualElement GaugeCard(string title, Func<string> why, out VisualElement body, float grow = 1)
-        {
-            var c = Kit.Card(Layout.Wide ? 14 : 12);
-            if (!Stacked)
-            {
-                c.style.flexGrow = grow;
-                c.style.flexBasis = 0;
-                c.style.minWidth = 0;
-                c.style.overflow = Overflow.Hidden;
-            }
-            else c.style.flexShrink = 0;
-            var head = Kit.Row(8);
-            head.Add(Kit.Caps(title));
-            head.Add(Kit.Spacer());
-            head.Add(Kit.BenchWhy(why));
-            c.Add(head);
-            body = new VisualElement();
-            body.style.flexGrow = Stacked ? 0 : 1;
-            body.style.marginTop = 4;
-            c.Add(body);
-            return c;
-        }
-
-        private Label Big(Color c)
-        {
-            var l = Kit.Display("", Dense ? 26 : Tight ? 30 : 34, c, true);
-            l.style.whiteSpace = WhiteSpace.NoWrap;
-            return l;
-        }
-
-        private Label Small(Color? c = null)
-        {
-            var l = Kit.Text("", Theme.FsTiny, c ?? Theme.TextDim);
-            if (Stacked) l.style.whiteSpace = WhiteSpace.Normal;
-            else
-            {
-                l.style.whiteSpace = WhiteSpace.NoWrap;
-                l.style.overflow = Overflow.Hidden;
-                l.style.textOverflow = TextOverflow.Ellipsis;
-                l.AddToClassList("df-ellipsis");
-            }
-            if (Dense) l.style.display = DisplayStyle.None;
-            return l;
-        }
-
-        private Label Aside(Color c)
-        {
-            var l = Kit.Text("", Theme.FsTiny, c);
-            l.style.flexShrink = 1;
-            l.style.minWidth = 0;
-            l.style.whiteSpace = WhiteSpace.NoWrap;
-            l.style.overflow = Overflow.Hidden;
-            l.style.textOverflow = TextOverflow.Ellipsis;
-            l.AddToClassList("df-ellipsis");
-            return l;
-        }
-
-        // ---------------------------------------------------------------- builders
-
-        private VisualElement BuildCost()
-        {
-            VisualElement b;
-            var card = GaugeCard("Unit cost", CostWhy, out b);
-            var row = Kit.Row(10, Align.FlexEnd);
-            _costValue = Big(Theme.Text);
-            row.Add(_costValue);
-            _costMargin = Kit.Display("", Tight ? Theme.FsTiny : Theme.FsSmall, Theme.Lime);
-            _costMargin.style.marginBottom = 6;
-            _costMargin.style.whiteSpace = WhiteSpace.NoWrap;
-            _costMargin.style.flexShrink = 1;
-            _costMargin.style.overflow = Overflow.Hidden;
-            _costMargin.style.textOverflow = TextOverflow.Ellipsis;
-            _costMargin.AddToClassList("df-ellipsis");
-            row.Add(_costMargin);
-            b.Add(row);
-            _costBar = new CostBar();
-            _costBar.style.height = Dense ? 10 : 14;
-            _costBar.style.marginTop = Dense ? 4 : 8;
-            b.Add(_costBar);
-            _ticks[0] = Ticks(_costBar);
-            _costSub = Small();
-            _costSub.style.marginTop = 8;
-            b.Add(_costSub);
-            if (!Kit.BenchBig) Kit.BenchTip(_costBar, CostWhy);
-            return card;
-        }
-
-        private VisualElement BuildScore()
-        {
-            VisualElement b;
-            var card = GaugeCard("Score index", ScoreWhy, out b, 1.6f);
-            var row = Kit.Row(10, Align.FlexEnd);
-            _scoreValue = Big(Theme.Text);
-            row.Add(_scoreValue);
-            _scoreSub = Aside(Theme.TextDim);
-            _scoreSub.style.marginBottom = 7;
-            row.Add(_scoreSub);
-            b.Add(row);
-            var stackHost = new VisualElement();
-            stackHost.style.height = 10;
-            stackHost.style.marginTop = 6;
-            // the Regular strip is 132 u: the axis columns carry the same story there
-            if (!Layout.Wide && _look == Look.Strip) stackHost.style.display = DisplayStyle.None;
-            _stack = new AxisStack { Total = 1.5f };
-            _stack.style.position = Position.Absolute;
-            _stack.style.left = 0; _stack.style.right = 0; _stack.style.top = 0; _stack.style.bottom = 0;
-            stackHost.Add(_stack);
-            var mark = new VisualElement();
-            mark.style.position = Position.Absolute;
-            mark.style.left = Length.Percent(100f / 1.5f);
-            mark.style.top = -3; mark.style.bottom = -3; mark.style.width = 2;
-            mark.style.backgroundColor = Theme.Text;
-            mark.pickingMode = PickingMode.Ignore;
-            stackHost.Add(mark);
-            if (!Layout.Wide && _look == Look.Strip)
-            {
-                // no stack bar in this look: a slim scale at the card's foot, only while there is something to mark
-                _ticks[1] = new BenchTicks(true);
-                _ticks[1].style.left = _ticks[1].style.right = 12; _ticks[1].style.bottom = 1; _ticks[1].style.height = 9;
-                card.Add(_ticks[1]);
-            }
-            else _ticks[1] = Ticks(stackHost);
-            if (!Kit.BenchBig) Kit.BenchTip(stackHost, () => "Each axis adds weight × (your points ÷ median). The white tick is 100: the band median on what it values.");
-            b.Add(stackHost);
-            if (Stacked)
-            {
-                // one row per axis: name, value / median, bar
-                var list = Kit.Col(0);
-                list.style.marginTop = 8;
-                for (int k = 0; k < 5; k++)
-                {
-                    int kk = k;
-                    var r = new VisualElement();
-                    r.style.flexDirection = FlexDirection.Row;
-                    r.style.alignItems = Align.Center;
-                    r.style.minHeight = Theme.T.MinTarget;
-                    var name = Kit.Caps(AxisShort[k], Theme.Axis[k]);
-                    name.style.width = 56;
-                    r.Add(name);
-                    _axisValue[k] = Kit.Display("", Theme.Fs, Theme.Text, true);
-                    _axisValue[k].style.width = 48;
-                    _axisValue[k].style.unityTextAlign = TextAnchor.MiddleRight;
-                    r.Add(_axisValue[k]);
-                    _axisMed[k] = Kit.Display("", Theme.FsTiny, Theme.TextDim);
-                    _axisMed[k].style.width = 44;
-                    _axisMed[k].style.marginLeft = 4;
-                    r.Add(_axisMed[k]);
-                    _axisBar[k] = new Kit.Bar(Theme.Axis[k], 6);
-                    _axisBar[k].style.flexGrow = 1;
-                    _axisBar[k].SetMarker(0.5f);
-                    r.Add(_axisBar[k]);
-                    Kit.BenchTapTip(r, () => AxisWhy(kk));
-                    list.Add(r);
-                }
-                b.Add(list);
-                return card;
-            }
-            var axes = Kit.Row(0, Align.FlexStart);
-            axes.style.marginTop = Layout.Wide ? 10 : 4;
-            if (Dense) axes.style.display = DisplayStyle.None;
-            for (int k = 0; k < 5; k++)
-            {
-                int kk = k;
-                var col = new VisualElement();
-                col.style.flexGrow = 1; col.style.flexBasis = 0; col.style.minWidth = 0;
-                if (k > 0) col.style.marginLeft = Layout.Wide ? 10 : 4;
-                var name = Kit.Caps(AxisShort[k], Theme.Axis[k]);
-                name.style.fontSize = Mathf.Max(12, Theme.T.FsTiny - 1);
-                name.style.letterSpacing = 0.5f;
-                col.Add(name);
-                var vr = Kit.Row(Tight ? 2 : 4, Align.FlexEnd);
-                _axisValue[k] = Kit.Display("", Tight ? Theme.FsTiny : Theme.FsSmall, Theme.Text, true);
-                _axisValue[k].style.flexShrink = 0;
-                _axisMed[k] = Kit.Display("", 12, Theme.TextDim);
-                _axisMed[k].style.marginBottom = 1;
-                _axisMed[k].style.flexShrink = 1;
-                _axisMed[k].style.overflow = Overflow.Hidden;
-                _axisMed[k].style.minWidth = 0;
-                _axisMed[k].style.whiteSpace = WhiteSpace.NoWrap;
-                _axisMed[k].style.textOverflow = TextOverflow.Ellipsis;
-                _axisMed[k].AddToClassList("df-ellipsis");
-                vr.Add(_axisValue[k]); vr.Add(_axisMed[k]);
-                col.Add(vr);
-                _axisBar[k] = new Kit.Bar(Theme.Axis[k], 4);
-                _axisBar[k].style.marginTop = 4;
-                _axisBar[k].SetMarker(0.5f);
-                col.Add(_axisBar[k]);
-                Kit.BenchTapTip(col, () => AxisWhy(kk));
-                axes.Add(col);
-            }
-            b.Add(axes);
-            return card;
-        }
-
-        private VisualElement BuildHeat()
-        {
-            VisualElement b;
-            var card = GaugeCard("Heat vs cooling", HeatWhy, out b);
-            var row = Kit.Row(8, Align.FlexEnd);
-            _heatValue = Big(Theme.Text);
-            row.Add(_heatValue);
-            _heatSub = Aside(Theme.TextDim);
-            _heatSub.style.marginBottom = 7;
-            row.Add(_heatSub);
-            b.Add(row);
-            _heatBar = new HeatBar();
-            _heatBar.style.height = Dense ? 18 : Layout.Wide ? 30 : 24;
-            _heatBar.style.marginTop = 4;
-            b.Add(_heatBar);
-            _ticks[2] = Ticks(_heatBar, 2, 10);
-            _heatStatus = Small(Theme.TextDim);
-            _heatStatus.style.marginTop = 4;
-            b.Add(_heatStatus);
-            if (!Kit.BenchBig) Kit.BenchTip(_heatBar, HeatWhy);
-            return card;
-        }
-
-        private VisualElement BuildPower()
-        {
-            VisualElement b;
-            var card = GaugeCard(Layout.Wide ? "Power and stamina" : "Stamina", PowerWhy, out b);
-            var row = Kit.Row(8, Align.FlexEnd);
-            _hoursValue = Big(Theme.Text);
-            row.Add(_hoursValue);
-            _powerStatus = Aside(Theme.TextDim);
-            _powerStatus.style.marginBottom = 7;
-            row.Add(_powerStatus);
-            b.Add(row);
-            _hoursBar = new Kit.Bar(Theme.Blue, 8);
-            _hoursBar.SetMarker(0.5f);
-            var hoursHost = new VisualElement();   // the bar clips its children, the marks stand out of it
-            hoursHost.style.marginTop = Dense ? 6 : 10;
-            hoursHost.style.flexShrink = 0;
-            hoursHost.Add(_hoursBar);
-            b.Add(hoursHost);
-            _ticks[3] = Ticks(hoursHost);
-            _powerSub = Small();
-            _powerSub.style.marginTop = 10;
-            b.Add(_powerSub);
-            if (!Kit.BenchBig) Kit.BenchTip(_hoursBar, () => _s == null ? "" : "The tick is the band median: " + _s.MedianHours.ToString("0.0") + " h. Full bar is twice that.");
-            return card;
-        }
-
-        private VisualElement BuildSpace()
-        {
-            VisualElement b;
-            var card = GaugeCard("Space", SpaceWhy, out b);
-            var row = Kit.Row(8, Align.FlexEnd);
-            _spaceValue = Big(Theme.Text);
-            row.Add(_spaceValue);
-            _spaceSub = Aside(Theme.TextDim);
-            _spaceSub.style.marginBottom = 7;
-            row.Add(_spaceSub);
-            b.Add(row);
-            _spaceBar = new SpaceBar();
-            _spaceBar.style.height = Dense ? 10 : 14;
-            _spaceBar.style.marginTop = Dense ? 4 : 8;
-            b.Add(_spaceBar);
-            _ticks[4] = Ticks(_spaceBar);
-            _massLine = Small();
-            _massLine.style.marginTop = 8;
-            b.Add(_massLine);
-            if (!Kit.BenchBig) Kit.BenchTip(_spaceBar, SpaceWhy);
-            return card;
-        }
-
-        /// <summary>
-        /// The Compact gauge chips (LAYOUT §4.2): COST, SCORE, HEAT, STAMINA, SPACE and the issue count, 44 u tall,
-        /// coloured as their gauges. tight (the smallest phones): shorter figures, so all six fit. onTap gets 0..4 for a gauge and 5 for issues. They scroll sideways when they do not fit.
-        /// </summary>
-        public VisualElement BuildChips(bool tight, Action<int> onTap)
-        {
-            _chipsTight = tight;
-            var sv = new ScrollView(ScrollViewMode.Horizontal);
-            sv.AddToClassList("df-scroll");
-            sv.verticalScrollerVisibility = ScrollerVisibility.Hidden;
-            sv.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-            sv.style.flexShrink = 0;
-            sv.style.height = Theme.T.MinTarget;
-            sv.contentContainer.style.flexDirection = FlexDirection.Row;
-            string[] names = { "Cost", "Score", "Heat", "Stamina", "Space", "Issues" };
-            _chipValue = new Label[names.Length];
-            _chip = new VisualElement[names.Length];
-            _chipTicks = new BenchTicks[5];
-            for (int i = 0; i < names.Length; i++)
+            style.height = tall ? 60 : 44;
+            _springs.Add(_cost); _springs.Add(_score); _springs.AddRange(_axis); _springs.Add(_heat); _springs.Add(_ratio); _springs.Add(_hours); _springs.Add(_bat);
+            for (int i = 0; i < 6; i++)
             {
                 int idx = i;
-                var c = new VisualElement();
-                c.style.flexDirection = FlexDirection.Column;
-                c.style.justifyContent = Justify.Center;
-                c.style.height = Theme.T.MinTarget;
-                c.style.minWidth = tight ? 0 : 76;
-                c.style.flexGrow = 1;
-                c.style.flexShrink = 0;
-                c.style.paddingLeft = c.style.paddingRight = tight ? 6 : 8;
-                c.style.paddingBottom = ChipScale;   // the scale's place, also while it is hidden and on Issues: nothing moves on the first edit
-                c.style.backgroundColor = Theme.Panel;
-                Kit.Radius(c, Theme.T.RadiusCtl);
-                Kit.Border(c, Theme.Hairline);
-                if (i > 0) c.style.marginLeft = tight ? 4 : 6;
-                var cap = Kit.Caps(names[i]);
-                cap.style.height = 15; cap.style.unityTextAlign = TextAnchor.MiddleLeft;
-                cap.pickingMode = PickingMode.Ignore;
-                c.Add(cap);
-                var v = Kit.Display("", Theme.FsSmall, Theme.Text, true);
-                v.style.fontSize = Theme.T.FsFigure;
-                v.style.height = 18; v.style.unityTextAlign = TextAnchor.MiddleLeft;
-                v.style.whiteSpace = WhiteSpace.NoWrap;
-                v.pickingMode = PickingMode.Ignore;
-                c.Add(v);
-                _chipValue[i] = v;
+                var w = Kit.Well(0);
+                w.name = "gauge-" + i;
+                w.style.flexDirection = FlexDirection.Row;
+                w.style.alignItems = Align.Center;
+                w.style.justifyContent = tall ? Justify.FlexStart : Justify.Center;
+                w.style.flexGrow = i == Fix ? 0.5f : tall && i == Score ? 2.4f : 1;
+                w.style.flexShrink = 1;
+                w.style.flexBasis = tall ? new StyleLength(0f) : new StyleLength(StyleKeyword.Auto);
+                w.style.minWidth = 44;
+                w.style.paddingLeft = w.style.paddingRight = tall ? 10 : narrow ? 3 : 6;
+                Kit.Radius(w, Theme.T.RadiusCtl);
+                if (i > 0) w.style.marginLeft = narrow ? 4 : 6;
+                _pic[i] = Kit.Pic(Pics[i], tall ? 32 : narrow ? 22 : 26);
+                w.Add(_pic[i]);
+                var col = new VisualElement { pickingMode = PickingMode.Ignore };
+                col.style.marginLeft = i == Fix ? 2 : 6;
+                col.style.flexShrink = 1;
+                col.style.minWidth = 0;
+                if (tall && i != Fix) { col.style.flexGrow = 1; col.style.flexBasis = 0; }
+                w.Add(col);
+                bool barOnly = i == Heat && !tall;
+                _value[i] = Kit.Display("", tall ? Theme.Fs : Theme.FsSmall, Theme.Text, true);
+                _value[i].style.fontSize = tall ? Theme.T.FsBig : Theme.T.FsFigure;
+                _value[i].style.whiteSpace = WhiteSpace.NoWrap;
+                _value[i].pickingMode = PickingMode.Ignore;
+                if (barOnly) _value[i].style.display = DisplayStyle.None;
+                col.Add(_value[i]);
+
+                VisualElement bar = null;
+                if (i == Heat)
+                {
+                    _heatBar = new Kit.Bar(Theme.Lime, tall ? 8 : 12, Theme.Raised2);
+                    _heatBar.SetMarker(1f / HeatMax);
+                    bar = _heatBar;
+                    if (barOnly) { bar.style.width = narrow ? 42 : 64; }
+                }
+                else if (tall && i == Cost) bar = _costBar = new CostBar();
+                else if (tall && i == Hours) { _hoursBar = new Kit.Bar(Theme.Blue, 8, Theme.Raised2); _hoursBar.SetMarker(0.5f); bar = _hoursBar; }
+                else if (tall && i == Space) bar = _spaceBar = new SpaceBar();
+                if (bar != null) { bar.style.height = barOnly ? 12 : 8; bar.pickingMode = PickingMode.Ignore; col.Add(bar); }
+                if (tall && i == Score) AddAxes(w, col);
                 if (i < 5)
                 {
-                    var tk = new BenchTicks(true);
-                    tk.style.left = tk.style.right = tight ? 5 : 7; tk.style.bottom = 0; tk.style.height = ChipScale;
-                    c.Add(tk);
-                    _chipTicks[i] = tk;
+                    _ticks[i] = new BenchTicks(true);
+                    _ticks[i].style.left = _ticks[i].style.right = 8;
+                    _ticks[i].style.bottom = 1; _ticks[i].style.height = 7;
+                    w.Add(_ticks[i]);
                 }
-                _chip[i] = c;
-                Kit.Click(c, () => onTap?.Invoke(idx));
-                sv.Add(c);
+                Kit.Click(w, () => onTap?.Invoke(idx));
+                Kit.BenchTip(w, () => Tips[idx]);
+                _well[i] = w;
+                Add(w);
             }
-            if (_s != null) Paint();
-            return sv;
         }
+
+        private const float HeatMax = 1.6f;
+
+        /// <summary>The five axes beside the score: a picture over a small bar; the white line is what the others have.</summary>
+        private void AddAxes(VisualElement well, VisualElement figure)
+        {
+            figure.style.flexGrow = 0;
+            figure.style.flexBasis = StyleKeyword.Auto;
+            figure.style.minWidth = 44;
+            for (int k = 0; k < 5; k++)
+            {
+                var a = new VisualElement { pickingMode = PickingMode.Ignore };
+                a.style.flexGrow = 1; a.style.flexBasis = 0; a.style.minWidth = 0;
+                a.style.marginLeft = 8;
+                a.style.alignItems = Align.Center;
+                a.Add(Kit.Pic(ArtKeys.Axis(k), 24));
+                _axisBar[k] = new Kit.Bar(Theme.Axis[k], 6, Theme.Raised2);
+                _axisBar[k].style.alignSelf = Align.Stretch;
+                _axisBar[k].style.marginTop = 3;
+                _axisBar[k].SetMarker(0.5f);
+                a.Add(_axisBar[k]);
+                well.Add(a);
+            }
+        }
+
+        /// <summary>A gauge's well (0 cost ... 5 to fix).</summary>
+        public VisualElement WellAt(int i) { return _well[Mathf.Clamp(i, 0, 5)]; }
 
         // ---------------------------------------------------------------- data in
 
@@ -431,56 +150,28 @@ namespace DeviceForge.Client.Screens
             _heat.Target = (float)b.Heat;
             _ratio.Target = (float)b.HeatRatio;
             _hours.Target = (float)b.Hours;
-            _wh.Target = (float)b.Wh;
             _bat.Target = b.BatteryCells;
             if (_first)
             {
                 foreach (var sp in _springs) sp.Snap(sp.Target);
                 _first = false;
             }
-
-            // static text (no motion needed)
-            double price = s.D.PlannedPrice;
-            double margin = price > 0 ? (price - b.UnitCost) / price : 0;
-            _costMargin.text = (margin * 100).ToString("0") + "% margin";
-            _costMargin.style.color = margin >= 0.45 ? Theme.Lime : margin >= 0.25 ? Theme.Warn : Theme.Red;
-            if (Tight) _costSub.text = Kit.BenchMoney(b.PartsCost - b.AssemblyCost) + " parts + " + Kit.BenchMoney(b.AssemblyCost) + " build";
-            else _costSub.text = "Parts " + Kit.BenchMoney(b.PartsCost - b.AssemblyCost) + "  ·  assembly " + Kit.BenchMoney(b.AssemblyCost) + "  ·  contract ×" + (b.PartsCost > 0 ? b.UnitCost / b.PartsCost : 1).ToString("0.00");
-            _costBar.Set(b.CostLines);
-
-            _scoreSub.text = "vs " + Defs.BandNames[(int)s.Band] + " medians";
-            for (int k = 0; k < 5; k++) _axisMed[k].text = "/" + s.Med[k].ToString("0");
-
-            _heatSub.text = "/ " + b.Cooling.ToString("0.00") + (Tight ? " W" : " W cooling");
-            _heatBar.Hot = b.HotSpots;
+            _costBar?.Set(b.CostLines);
+            _spaceBar?.Set(b.BatteryCells, b.PartCells, b.DeadCells, b.Cols * b.Rows);
             double ratio = b.HeatRatio;
-            if (ratio > 1.4) { _heatStatus.text = "Fails heat certification: over 140% of cooling"; _heatStatus.style.color = Theme.Red; }
-            else if (ratio > 1) { _heatStatus.text = "Runs hot: PERF throttles to " + (b.ThrottleFactor * 100).ToString("0") + "%"; _heatStatus.style.color = Theme.Hex(0xFF8A3D); }
-            else if (b.CoolQuiet) { _heatStatus.text = "Cool and quiet: ×1.03 on every axis"; _heatStatus.style.color = Theme.Lime; }
-            else { _heatStatus.text = "Margin " + ((1 / Math.Max(0.01, ratio) - 1) * 100).ToString("0") + "%: under 80% earns cool and quiet"; _heatStatus.style.color = Theme.TextDim; }
-            if (Tight)
-                _heatStatus.text = ratio > 1.4 ? "Fails heat certification" : ratio > 1 ? "Hot: PERF at " + (b.ThrottleFactor * 100).ToString("0") + "%"
-                    : b.CoolQuiet ? "Cool and quiet: ×1.03" : "Margin " + ((1 / Math.Max(0.01, ratio) - 1) * 100).ToString("0") + "%";
-            if (b.HotSpots > 0) _heatStatus.text += "  ·  " + b.HotSpots + " hot spot" + (b.HotSpots > 1 ? "s" : "");
             int zone = ratio > 1.4 ? 3 : ratio > 1 ? 2 : b.CoolQuiet ? 0 : 1;
             if (_lastHeatZone >= 0 && zone != _lastHeatZone) Sfx.Tick(zone > _lastHeatZone ? 0.8f : 1.3f);
             _lastHeatZone = zone;
 
-            _powerSub.text = "Draw " + b.Draw.ToString("0.000") + " W · " + b.Axis[(int)Axis.Stamina].ToString("0.0") + " pts · median " + s.MedianHours.ToString("0.0") + " h";   // fits the gauge at 1080p; the tip has the full sum
-            if (Tight) _powerSub.text = "Draw " + b.Draw.ToString("0.00") + " W · median " + s.MedianHours.ToString("0.0") + " h";
-            _powerStatus.style.color = b.BatteryHotSpot ? Theme.Warn : Theme.TextDim;
-
-            int total = b.Cols * b.Rows;
-            _spaceSub.text = "battery cells of " + total;
-            _spaceBar.Set(b.BatteryCells, b.PartCells, b.DeadCells, total);
-            bool heavy = b.Mass > s.Comfort;
-            _massLine.text = b.PartCells + " in parts  ·  " + b.DeadCells + " dead  ·  " + b.Mass.ToString("0") + " g" + (heavy ? " (over " + s.Comfort.ToString("0") + " g)" : " of " + s.Comfort.ToString("0") + " g comfort");
-            if (Tight) _massLine.text = b.DeadCells + " dead · " + b.Mass.ToString("0") + " g " + (heavy ? "(over " : "of ") + s.Comfort.ToString("0") + " g" + (heavy ? ")" : "");
-            _massLine.style.color = heavy ? Theme.Warn : Theme.TextDim;
+            int hard = 0, soft = 0;
+            foreach (var i in b.Issues) { if (i.Severity == Severity.Hard) hard++; else if (i.Severity == Severity.Soft) soft++; }
+            _pic[Fix].Key = hard > 0 ? "icons/state_bad" : soft > 0 ? "icons/state_warn" : "icons/state_ok";
+            _value[Fix].text = hard + soft > 0 ? (hard > 0 ? hard : soft).ToString() : "";
+            _value[Fix].style.display = hard + soft > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            _value[Fix].style.color = hard > 0 ? Theme.Red : Theme.Warn;
+            _pic[Heat].Key = b.HotSpots > 0 && ratio <= 1 ? "parts/board_hotspot" : "icons/stat_heat";
             Paint();
         }
-
-        // ---------------------------------------------------------------- marks
 
         /// <summary>
         /// Marks on every gauge: a light tick where the design was when it was opened (open) and an amber notch where a
@@ -494,57 +185,6 @@ namespace DeviceForge.Client.Screens
             Paint();
         }
 
-        private static double MarkOf(BenchMarks m, int gauge)
-        {
-            if (m == null) return double.NaN;
-            switch (gauge) { case 0: return m.Cost; case 1: return m.Score; case 2: return m.Heat; case 3: return m.Hours; default: return m.Cells; }
-        }
-
-        private static BenchTicks Ticks(VisualElement host, float top = 0, float height = -1)
-        {
-            var t = new BenchTicks(false);
-            t.style.left = 0; t.style.right = 0; t.style.top = top - 5;
-            if (height > 0) t.style.height = height + 10; else t.style.bottom = -5;
-            host.Add(t);
-            return t;
-        }
-
-        private static float Biggest(params double[] v)
-        {
-            double m = 1e-6;
-            foreach (var x in v) if (!double.IsNaN(x)) m = Math.Max(m, x);
-            return (float)m;
-        }
-
-        /// <summary>Puts the marks on each gauge's own scale, next to the moving value.</summary>
-        private void PaintMarks()
-        {
-            bool any = _open != null || _target != null;
-            float costMax = any ? Biggest(_cost.Value, MarkOf(_open, 0), MarkOf(_target, 0)) : Mathf.Max(1e-6f, _cost.Value);
-            _costBar.SetFill(_cost.Value / costMax);
-            for (int i = 0; i < 5; i++)
-            {
-                double max = i == 0 ? costMax : i == 1 ? 150 : i == 2 ? 1.6 : i == 3 ? Math.Max(0.1, 2 * _s.MedianHours) : Math.Max(1, _s.B.Cols * _s.B.Rows);
-                double v = i == 0 ? _cost.Value : i == 1 ? _score.Value : i == 2 ? _ratio.Value : i == 3 ? _hours.Value : _bat.Value;
-                double o = MarkOf(_open, i), t = MarkOf(_target, i);
-                _ticks[i]?.Set((float)(v / max), (float)(o / max), (float)(t / max));
-                _chipTicks?[i].Set((float)(v / max), (float)(o / max), (float)(t / max));
-            }
-        }
-
-        private string MarkNote(int gauge)
-        {
-            string F(double v)
-            {
-                switch (gauge) { case 0: return Kit.BenchMoney(v); case 1: return v.ToString("0"); case 2: return (v * 100).ToString("0") + "% of cooling"; case 3: return v.ToString("0.0") + " h"; default: return v.ToString("0") + " cells"; }
-            }
-            double o = MarkOf(_open, gauge), t = MarkOf(_target, gauge);
-            string s = "";
-            if (!double.IsNaN(o)) s += "\n\nLight tick: where it was when you opened this design, " + F(o) + ".";
-            if (!double.IsNaN(t)) s += (s.Length > 0 ? "\n" : "\n\n") + "Amber notch: where the suggestion lands, " + F(t) + ".";
-            return s;
-        }
-
         /// <summary>Per frame: advances every spring and repaints the moving figures.</summary>
         public void Step(float dt)
         {
@@ -553,67 +193,53 @@ namespace DeviceForge.Client.Screens
             if (moving) Paint();
         }
 
+        public static Color ScoreColor(double score) { return score >= 100 ? Theme.Lime : score >= 90 ? Theme.Warn : Theme.Hex(0xFF8A3D); }
+        public static Color HeatColor(double ratio) { return ratio > 1.4 ? Theme.Red : ratio > 1 ? Theme.Hex(0xFF8A3D) : ratio > 0.8 ? Theme.Warn : Theme.Lime; }
+
         private void Paint()
         {
             if (_s == null) return;
             var b = _s.B;
-            _costValue.text = Kit.BenchMoney(_cost.Value);
-
-            float score = _score.Value;
-            _scoreValue.text = Mathf.RoundToInt(score).ToString();
-            var scoreC = score >= 100 ? Theme.Lime : score >= 90 ? Theme.Warn : Theme.Hex(0xFF8A3D);
-            _scoreValue.style.color = scoreC;
-            float total = 0;
-            for (int k = 0; k < 5; k++)
-            {
-                float med = (float)Math.Max(1e-6, _s.Med[k]);
-                float r = Mathf.Min(2f, _axis[k].Value / med);
-                _stack.Parts[k] = (float)_s.Omega[k] * Mathf.Max(0, r);
-                total += _stack.Parts[k];
-                _axisValue[k].text = _axis[k].Value.ToString("0.0");
-                _axisValue[k].style.color = r >= 1 ? Theme.Text : Theme.Warn;
-                _axisBar[k].SetValue(r / 2f);
-            }
-            _stack.Redraw();
-
-            _heatValue.text = _heat.Value.ToString("0.00") + " W";
-            float ratio = _ratio.Value;
-            var heatC = ratio > 1.4f ? Theme.Red : ratio > 1f ? Theme.Hex(0xFF8A3D) : Theme.Text;
-            _heatValue.style.color = heatC;
-            _heatBar.Ratio = ratio;
-            _heatBar.Redraw();
-
-            _hoursValue.text = _hours.Value.ToString("0.0") + " h";
-            var hoursC = _hours.Value >= _s.MedianHours ? Theme.Text : Theme.Warn;
-            _hoursValue.style.color = hoursC;
-            _hoursBar.SetValue((float)(_hours.Value / Math.Max(0.1, 2 * _s.MedianHours)));
-            _powerStatus.text = _wh.Value.ToString("0.0") + " Wh " + Defs.ChemistryName(_s.D.CellsTier) + (b.BatteryHotSpot ? "  ·  −5% (SoC heat)" : "");
-
-            _spaceValue.text = Mathf.RoundToInt(_bat.Value).ToString();
-            var spaceC = b.BatteryCells < Defs.MinBatteryCells ? Theme.Red : Theme.Blue;
-            _spaceValue.style.color = spaceC;
-
+            Say(Cost, "$" + _cost.Value.ToString("0"), Theme.Text);
+            Say(Score, Mathf.RoundToInt(_score.Value).ToString(), ScoreColor(_score.Value));
+            Say(Heat, _heat.Value.ToString("0.0") + " W", HeatColor(_ratio.Value));
+            Say(Hours, _hours.Value.ToString("0.0") + " h", _hours.Value >= _s.MedianHours ? Theme.Text : Theme.Warn);
+            Say(Space, Mathf.RoundToInt(_bat.Value).ToString(), b.BatteryCells < Defs.MinBatteryCells ? Theme.Red : Theme.Text);
+            _heatBar.SetValue(_ratio.Value / HeatMax);
+            _heatBar.SetColor(HeatColor(_ratio.Value));
+            _hoursBar?.SetValue((float)(_hours.Value / Math.Max(0.1, 2 * _s.MedianHours)));
+            if (_tall) for (int k = 0; k < 5; k++) _axisBar[k].SetValue(_axis[k].Value / (float)Math.Max(1e-6, _s.Med[k]) / 2f);
             PaintMarks();
-            if (_chipValue != null)
+        }
+
+        private void Say(int i, string text, Color c)
+        {
+            if (_value[i].text != text) _value[i].text = text;
+            _value[i].style.color = c;
+        }
+
+        /// <summary>Puts the marks on each gauge's own scale, next to the moving value.</summary>
+        private void PaintMarks()
+        {
+            bool any = _open != null || _target != null;
+            float costMax = any ? Biggest(_cost.Value, MarkOf(_open, 0), MarkOf(_target, 0)) : Mathf.Max(1e-6f, _cost.Value);
+            for (int i = 0; i < 5; i++)
             {
-                _chipValue[0].text = Kit.BenchMoney(_cost.Value);
-                _chipValue[1].text = Mathf.RoundToInt(score).ToString();
-                _chipValue[1].style.color = scoreC;
-                _chipValue[2].text = _chipsTight ? (100 * _ratio.Value).ToString("0") + "%" : _heat.Value.ToString("0.00") + "/" + b.Cooling.ToString("0.00") + " W";
-                _chipValue[2].style.color = heatC;
-                _chipValue[3].text = _hours.Value.ToString("0.0") + " h";
-                _chipValue[3].style.color = hoursC;
-                _chipValue[4].text = Mathf.RoundToInt(_bat.Value) + " cells";
-                _chipValue[4].style.color = spaceC;
-                int hard = 0, soft = 0;
-                foreach (var i in b.Issues) { if (i.Severity == Severity.Hard) hard++; else if (i.Severity == Severity.Soft) soft++; }
-                _chipValue[5].text = hard > 0 ? hard + " to fix" : soft > 0 ? soft + " to watch" : "All clear";
-                _chipValue[5].style.color = hard > 0 ? Theme.Red : soft > 0 ? Theme.Warn : Theme.Lime;
-                Kit.Border(_chip[5], hard > 0 ? BenchArt.A(Theme.Red, 0.6f) : Theme.Hairline);
+                double max = i == 0 ? costMax : i == 1 ? 150 : i == 2 ? HeatMax : i == 3 ? Math.Max(0.1, 2 * _s.MedianHours) : Math.Max(1, _s.B.Cols * _s.B.Rows);
+                double v = i == 0 ? _cost.Value : i == 1 ? _score.Value : i == 2 ? _ratio.Value : i == 3 ? _hours.Value : _bat.Value;
+                _ticks[i].Set((float)(v / max), (float)(MarkOf(_open, i) / max), (float)(MarkOf(_target, i) / max));
             }
         }
 
-        // ---------------------------------------------------------------- explanations
+        // ---------------------------------------------------------------- the full sums (behind the "?" of each page)
+
+        /// <summary>The whole calculation of a gauge, in words.</summary>
+        public string Sums(int gauge)
+        {
+            switch (gauge) { case Cost: return CostWhy(); case Score: return ScoreWhy(); case Heat: return HeatWhy(); case Hours: return PowerWhy(); default: return SpaceWhy(); }
+        }
+
+        public string AxisSums(int k) { return AxisWhy(k); }
 
         private string CostWhy()
         {
@@ -648,7 +274,7 @@ namespace DeviceForge.Client.Screens
         private string AxisWhy(int k)
         {
             if (_s == null) return "";
-            string[] fed = { "SoC (scaled by clock) and 30% of the radio", "display size and tier", "4 points per hour of stamina", "shell, thinness and mass", "radio, audio, extras, input and firmware" };
+            string[] fed = { "chip (scaled by clock) and 30% of the radio", "display size and tier", "4 points per hour of stamina", "shell, thinness and mass", "radio, audio, extras, input and firmware" };
             return Defs.AxisNames[k] + " " + _s.B.Axis[k].ToString("0.0") + " against a median of " + _s.Med[k].ToString("0.0") + " (" + (_s.R[k] * 100).ToString("0") + "%).\nFed by " + fed[k] + ". Buyers here weight it " + (_s.Omega[k] * 100).ToString("0") + "%.";
         }
 
@@ -669,7 +295,7 @@ namespace DeviceForge.Client.Screens
             double hot = Defs.HotSpotHeat * b.HotSpots;
             double display = Math.Max(0, b.Heat - partsHeat - hot);
             sb.Append("Display   ").Append(display.ToString("0.000")).Append(" W\n");
-            if (b.HotSpots > 0) sb.Append("Hot spots   ").Append(hot.ToString("0.00")).Append(" W (SoC touching the radio or battery)\n");
+            if (b.HotSpots > 0) sb.Append("Hot spots   ").Append(hot.ToString("0.00")).Append(" W (chip touching the radio or battery)\n");
             sb.Append("Total ").Append(b.Heat.ToString("0.00")).Append(" W\n\n");
             sb.Append("Cooling = 0.010 W/cm² × ").Append(b.Surface.ToString("0")).Append(" cm² of surface × 0.8 (ABS) = ").Append(b.Cooling.ToString("0.00")).Append(" W\n");
             sb.Append("Under 80% of cooling: cool and quiet (×1.03). Over 100%: PERF throttles. Over 140%: fails certification. A thicker or bigger body cools better.");
@@ -700,7 +326,7 @@ namespace DeviceForge.Client.Screens
             sb.Append("Base   ").Append(baseDraw.ToString("0.000")).Append(" W\n");
             sb.Append("Total ").Append(b.Draw.ToString("0.000")).Append(" W\n\n");
             sb.Append("Stamina = ").Append(b.Wh.ToString("0.00")).Append(" Wh ÷ ").Append(b.Draw.ToString("0.000")).Append(" W = ").Append(b.Hours.ToString("0.0")).Append(" h, worth 4 STAMINA points an hour.");
-            if (b.BatteryHotSpot) sb.Append("\nThe SoC touches the battery: −5% STAMINA.");
+            if (b.BatteryHotSpot) sb.Append("\nThe chip touches the battery: −5% STAMINA.");
             sb.Append(MarkNote(3));
             return sb.ToString();
         }
@@ -714,6 +340,32 @@ namespace DeviceForge.Client.Screens
                    "The battery fills the largest free rectangle around its anchor: " + b.BatteryCells + " cells (" + b.BatW + " × " + b.BatH + "), at least " + Defs.MinBatteryCells + " needed.\n" +
                    "Parts take " + b.PartCells + " cells. " + b.DeadCells + " free cells sit outside the battery and are wasted.\n\n" +
                    "Mass " + b.Mass.ToString("0") + " g: shell, parts and battery. BUILD loses 1% for every 5 g over the " + Defs.BandNames[(int)_s.Band] + " comfort of " + _s.Comfort.ToString("0") + " g." + MarkNote(4);
+        }
+
+        private string MarkNote(int gauge)
+        {
+            string F(double v)
+            {
+                switch (gauge) { case 0: return Kit.BenchMoney(v); case 1: return v.ToString("0"); case 2: return (v * 100).ToString("0") + "% of cooling"; case 3: return v.ToString("0.0") + " h"; default: return v.ToString("0") + " cells"; }
+            }
+            double o = MarkOf(_open, gauge), t = MarkOf(_target, gauge);
+            string s = "";
+            if (!double.IsNaN(o)) s += "\n\nLight tick: where it was when you opened this design, " + F(o) + ".";
+            if (!double.IsNaN(t)) s += (s.Length > 0 ? "\n" : "\n\n") + "Amber notch: where the suggestion lands, " + F(t) + ".";
+            return s;
+        }
+
+        private static double MarkOf(BenchMarks m, int gauge)
+        {
+            if (m == null) return double.NaN;
+            switch (gauge) { case 0: return m.Cost; case 1: return m.Score; case 2: return m.Heat; case 3: return m.Hours; default: return m.Cells; }
+        }
+
+        private static float Biggest(params double[] v)
+        {
+            double m = 1e-6;
+            foreach (var x in v) if (!double.IsNaN(x)) m = Math.Max(m, x);
+            return (float)m;
         }
 
         // ---------------------------------------------------------------- drawn bars
@@ -781,7 +433,7 @@ namespace DeviceForge.Client.Screens
         }
 
         /// <summary>The cost composition, each part in the colour of the axis it feeds.</summary>
-        private sealed class CostBar : Drawn
+        internal sealed class CostBar : Drawn
         {
             private readonly List<KeyValuePair<string, double>> _lines = new List<KeyValuePair<string, double>>();
 
@@ -832,12 +484,12 @@ namespace DeviceForge.Client.Screens
                     BenchArt.Rect(p, seg, new Color(c.r, c.g, c.b, 0.85f));
                     x += w;
                 }
-                StrokeRoundRect(p, r, r.height / 2, Theme.Panel, 2);
+                
             }
         }
 
         /// <summary>Heat as a share of cooling, with the 80%, 100% and 140% marks.</summary>
-        private sealed class HeatBar : Drawn
+        internal sealed class HeatBar : Drawn
         {
             public float Ratio;
             public int Hot;
@@ -878,7 +530,7 @@ namespace DeviceForge.Client.Screens
         }
 
         /// <summary>Battery, parts and dead cells as a share of the board.</summary>
-        private sealed class SpaceBar : Drawn
+        internal sealed class SpaceBar : Drawn
         {
             private int _bat, _parts, _dead, _total;
 

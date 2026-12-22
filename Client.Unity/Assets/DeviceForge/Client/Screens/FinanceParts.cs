@@ -18,7 +18,7 @@ namespace DeviceForge.Client.Screens
         public sealed class WeekRow
         {
             public int Week;
-            public double Revenue, Cogs, Payroll, Research, Marketing, Facilities, Tooling, Interest, Other;
+            public double Revenue, Offers, Cogs, Payroll, Research, Marketing, Facilities, Tooling, Interest, Other;   // Offers: the part of Revenue from deals
         }
 
         private static readonly List<WeekRow> Rows = new List<WeekRow>();
@@ -46,7 +46,7 @@ namespace DeviceForge.Client.Screens
             if (w == null) return;
             Rows.Add(new WeekRow
             {
-                Week = g.S.Week - 1, Revenue = w.Revenue, Cogs = w.Cogs, Payroll = w.Payroll, Research = w.Research,
+                Week = g.S.Week - 1, Revenue = w.Revenue, Offers = w.Offers, Cogs = w.Cogs, Payroll = w.Payroll, Research = w.Research,
                 Marketing = w.Marketing, Facilities = w.Facilities, Tooling = w.Tooling, Interest = w.Interest, Other = w.Other,
             });
             while (Rows.Count > 104) Rows.RemoveAt(0);
@@ -201,22 +201,6 @@ namespace DeviceForge.Client.Screens
                 if (res.FloorWeek < 0 && cash < floor) res.FloorWeek = k + 1;
             }
             return res;
-        }
-    }
-
-    /// <summary>A horizontal headroom meter: where cash sits between the overdraft floor and a comfortable level.</summary>
-    public sealed class Headroom : Drawn
-    {
-        public float Floor, Cash, Top;
-        protected override void Draw(Painter2D p, Rect r)
-        {
-            FillRoundRect(p, r, r.height / 2, Theme.Hairline);
-            float span = Mathf.Max(1, Top - Floor);
-            float k = Mathf.Clamp01((Cash - Floor) / span);
-            float zx = r.xMin + r.width * Mathf.Clamp01((0 - Floor) / span);
-            var c = Cash < Floor ? Theme.Red : Cash < 0 ? Theme.Warn : Theme.Lime;
-            if (k > 0.001f) FillRoundRect(p, new Rect(r.xMin, r.yMin, Mathf.Max(r.height, r.width * k), r.height), r.height / 2, c);
-            Line(p, new Vector2(zx, r.yMin - 4), new Vector2(zx, r.yMax + 4), Theme.Text, 2);
         }
     }
 }

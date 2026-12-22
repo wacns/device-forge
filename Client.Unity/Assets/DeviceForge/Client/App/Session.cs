@@ -33,10 +33,58 @@ namespace DeviceForge.Client.App
 
         public static void NewGame(ulong seed, string name, int color)
         {
-            G = Game.NewGame(seed, name, color);
+            InPractice = false;
+            _parked = null;
+            Begin(Game.NewGame(seed, name, color));
+        }
+
+        /// <summary>A company with options: with the lesson, its own run id for the shelf, ...</summary>
+        public static void NewGame(NewGameOptions o)
+        {
+            InPractice = false;
+            _parked = null;
+            Begin(Game.NewGame(o));
+        }
+
+        public static string NewRunId() { return Guid.NewGuid().ToString("N").Substring(0, 12); }
+
+        // ---------------------------------------------------------------- practice (Settings, "Play the lesson again")
+
+        private static Game _parked;
+
+        /// <summary>True while a practice company runs: nothing is saved, and the player's own company waits untouched.</summary>
+        public static bool InPractice { get; private set; }
+
+        /// <summary>Saves and parks the player's company and starts a practice one. If the app is closed, the next start opens the own company.</summary>
+        public static void StartPractice(NewGameOptions o)
+        {
+            if (!InPractice)
+            {
+                Save("auto_latest");
+                _parked = G;
+            }
+            InPractice = true;
+            Begin(Game.NewGame(o));
+        }
+
+        /// <summary>Back to the player's company, paused, as it was.</summary>
+        public static void EndPractice()
+        {
+            if (!InPractice) return;
+            InPractice = false;
+            var g = _parked;
+            _parked = null;
+            if (g != null) Begin(g);
+            else if (!LoadLatest()) Changed();   // practice from the title without a company: the running one goes on as a real one
+        }
+
+        private static void Begin(Game g)
+        {
+            G = g;
             Speed = 0;
             _acc = 0;
             _suspendSavedAt = -999f;
+            SelectedDesignId = SelectedProductId = -1;
             Synth.SetChime(G.S.Chime);
             Changed();
         }
@@ -103,7 +151,7 @@ namespace DeviceForge.Client.App
 
         public static bool Save(string slot)
         {
-            if (G == null) return false;
+            if (G == null || InPractice) return false;
             try
             {
                 Directory.CreateDirectory(Dir);
@@ -158,6 +206,7 @@ namespace DeviceForge.Client.App
             int n = kind == "yearly" ? 10 : 4;
             int idx = kind == "yearly" ? (G.Year % n) : (G.S.Week / 4) % n;
             Save("auto_" + kind + "_" + idx);
+            if (OverrideSaveDir == null || ResumeState.OverrideDir != null) ShelfStore.Put(G);
         }
 
         /// <summary>True when the last successful Load could not use the save itself and read an older or unfinished copy of it.</summary>
@@ -196,6 +245,8 @@ namespace DeviceForge.Client.App
                 var s = Read(slot, out file);
                 if (s == null) return false;
                 G = Game.FromState(s);
+                InPractice = false;
+                _parked = null;
                 LoadedFallback = !file.EndsWith(".json", StringComparison.Ordinal);
                 Speed = 0;
                 _acc = 0;
@@ -228,6 +279,9 @@ namespace DeviceForge.Client.App
         {
             public string Slot, Company, Date;
             public double Cash;
+            public int Color, Week;
+            /// <summary>The company's best phone (or its first design), for the picture in the list.</summary>
+            public Design Phone;
             public DateTime Written;
         }
 
@@ -245,7 +299,7 @@ namespace DeviceForge.Client.App
                 {
                     string file;
                     var s = Read(slot, out file);
-                    if (s != null) list.Add(new SlotInfo { Slot = slot, Company = s.CompanyName, Date = Game.DateString(s.Week), Cash = s.Cash, Written = File.GetLastWriteTime(file) });
+                    if (s != null) list.Add(new SlotInfo { Slot = slot, Company = s.CompanyName, Date = Game.DateString(s.Week), Cash = s.Cash, Color = s.CompanyColor, Week = s.Week, Phone = Flows.BestPhone(s), Written = File.GetLastWriteTime(file) });
                 }
                 catch (Exception) { }
             }

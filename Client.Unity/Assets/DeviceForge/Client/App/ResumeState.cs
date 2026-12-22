@@ -30,18 +30,23 @@ namespace DeviceForge.Client.App
         public int LastAction;           // App.LastAction
         public int LastActionId = -1;    // design, product, or track * 16 + tier
         public int LastActionWeek = -1;
+        public bool Quit;                // the player closed the game (not the system): the next start shows the title
+        public long Written;             // UTC ticks
 
         /// <summary>Scripted runs write somewhere else (null: persistentDataPath).</summary>
         public static string OverrideDir;
-        private static string FilePath { get { return Path.Combine(OverrideDir ?? Application.persistentDataPath, "resume.json"); } }
+        /// <summary>The folder of the files that live beside the saves (resume, shelf).</summary>
+        public static string Folder { get { return OverrideDir ?? Application.persistentDataPath; } }
+        private static string FilePath { get { return Path.Combine(Folder, "resume.json"); } }
 
         // ---------------------------------------------------------------- write and read
 
         /// <summary>Stores where the player is. Call it after the suspend save, so week and seed match that save.</summary>
-        public static void Write(Shell shell)
+        public static void Write(Shell shell, bool quit = false)
         {
             var g = Session.G;
-            if (g == null || shell == null) return;
+            if (g == null || shell == null || Session.InPractice) return;
+            if (TitleScreen.IsOpen) return;   // nothing was played: the place stored before still holds
             try
             {
                 Watch();
@@ -52,6 +57,7 @@ namespace DeviceForge.Client.App
                     DesignId = Session.SelectedDesignId, ProductId = Session.SelectedProductId,
                     BenchTab = bench != null ? bench.ResumeTab : 0,
                     LastAction = (int)_action, LastActionId = _actionId, LastActionWeek = _actionWeek,
+                    Quit = quit, Written = DateTime.UtcNow.Ticks,
                 };
                 string path = FilePath;
                 File.WriteAllText(path + ".tmp", JsonUtility.ToJson(r));
@@ -73,6 +79,18 @@ namespace DeviceForge.Client.App
                 return r;
             }
             catch (Exception e) { Debug.LogWarning("Resume state not read: " + e.Message); return null; }
+        }
+
+        /// <summary>
+        /// True when the system closed the app in the middle of play a short while ago (a phone does that in the background):
+        /// the game then opens where it was, without the title.
+        /// </summary>
+        public static bool Interrupted()
+        {
+            var r = Read();
+            if (r == null || r.Quit) return false;
+            long age = DateTime.UtcNow.Ticks - r.Written;
+            return age >= 0 && age < TimeSpan.TicksPerHour * 6;
         }
 
         /// <summary>

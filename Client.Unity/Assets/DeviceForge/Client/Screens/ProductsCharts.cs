@@ -119,6 +119,13 @@ namespace DeviceForge.Client.Screens
     /// <summary>The product's 3D still when the renderer provides one, else the vector silhouette.</summary>
     public static class ProductThumb
     {
+        /// <summary>The still's size in pixels for a height in u: sharp on a phone's screen, and only four sizes, so the cache stays small.</summary>
+        private static int Side(float h)
+        {
+            float px = h * Mathf.Max(1f, Layout.Scale);
+            return px <= 140 ? 128 : px <= 290 ? 256 : px <= 700 ? 512 : 1024;
+        }
+
         public static VisualElement Make(Design d, float w, float h)
         {
             var host = new VisualElement();
@@ -127,7 +134,7 @@ namespace DeviceForge.Client.Screens
             var shell = Theme.Shells[Mathf.Clamp(d.ShellColor, 0, Theme.Shells.Length - 1)];
             // DevicePreview keeps its own cache (and destroys old stills), so ask it every time
             Texture2D tex = null;
-            try { tex = GameApp.I != null && GameApp.I.Preview != null ? GameApp.I.Preview.Thumbnail(d, shell, h > 100 ? 256 : 128) : null; }
+            try { tex = GameApp.I != null && GameApp.I.Preview != null ? GameApp.I.Preview.Thumbnail(d, shell, Side(h)) : null; }
             catch (Exception) { tex = null; }
             if (tex != null)
             {
@@ -210,7 +217,7 @@ namespace DeviceForge.Client.Screens
                 p.ClosePath(); p.Fill();
             }
             // lead-time tick: the week a reorder placed now would land
-            for (int w = 4; w < Horizon; w += 4) Line(p, new Vector2(X(w), track.yMax + 3), new Vector2(X(w), track.yMax + 6), Theme.TextFaint, 1);
+            for (int w = 4; w < Horizon; w += 4) Line(p, new Vector2(X(w), track.yMax + 3), new Vector2(X(w), track.yMax + 6), Theme.TextDim, 1);
         }
     }
 
@@ -226,7 +233,7 @@ namespace DeviceForge.Client.Screens
             Line(p, new Vector2(r.xMin, r.yMax - 1), new Vector2(r.xMax, r.yMax - 1), Theme.Hairline, 1);
             Vector2 P(double m) { return new Vector2(r.xMin + r.width * (float)(m / Max), r.yMax - 2 - (r.height - 6) * (float)(ProductsMath.PMkt(m, Demand) / 0.04)); }
             // ceiling
-            for (float x = r.xMin; x < r.xMax; x += 8) Line(p, new Vector2(x, r.yMin + 4), new Vector2(Mathf.Min(r.xMax, x + 4), r.yMin + 4), Theme.TextFaint, 1);
+            for (float x = r.xMin; x < r.xMax; x += 8) Line(p, new Vector2(x, r.yMin + 4), new Vector2(Mathf.Min(r.xMax, x + 4), r.yMin + 4), Theme.TextDim, 1);
             p.fillColor = new Color(Theme.Amber.r, Theme.Amber.g, Theme.Amber.b, 0.10f);
             p.BeginPath(); p.MoveTo(new Vector2(r.xMin, r.yMax - 1));
             for (int i = 0; i <= 48; i++) p.LineTo(P(Max * i / 48.0));
@@ -327,7 +334,7 @@ namespace DeviceForge.Client.Screens
             for (int i = 0; i <= dv; i++)
             {
                 double u = _yMax * i / dv;
-                var l = Kit.Display(Game.Units(u), Theme.FsTiny, Theme.TextFaint);
+                var l = Kit.Display(Game.Units(u), Theme.FsTiny, Theme.TextDim);
                 l.style.position = Position.Absolute;
                 l.style.right = 4; l.style.bottom = Length.Percent(100f * i / dv);   // right: demand is high at the cheap (left) end
                 if (i == 0) continue;
@@ -340,7 +347,7 @@ namespace DeviceForge.Client.Screens
             while ((PMax - PMin) / step > Math.Max(2, pw / 64)) step *= 2;
             for (double pr = Math.Ceiling(PMin / step) * step; pr <= PMax; pr += step)
             {
-                var l = Kit.Display("$" + pr.ToString("0"), Theme.FsTiny, Theme.TextFaint);
+                var l = Kit.Display("$" + pr.ToString("0"), Theme.FsTiny, Theme.TextDim);
                 l.style.position = Position.Absolute;
                 l.style.left = Length.Percent(FX(pr) * 100); l.style.bottom = -18;
                 l.style.translate = new Translate(Length.Percent(-50), 0);
@@ -398,7 +405,7 @@ namespace DeviceForge.Client.Screens
                 if (hi <= lo) continue;
                 p.fillColor = b % 2 == 0 ? new Color(1, 1, 1, 0.025f) : new Color(1, 1, 1, 0.0f);
                 p.BeginPath(); p.MoveTo(new Vector2(X(lo), r.yMin)); p.LineTo(new Vector2(X(hi), r.yMin)); p.LineTo(new Vector2(X(hi), r.yMax)); p.LineTo(new Vector2(X(lo), r.yMax)); p.ClosePath(); p.Fill();
-                if (b > 0) for (float y = r.yMin; y < r.yMax; y += 8) Line(p, new Vector2(X(lo), y), new Vector2(X(lo), Mathf.Min(r.yMax, y + 4)), Theme.TextFaint, 1);
+                if (b > 0) for (float y = r.yMin; y < r.yMax; y += 8) Line(p, new Vector2(X(lo), y), new Vector2(X(lo), Mathf.Min(r.yMax, y + 4)), Theme.TextDim, 1);
             }
             int dv = Divisions(_yMax);
             for (int i = 1; i <= dv; i++) Line(p, new Vector2(r.xMin, Y(_yMax * i / dv)), new Vector2(r.xMax, Y(_yMax * i / dv)), new Color(1, 1, 1, 0.04f), 1);
@@ -530,7 +537,7 @@ namespace DeviceForge.Client.Screens
             int dv = ProductPriceCurve.Divisions(_yMax);
             for (int i = 1; i <= dv; i++)
             {
-                var l = Kit.Display(Game.Units(_yMax * i / dv), Theme.FsTiny, Theme.TextFaint);
+                var l = Kit.Display(Game.Units(_yMax * i / dv), Theme.FsTiny, Theme.TextDim);
                 l.style.position = Position.Absolute; l.style.left = 4; l.style.bottom = Length.Percent(100f * i / dv);
                 _labels.Add(l);
             }
@@ -538,7 +545,7 @@ namespace DeviceForge.Client.Screens
             int wstep = Layout.Wide || contentRect.width > 520 ? 4 : 8;   // fewer week labels on a phone
             for (int w = 0; w <= n; w += wstep)
             {
-                var l = Kit.Display(w == 0 ? "now" : "+" + w + " wk", Theme.FsTiny, Theme.TextFaint);
+                var l = Kit.Display(w == 0 ? "now" : "+" + w + " wk", Theme.FsTiny, Theme.TextDim);
                 l.style.position = Position.Absolute; l.style.left = Length.Percent(100f * w / n); l.style.bottom = -18;
                 l.style.translate = new Translate(Length.Percent(w == 0 ? 0 : -50), 0);
                 _labels.Add(l);
@@ -634,7 +641,7 @@ namespace DeviceForge.Client.Screens
                 p.fillColor = new Color(c.r, c.g, c.b, 0.25f);
                 p.BeginPath(); p.MoveTo(new Vector2(X(v0), track.yMin)); p.LineTo(new Vector2(X(v1) + 0.5f, track.yMin)); p.LineTo(new Vector2(X(v1) + 0.5f, track.yMax)); p.LineTo(new Vector2(X(v0), track.yMax)); p.ClosePath(); p.Fill();
             }
-            for (int v = 1; v <= 10; v++) Line(p, new Vector2(X(v), track.yMax + 2), new Vector2(X(v), track.yMax + 6), Theme.TextFaint, 1);
+            for (int v = 1; v <= 10; v++) Line(p, new Vector2(X(v), track.yMax + 2), new Vector2(X(v), track.yMax + 6), Theme.TextDim, 1);
             // the glow: stacked translucent capsules, widest faintest
             var gc = Theme.RatingColor(Mid);
             for (int i = 6; i >= 1; i--)
@@ -687,7 +694,7 @@ namespace DeviceForge.Client.Screens
                 case ProductStage.Ready: return Theme.Amber;
                 case ProductStage.OnSale: return Theme.Lime;
                 case ProductStage.Clearance: return Theme.Warn;
-                default: return Theme.TextFaint;
+                default: return Theme.TextDim;
             }
         }
 
@@ -695,46 +702,13 @@ namespace DeviceForge.Client.Screens
         {
             switch ((ProductStage)stage)
             {
-                case ProductStage.Prototyping: return "Prototyping";
+                case ProductStage.Prototyping: return "Building";
                 case ProductStage.Ready: return "Ready";
                 case ProductStage.OnSale: return "On sale";
-                case ProductStage.Clearance: return "Clearance";
-                default: return "Discontinued";
+                case ProductStage.Clearance: return "Selling off";
+                default: return "Retired";
             }
         }
-
-        /// <summary>A toggle chip (rush, options) that calls back with its new state.</summary>
-        public static VisualElement Toggle(string label, bool value, Action<bool> set, Func<string> tip = null)
-        {
-            var row = Kit.Row(10);
-            row.AddToClassList("df-row");
-            row.style.paddingLeft = row.style.paddingRight = 8;
-            row.style.paddingTop = row.style.paddingBottom = 4;
-            Kit.Hit(row);
-            row.style.minHeight = Theme.T.MinTarget;
-            bool v = value;
-            var box = new VisualElement();
-            box.style.width = 38; box.style.height = 22; Kit.Radius(box, 11);
-            var knob = Kit.Dot(Theme.Text, 16);
-            knob.style.position = Position.Absolute; knob.style.top = 3;
-            box.Add(knob);
-            void Paint(bool anim)
-            {
-                box.style.backgroundColor = v ? Theme.Amber : Theme.Hairline;
-                float to = v ? 19 : 3;
-                if (!anim) knob.style.left = to;
-                else { float from = v ? 3 : 19; Tween.To(0.18f, k => knob.style.left = Mathf.Lerp(from, to, k), Tween.OutCubic, null, 0, knob); }
-                knob.style.backgroundColor = v ? Theme.Ink : Theme.Text;
-            }
-            Paint(false);
-            row.Add(box);
-            row.Add(Kit.Text(label, Theme.FsSmall));
-            row.RegisterCallback<ClickEvent>(_ => { if (Kit.ConsumeSwallow(row)) return; v = !v; Sfx.Click(); Kit.Haptic(); Paint(true); set(v); });
-            if (tip != null) Kit.Tip(row, tip);
-            return row;
-        }
-
-        public static void SetEnabled(Button b, bool on) { b.SetEnabled(on); }
 
         /// <summary>
         /// A wrapping row. Kit.Row puts its gap before every child but the first, so a wrapped line starts indented; here
@@ -768,87 +742,6 @@ namespace DeviceForge.Client.Screens
             Button found = null;
             card.Query<Button>().ForEach(b => { if (found == null && b.text == text) found = b; });
             return found;
-        }
-
-        /// <summary>True when a sheet opened now would be full screen and too short for its two-column layout (use tabs).</summary>
-        public static bool TabbedSheet(App.Shell shell, float width)
-        {
-            if (!shell.IsSheet(width)) return false;
-            if (Layout.Compact) return true;
-            return Layout.Safe.height - 48 - Theme.T.SheetHeader < 600;
-        }
-
-        /// <summary>A pane switcher for tabbed sheets: a Kit.Tabs bar whose labels can be renamed, and panes shown one at a time.</summary>
-        public sealed class Panes
-        {
-            public readonly VisualElement Bar;
-            public readonly VisualElement Host;
-            private readonly List<VisualElement> _panes = new List<VisualElement>();
-            private readonly string[] _names;
-            public int Current { get; private set; }
-
-            public Panes(string[] names, int selected = 0)
-            {
-                _names = names;
-                Current = selected;
-                Bar = new VisualElement();
-                Bar.style.flexShrink = 0;
-                Bar.style.marginBottom = Theme.T.Gap;
-                Host = new VisualElement();
-                Host.style.flexGrow = 1;
-                Rebuild();
-            }
-
-            private void Rebuild()
-            {
-                Bar.Clear();
-                var tabs = Kit.Tabs(_names, Current, Select);
-                tabs.name = "sheet-tabs";
-                // a bar wider than the space (floor phones, long tab labels) scrolls sideways
-                var sv = new ScrollView(ScrollViewMode.Horizontal);
-                sv.AddToClassList("df-scroll");
-                sv.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-                sv.style.flexShrink = 1;
-                sv.Add(tabs);
-                Bar.Add(sv);
-                _tabs = tabs;
-            }
-
-            private VisualElement _tabs;
-
-            /// <summary>Selects a pane from code and moves the tab highlight with it.</summary>
-            public void SelectTab(int i)
-            {
-                Select(i);
-                if (_tabs == null) return;
-                for (int k = 0; k < _tabs.childCount; k++) _tabs[k].EnableInClassList("df-tab--active", k == Current);
-            }
-
-            /// <summary>The Kit.Tabs row (its children are the tab labels).</summary>
-            public VisualElement TabsRow { get { return _tabs; } }
-
-            public VisualElement Add(VisualElement pane)
-            {
-                pane.style.display = _panes.Count == Current ? DisplayStyle.Flex : DisplayStyle.None;
-                _panes.Add(pane);
-                Host.Add(pane);
-                return pane;
-            }
-
-            public void Select(int i)
-            {
-                Current = Mathf.Clamp(i, 0, _panes.Count - 1);
-                for (int k = 0; k < _panes.Count; k++) _panes[k].style.display = k == Current ? DisplayStyle.Flex : DisplayStyle.None;
-                if (Current < _panes.Count) Tween.FadeIn(_panes[Current], 0.16f);
-            }
-
-            /// <summary>Renames a tab (e.g. "Event: Garage demo"), keeping the selection.</summary>
-            public void Rename(int i, string text)
-            {
-                if (i < 0 || i >= _names.Length || _names[i] == text) return;
-                _names[i] = text;
-                if (_tabs != null && i < _tabs.childCount && _tabs[i] is Label) ((Label)_tabs[i]).text = text;
-            }
         }
 
         /// <summary>A small confirm dialog for irreversible product actions.</summary>
