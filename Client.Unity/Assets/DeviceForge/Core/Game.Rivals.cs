@@ -13,8 +13,8 @@ namespace DeviceForge.Core
         private Product RivalDesign(int rival, int week, bool starting, Product cloneOf = null)
         {
             var def = Defs.Rivals[rival];
+            if (week < EntersWeek(def)) return null;
             var rs = S.Rivals[rival];
-            int lagWeeks = (int)(def.LagYears * 52);
             int y = Market.YearOf(Math.Max(0, week));
 
             // ---- band: ranked by weight x opportunity (§7.5 step 1)
@@ -45,10 +45,10 @@ namespace DeviceForge.Core
 
             // ---- tech and target
             var tc = RivalTech(rival, week);
-            int st = Frontier(TrackId.Silicon, week - lagWeeks), rt = Frontier(TrackId.Radio, week - lagWeeks);
-            int dt = Frontier(TrackId.Display, week - lagWeeks), ct = Frontier(TrackId.Cells, week - lagWeeks);
-            if (rival == 2 && cloneOf == null) { } // Echoline: nothing special unless cloning
+            var tech = Drafting.World(week, def.LagYears, def.ScreenLagYears);
         retry:
+            var shape = cloneOf != null && !(Bench.Glass(cloneOf.Design.Input) && !tech.Glass) && !(cloneOf.Design.Input == (int)InputKind.Fold && !tech.Fold)
+                ? (Bench.Glass(cloneOf.Design.Input) ? (InputKind)cloneOf.Design.Input : InputKind.FullKeypad) : RivalShape(rival, band, week, tech);
             var med = starting ? MedFallback(band, y) : Medians(band);
             var omega = Market.Omega(band, Market.FracYear(Math.Max(0, week)));
             if (def.AmbitionAxis.HasValue)
@@ -66,29 +66,17 @@ namespace DeviceForge.Core
             // target (within +10%) beats one far over it, which beats one under it.
             Design bestD = null; BenchResult bestB = null; double bestCost = double.MaxValue, bestQx = -1; bool bestHits = false; int bestRank = -1;
             double refPrice = Market.Ref(band, y);
-            for (int it = 0; it < 90; it++)
+            // more kinds of parts from 2003 on: after the samples, small changes to the best of them
+            int samples = 90, changes = y >= Drafting.OldPartsFrom ? 110 : 0;
+            for (int it = 0; it < samples + changes; it++)
             {
-                var d = new Design { Owner = rival, SocTier = st, RadioTier = rt, DisplayTier = dt, CellsTier = ct };
-                d.W = Math.Round(_rng.Range(Defs.WMin(tc.AssemblyTier), 58));
-                d.H = Math.Round(_rng.Range(100, Math.Min(135, Defs.HMaxCap(tc.AssemblyTier))));
-                d.T = Math.Round(_rng.Range(Defs.TMin(tc.AssemblyTier), 25) * 2) / 2;
-                d.Input = tc.AssemblyTier >= 3 && _rng.Chance(0.5) ? (int)InputKind.CompactKeypad : (int)InputKind.FullKeypad;
-                d.Clock = Math.Round(_rng.Range(0.6, 1.0) * 20) / 20;
-                d.PlannedPrice = refPrice;
-                d.Parts.Add(new Placement { Kind = (int)PartKind.Radio, W = 2, H = 2 });
-                d.Parts.Add(new Placement { Kind = (int)PartKind.Soc, W = 2, H = 2 });
-                double ex = _rng.Next();
-                if (ex > 0.15) d.Parts.Add(new Placement { Kind = (int)PartKind.Audio, W = 1, H = 2 });
-                if (ex > 0.45) d.Parts.Add(new Placement { Kind = (int)PartKind.Vibration, W = 1, H = 1 });
-                if (ex > 0.7) d.Parts.Add(new Placement { Kind = (int)PartKind.IrPort, W = 1, H = 1 });
-                if (!Bench.AutoArrange(d, tc)) continue;
-                double maxD = Bench.MaxDiagonal(d, dt);
-                if (maxD < Defs.MinDiagonal) continue;
-                d.Diagonal = Math.Round(_rng.Range(Defs.MinDiagonal, maxD) * 10) / 10;
-                if (d.Diagonal > maxD) d.Diagonal = Math.Floor(maxD * 10) / 10;
+                if (it >= samples && bestD == null) break;
+                var d = it < samples ? Drafting.Sample(tech, band, shape, refPrice, tc, _rng) : Drafting.Change(bestD, tech, band, tc, _rng);
+                if (d == null) continue;
+                d.Owner = rival;
                 var b = Bench.Evaluate(d, tc);
                 if (!b.Legal) continue;
-                double qx = BuyerQx(b, med, omega, band);
+                double qx = Drafting.BuyerQx(d, b, med, omega, band, y);
                 int rank = qx < target ? 0 : qx <= target * 1.10 ? 2 : 1;
                 bool better = rank != bestRank ? rank > bestRank
                     : rank == 2 ? b.UnitCost < bestCost
@@ -100,6 +88,8 @@ namespace DeviceForge.Core
             // while qx stays at or above the target, so a budget brand ships a budget device.
             if (bestRank == 1)
             {
+                double wMin, wMax, hMin, hMax, tMin, tMax;
+                Bench.BodyLimits(bestD.BodyTier, bestD.Strong[(int)LineId.Body], bestD.Input, out wMin, out wMax, out hMin, out hMax, out tMin, out tMax);
                 for (int it = 0; it < 24 && bestQx > target * 1.10; it++)
                 {
                     var d = bestD.Clone();
@@ -107,18 +97,18 @@ namespace DeviceForge.Core
                     {
                         case 0: d.Clock = Math.Max(Defs.MinClock, d.Clock - 0.05); break;
                         case 1: d.Diagonal = Math.Max(Defs.MinDiagonal, d.Diagonal - 0.1); break;
-                        case 2: d.T = Math.Max(Defs.TMin(tc.AssemblyTier), d.T - 1); break;
-                        case 3: d.H = Math.Max(Defs.HMin, d.H - 4); break;
+                        case 2: d.T = Math.Max(tMin, d.T - 1); break;
+                        case 3: d.H = Math.Max(hMin, d.H - 4); break;
                         default:
                             int extra = d.Parts.FindLastIndex(pl => pl.Kind >= (int)PartKind.Audio);
                             if (extra >= 0) d.Parts.RemoveAt(extra);
                             break;
                     }
                     if (!Bench.AutoArrange(d, tc)) continue;
-                    if (d.Diagonal > Bench.MaxDiagonal(d, dt)) continue;
+                    if (d.Diagonal > Bench.MaxDiagonal(d, d.DisplayTier)) continue;
                     var b = Bench.Evaluate(d, tc);
                     if (!b.Legal || b.UnitCost > bestCost) continue;
-                    double qx = BuyerQx(b, med, omega, band);
+                    double qx = Drafting.BuyerQx(d, b, med, omega, band, y);
                     if (qx < target) continue;
                     bestD = d; bestB = b; bestCost = b.UnitCost; bestQx = qx;
                 }
@@ -159,7 +149,7 @@ namespace DeviceForge.Core
             var prod = new Product
             {
                 Id = S.NextId++, Owner = rival, Name = bestD.Name, Design = bestD, Price = price, UnitCost = bestB.UnitCost,
-                Stage = (int)ProductStage.OnSale, CreatedWeek = week, ReadyWeek = week, LaunchWeek = week, Venue = starting ? 1 : 1, Stock = int.MaxValue,
+                Stage = (int)ProductStage.OnSale, CreatedWeek = week, ReadyWeek = week, LaunchWeek = week, Venue = def.Venue, Stock = int.MaxValue,
                 CloneOf = cloneOf != null ? cloneOf.Id : 0,
             };
             prod.Band = (int)Market.BandOf(price, y);
@@ -180,7 +170,7 @@ namespace DeviceForge.Core
                 prod.Review = Rating.Compute(RatingInputFor(bestD, bestB, price, prod.Id, rival));
                 prod.A = 0.5 * rs.Brand[prod.Band];
                 rs.Cash -= def.LaunchCost + ToolingCost(bestB.PartCount);
-                MarkWorldShipped(bestD, false);
+                MarkWorldShipped(bestD);
             }
             prod.Review.Week = week;
             prod.Reff = prod.Review.R;
@@ -198,12 +188,17 @@ namespace DeviceForge.Core
         private const double RivalFlagshipCeiling = 0.95;
 
         /// <summary>
-        /// The quality index a rival's designer works to: the bench index, less what reviewers take off for a body too
-        /// big for a pocket (a rating point is worth 1 / 1.5 doublings of the index, §8.1).
+        /// The shape a rival builds: touch when its technology allows, in the top band from the start and in the others with a
+        /// chance that reaches certainty when the shops expect it. Vantine folds from 2022.
         /// </summary>
-        private static double BuyerQx(BenchResult b, double[] med, double[] omega, Band band)
+        private InputKind RivalShape(int rival, Band band, int week, DraftTech tech)
         {
-            return Rating.Qx(b.Axis, med, omega) * Math.Pow(2, Rating.BulkPenalty(b.Volume, Defs.PocketCm3[(int)band]) / 1.5);
+            if (!tech.Glass) return InputKind.FullKeypad;
+            double year = Market.FracYear(Math.Max(0, week));
+            if (rival == 1 && band == Band.Flagship && year >= 2022 && tech.Fold && _rng.Chance(0.5)) return InputKind.Fold;
+            if (band == Band.Flagship) return InputKind.Touch;
+            double sure = band == Band.Mainstream ? 2009 : 2011, chance = (year - 2007) / (sure - 2007);
+            return chance >= 1 || _rng.Chance(chance) ? InputKind.Touch : InputKind.FullKeypad;
         }
 
         /// <summary>x of the value term at a price: score per dollar against the shelf there.</summary>
@@ -234,7 +229,7 @@ namespace DeviceForge.Core
         /// </summary>
         public int KnownNextRelease(int rival)
         {
-            if (rival != 0 || rival >= S.Rivals.Count || S.Rivals[rival].Bankrupt || !HasTrait("Ex-Kobbel")) return -1;
+            if (rival != 0 || rival >= S.Rivals.Count || S.Rivals[rival].Bankrupt || !HasTalent("Ex-Kobbel")) return -1;
             int due = S.Rivals[rival].NextRelease;
             return due - S.Week <= ExKobbelWarning && due >= S.Week ? due : -1;
         }
@@ -249,22 +244,43 @@ namespace DeviceForge.Core
             return m;
         }
 
-        private void MarkWorldShipped(Design d, bool player)
+        private void MarkWorldShipped(Design d)
         {
-            var used = TiersUsed(d, player);
-            foreach (var t in new[] { TrackId.Silicon, TrackId.Radio, TrackId.Display, TrackId.Cells })
+            foreach (var line in PartLines)
             {
-                int key = (int)t * 16 + used[(int)t];
-                if (!S.WorldShipped.Contains(key)) S.WorldShipped.Add(key);
+                int key = TechKey(line, UsedGen(d, line));
+                if (!S.Tech.Shipped.Contains(key)) S.Tech.Shipped.Add(key);
+            }
+        }
+
+        private static int EntersWeek(RivalDef def) { return def.EntersYear <= Defs.StartYear ? -1000 : (def.EntersYear - Defs.StartYear) * Defs.WeeksPerYear; }
+
+        /// <summary>Whether a rival is in the market yet. Rivals of later years may already have an empty state.</summary>
+        public bool RivalHere(int rival) { return rival >= 0 && rival < S.Rivals.Count && S.Week >= EntersWeek(Defs.Rivals[rival]); }
+
+        /// <summary>A company that comes later than the first: it is not in the shops, the charts or the save before its year.</summary>
+        private void RivalsEnter()
+        {
+            for (int i = 0; i < Defs.Rivals.Length; i++)
+            {
+                var def = Defs.Rivals[i];
+                if (def.EntersYear <= Defs.StartYear || S.Week != EntersWeek(def) || S.Rivals.Count < i) continue;
+                if (S.Rivals.Count == i) S.Rivals.Add(new RivalState { Def = i });
+                var rs = S.Rivals[i];
+                rs.Cash = def.StartCash; rs.NextRelease = S.Week; rs.Bankrupt = false; rs.WeeksNegative = 0;
+                for (int b = 0; b < 3; b++) rs.Brand[b] = def.BandWeight[b] > 0 ? 0.6 : 0;   // everybody has heard of it before its first phone
+                Ticker(def.Name + " enters the market", 1, i);
+                Emit(EventKind.RivalEnters, def.Name + " enters the market", -1, -1, i);
             }
         }
 
         private void RivalReleases()
         {
+            RivalsEnter();
             for (int i = 0; i < S.Rivals.Count; i++)
             {
                 var rs = S.Rivals[i];
-                if (rs.Bankrupt) continue;
+                if (rs.Bankrupt || !RivalHere(i)) continue;
                 var def = Defs.Rivals[i];
                 if (RivalsWait)
                 {
@@ -285,7 +301,7 @@ namespace DeviceForge.Core
                     }
                 }
                 // Ex-Kobbel lead: Kobbel's next launch is telegraphed 4 weeks early (§11.1)
-                if (i == 0 && rs.NextRelease - S.Week <= ExKobbelWarning && rs.NextRelease > S.Week && rs.Telegraphed != rs.NextRelease && HasTrait("Ex-Kobbel"))
+                if (i == 0 && rs.NextRelease - S.Week <= ExKobbelWarning && rs.NextRelease > S.Week && rs.Telegraphed != rs.NextRelease && HasTalent("Ex-Kobbel"))
                 {
                     rs.Telegraphed = rs.NextRelease;
                     Ticker("Your Ex-Kobbel lead hears Kobbel will launch a new handset in about " + (rs.NextRelease - S.Week) + " weeks", 1, 0);
@@ -299,9 +315,15 @@ namespace DeviceForge.Core
                         RetireOld(i);
                     }
                     rs.NextRelease = S.Week + (int)(def.CadenceWeeks * _rng.Range(0.8, 1.2));
+                    if (rs.CloneTarget == AnswerPair) { rs.CloneTarget = -1; rs.NextRelease = S.Week + 6; }
                 }
             }
         }
+
+        /// <summary>Weeks Corvane's advertising stays doubled.</summary>
+        private const int LoudWeeks = 8;
+        /// <summary>CloneTarget of a Zhurav that owes a second launch (only Echoline copies, so the field is free).</summary>
+        private const int AnswerPair = -2;
 
         /// <summary>A rival keeps at most three products on sale; the oldest goes.</summary>
         private void RetireOld(int rival)
@@ -321,7 +343,7 @@ namespace DeviceForge.Core
             for (int i = 0; i < S.Rivals.Count; i++)
             {
                 var rs = S.Rivals[i];
-                if (rs.Bankrupt) continue;
+                if (rs.Bankrupt || !RivalHere(i)) continue;
                 var def = Defs.Rivals[i];
                 bool cooled = S.Week - rs.LastReaction >= 8 && !GentleStart;
 
@@ -347,6 +369,20 @@ namespace DeviceForge.Core
                             p.Bundle = 0.2; p.BundleWeeks = 13;
                             Ticker("Vantine Atelier answers with a " + p.Name + " special edition (+0.2 appeal for 13 weeks)", 1, i);
                             Emit(EventKind.RivalReaction, "Vantine launched a special edition of the " + p.Name, p.Id, -1, i);
+                            rs.LastReaction = S.Week; cooled = false;
+                        }
+                        else if (i == 3)
+                        {
+                            Ticker("Corvane doubles its advertising for " + LoudWeeks + " weeks", 1, i);
+                            Emit(EventKind.RivalReaction, "Corvane doubled its advertising", p.Id, -1, i);
+                            rs.LastReaction = S.Week; cooled = false;
+                        }
+                        else if (i == 4 && rs.NextRelease > S.Week + 3)
+                        {
+                            // two launches within 8 weeks: one at once, and the next with it
+                            Ticker("Zhurav answers: two new phones within 8 weeks", 1, i);
+                            Emit(EventKind.RivalReaction, "Zhurav has two new phones coming", p.Id, -1, i);
+                            rs.NextRelease = S.Week + 2; rs.CloneTarget = AnswerPair;
                             rs.LastReaction = S.Week; cooled = false;
                         }
                         p.LossWeeks = 0;
@@ -417,7 +453,7 @@ namespace DeviceForge.Core
             for (int i = 0; i < S.Rivals.Count; i++)
             {
                 var rs = S.Rivals[i];
-                if (rs.Bankrupt) continue;
+                if (rs.Bankrupt || !RivalHere(i)) continue;
                 double best = 0;
                 foreach (var q in S.Products) if (q.Owner == i && OnSale(q) && q.Band == p.Band) best = Math.Max(best, q.Reff);
                 if (best > 0 && p.Review.R >= best + 1.0)

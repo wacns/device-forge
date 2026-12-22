@@ -203,17 +203,33 @@ namespace DeviceForge.Core
         /// <summary>One generation, or null when the line has none of that number (camera 0 too).</summary>
         public static GenDef Gen(LineId line, int gen)
         {
-            foreach (var g in Table) if (g.Line == line && g.Gen == gen) return g;
-            return null;
+            return gen >= 1 && gen < 16 ? ByGen[(int)line * 16 + gen] : null;
+        }
+
+        private static readonly GenDef[] ByGen = Index();
+        private static GenDef[] Index()
+        {
+            var a = new GenDef[Count * 16];
+            foreach (var g in Table) a[(int)g.Line * 16 + g.Gen] = g;
+            return a;
         }
 
         public static ExtraDef Extra(int id) { return id >= 1 && id <= Extras.Length ? Extras[id - 1] : null; }
+
+        /// <summary>The extra that is placed as this part, or null.</summary>
+        public static ExtraDef ExtraOf(PartKind kind)
+        {
+            foreach (var x in Extras) if (x.Kind == kind && x.Cells > 0) return x;
+            return null;
+        }
+
+        public const int FlashId = 5, SealId = 10;
 
         /// <summary>The newest generation the calendar allows in a week. Before 2000 only the first; camera 0 until its first.</summary>
         public static int Frontier(LineId line, int week)
         {
             int best = line == LineId.Camera ? 0 : 1;
-            foreach (var g in Table) if (g.Line == line && week >= 0 && g.Week <= week) best = Math.Max(best, g.Gen);
+            for (int g = best + 1; week >= 0 && Gen(line, g) != null && Gen(line, g).Week <= week; g++) best = g;
             return best;
         }
 

@@ -20,40 +20,43 @@ namespace DeviceForge.Core
 
         public int LeadTime(int units, bool rush)
         {
-            int lead = Defs.ContractLeadWeeks + Math.Max(0, (int)Math.Ceiling((units - Defs.ContractCapacityPerWeek) / 10000.0));
+            // the makers grow with the company: a bigger building takes more before an order needs longer
+            double free = Facility.FreeCapacity;
+            int lead = Defs.ContractLeadWeeks + Math.Max(0, (int)Math.Ceiling((units - free) / (free * 2 / 3)));
             if (LeadIn(1) != null) lead = Math.Max(1, lead - 1);
             if (rush) lead = Math.Max(1, (int)Math.Ceiling(lead * 0.5));
             return lead;
         }
 
-        /// <summary>Prototype weeks: 3 + 1 per part tier never shipped (tier 1 counts as shipped), +2 for the company's first ever (§7.6).</summary>
+        /// <summary>Prototype weeks with nobody on it: 3 + 1 per part never shipped (at most 4), +2 for the company's first ever (§7.6).</summary>
         public int PrototypeWeeks(Design d)
         {
-            int weeks = 3;
-            var used = TiersUsed(d, true);
-            foreach (var t in new[] { TrackId.Silicon, TrackId.Radio, TrackId.Display, TrackId.Cells })
-                if (used[(int)t] > 1 && UnitsWithTier(t, used[(int)t]) == 0) weeks++;
+            int weeks = 3 + Math.Min(4, NewParts(d));
             bool any = false;
             foreach (var p in S.Products) if (p.Owner < 0) { any = true; break; }
             if (!any) weeks += 2;
             return weeks;
         }
 
+        /// <summary>The same with these builders: their best skills added up save a week at 8 and two at 16, never under 2 weeks.</summary>
+        public int PrototypeWeeks(Design d, List<int> team)
+        {
+            int weeks = PrototypeWeeks(d), skill = 0;
+            if (team == null) return weeks;
+            foreach (int id in team) { var p = PersonById(id); if (p != null) skill += Math.Max(p.Skill[0], Math.Max(p.Skill[1], p.Skill[2])); }
+            return Math.Max(2, weeks - (skill >= 16 ? 2 : skill >= 8 ? 1 : 0));
+        }
+
         /// <summary>Defect rate for a new product (§9).</summary>
         public double DefectRate(Design d, BenchResult b)
         {
-            var used = TiersUsed(d, true);
-            int novel = 0;
             double mastery = 0;
-            foreach (var t in new[] { TrackId.Silicon, TrackId.Radio, TrackId.Display, TrackId.Cells })
-            {
-                if (used[(int)t] > 1 && UnitsWithTier(t, used[(int)t]) == 0) novel++;
-                mastery += MasteryLevel(t);
-            }
-            // Steady Hands (builder call): a never-shipped tier adds +12.5% defects instead of +25%
-            double rate = Defs.BaseDefectRate * Math.Pow(HasTrait("Steady Hands") ? 1.125 : 1.25, novel) * (1 - 0.15 * mastery / 4) * b.DefectMultiplier;
+            int lines = 0;
+            foreach (var line in PartLines) if (UsedGen(d, line) > 0) { mastery += MasteryLevel(line); lines++; }
+            // Steady Hands (builder call): a never-shipped part adds +12.5% defects instead of +25%
+            double rate = Defs.BaseDefectRate * Math.Pow(HasTalent("Steady Hands") ? 1.125 : 1.25, NewParts(d)) * (1 - 0.15 * mastery / lines) * b.DefectMultiplier;
             if (LeadIn(1) != null) rate *= 0.9;
-            if (HasTrait("Perfectionist")) rate *= 0.8;
+            if (HasTalent("Perfectionist")) rate *= 0.8;
             return rate;
         }
 
@@ -78,11 +81,12 @@ namespace DeviceForge.Core
             d.Owner = -1;
             d.Locked = false;
             d.Name = NextModelName();
-            // bring parts up to the best researched tiers
-            d.SocTier = Math.Min(d.SocTier, S.Tiers[(int)TrackId.Silicon]);
-            d.RadioTier = Math.Min(d.RadioTier, S.Tiers[(int)TrackId.Radio]);
-            d.DisplayTier = Math.Min(d.DisplayTier, S.Tiers[(int)TrackId.Display]);
-            d.CellsTier = Math.Min(d.CellsTier, S.Tiers[(int)TrackId.Cells]);
+            d.Team = new double[3];
+            d.Signed = new List<int>();
+            // the generations of the phone it follows, as far as the company owns them, with today's small upgrades
+            for (int i = 0; i < Lines.Count; i++) SetTier(d, (LineId)i, Math.Min(d.Gen((LineId)i), BestGen((LineId)i)));
+            d.Repair();
+            Refresh(d);
             foreach (var k in S.MiniPicks) Bench.Miniaturise(d, (PartKind)k);   // an old board takes the smaller parts it now can
             return d;
         }
@@ -96,14 +100,12 @@ namespace DeviceForge.Core
             return d;
         }
 
-        /// <summary>Upgrade to current (key U): every part to its best researched tier; reports what broke.</summary>
+        /// <summary>[Newest]: every line to its best generation; reports what broke.</summary>
         public List<string> UpgradeToCurrent(Design d)
         {
             var before = Evaluate(d);
-            d.SocTier = S.Tiers[(int)TrackId.Silicon];
-            d.RadioTier = S.Tiers[(int)TrackId.Radio];
-            d.DisplayTier = S.Tiers[(int)TrackId.Display];
-            d.CellsTier = S.Tiers[(int)TrackId.Cells];
+            string error;
+            for (int i = 0; i < Lines.Count; i++) if (BestGen((LineId)i) > 0) SetGen(d, (LineId)i, BestGen((LineId)i), out error);
             var after = Evaluate(d);
             var notes = new List<string>();
             if (before.Legal && !after.Legal) foreach (var i in after.Issues) if (i.Severity == Severity.Hard) notes.Add(i.Text);
@@ -126,27 +128,70 @@ namespace DeviceForge.Core
 
         // ---------------------------------------------------------------- prototype, production, launch
 
-        /// <summary>Locks a legal design and starts its prototype; pays tooling (§9).</summary>
-        public Product StartPrototype(int designId, out string error)
+        /// <summary>Starts a prototype that nobody in particular builds: the usual time, no polish, and the whole team signs it.</summary>
+        public Product StartPrototype(int designId, out string error) { return StartPrototype(designId, null, out error); }
+
+        /// <summary>
+        /// Locks a legal design and starts its prototype; pays tooling (§9). Up to three people can build it: they work faster,
+        /// polish the lines their skills serve, make fewer mistakes, sign it, and stay on it until it is ready.
+        /// </summary>
+        public Product StartPrototype(int designId, List<int> team, out string error)
         {
             error = null;
             var d = DesignById(designId);
-            if (d == null) { error = "No such design"; return null; }
+            if (d == null || d.Owner >= 0) { error = "No such design"; return null; }
+            if (d.Locked) { error = "This phone is already built"; return null; }
+            int building = 0;
+            foreach (var x in S.Products) if (x.Owner < 0 && x.Stage == (int)ProductStage.Prototyping) building++;
+            if (building >= PhoneCap) { error = PhoneCap == 1 ? "One phone at a time in here" : "Only " + PhoneCap + " phones at a time in here"; return null; }
+            if (team != null && team.Count > 0 && !CanWork(team, 1, -1, out error)) return null;
+            error = NotOwned(d);
+            if (error != null) return null;
+            Refresh(d);
             var b = Evaluate(d);
             if (!b.Legal) { error = "Fix the red issues on the bench first"; return null; }
             double tooling = ToolingCost(b.PartCount);
             if (!CanSpend(tooling)) { error = "Not enough cash for tooling (" + Money(tooling) + ")"; return null; }
             S.Cash -= tooling; S.Week0.Tooling += tooling;
+            bool made = team != null && team.Count > 0;
+            d.Team = made ? TeamPoints(team) : new double[3];
+            d.Signed = made ? new List<int>(team) : new List<int>();
+            if (!made) foreach (var who in Team()) d.Signed.Add(who.Id);
+            int weeks = PrototypeWeeks(d, made ? team : null);
+            double defects = DefectRate(d, b) * (made ? Math.Pow(0.9, team.Count) : 1);
             d.Locked = true;
             var p = new Product
             {
                 Id = S.NextId++, Owner = -1, Name = d.Name, Design = d.Clone(), Price = d.PlannedPrice, UnitCost = b.UnitCost,
-                Stage = (int)ProductStage.Prototyping, CreatedWeek = S.Week, ReadyWeek = S.Week + PrototypeWeeks(d) - (LeadIn(1) != null ? 0 : 0),
-                DefectRate = DefectRate(d, b), Band = (int)Market.BandOf(d.PlannedPrice, Year),
+                Stage = (int)ProductStage.Prototyping, CreatedWeek = S.Week, ReadyWeek = S.Week + weeks,
+                DefectRate = defects, Band = (int)Market.BandOf(d.PlannedPrice, Year),
             };
             S.Products.Add(p);
+            if (made) Occupy(team, Job.Phone, p.Id);
             Ticker("Prototype started: the " + p.Name + " (" + (p.ReadyWeek - S.Week) + " weeks, tooling " + Money(tooling) + ")", 0);
             return p;
+        }
+
+        /// <summary>What these builders would change: weeks, points a week meanwhile, and the lines they polish.</summary>
+        public JobPreview PreviewBuild(Design d, List<int> team)
+        {
+            var j = new JobPreview();
+            if (d == null) return j;
+            j.WeeksBefore = PrototypeWeeks(d); j.WeeksAfter = PrototypeWeeks(d, team);
+            foreach (var p in Team())
+            {
+                double ideas = IdeasPerWeek(p);
+                j.RpBefore += ideas;
+                if (team == null || !team.Contains(p.Id)) j.RpAfter += ideas;
+            }
+            if (team == null || team.Count == 0) return j;
+            var with = d.Clone();
+            with.Team = TeamPoints(team);
+            var l = new List<string>();
+            foreach (var pair in new[] { new KeyValuePair<string, Skill>("Chip", Skill.Circuit), new KeyValuePair<string, Skill>("Screen", Skill.Craft), new KeyValuePair<string, Skill>("Software", Skill.Code) })
+                l.Add(pair.Key + " +" + Num((Bench.Polish(with, pair.Value) - 1) * 100, "0.#") + "%");
+            j.Line = string.Join(", ", l);
+            return j;
         }
 
         /// <summary>Orders a batch from the contract maker: 30% now, 70% on delivery (§9).</summary>
@@ -297,6 +342,7 @@ namespace DeviceForge.Core
                 if (S.Week >= p.ReadyWeek)
                 {
                     p.Stage = (int)ProductStage.Ready;
+                    Release(Job.Phone, p.Id);
                     Ticker("Prototype ready: the " + p.Name + " powers on", 2);
                     Emit(EventKind.PrototypeReady, "The " + p.Name + " prototype is ready", p.Id);
                 }
@@ -337,8 +383,8 @@ namespace DeviceForge.Core
             p.A = Math.Max(p.A, 0.5 * S.Brand[p.Band]);
             S.Launches++;
             S.Loyalty[p.Band] = Rating.Clamp(S.Loyalty[p.Band] + 0.02 * (p.Review.R - 6.5), 0, 0.5);
-            MarkWorldShipped(p.Design, true);
-            S.RpPool += 10;   // launch field data
+            MarkWorldShipped(p.Design);
+            GainRp(10 + 1.5 * (Year - Defs.StartYear), RpSource.Launch);   // what the first buyers teach
             Ticker("LAUNCH: the " + p.Name + " is on sale at " + Money(p.Price) + ". Reviews: " + p.Review.R.ToString("0.0"), 2);
             Emit(EventKind.Launched, "The " + p.Name + " is on sale", p.Id);
             AnswerLaunch(p);

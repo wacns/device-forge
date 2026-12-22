@@ -87,6 +87,10 @@ namespace DeviceForge.Core
         public double Markup;
         public int CadenceWeeks;
         public double LagYears;
+        public double ScreenLagYears = -1;   // its lag for screens (-1: the same)
+        public int EntersYear = StartYearOfAll;
+        public int Venue = 1;         // where it shows its phones
+        private const int StartYearOfAll = 2000;
         public double ValueFloor;     // minimum x (value ratio) the rival prices to
         public double ValueCeiling = 99; // maximum x: above it the rival raises its price within the band (M1 tuning)
         public double StartCash;
@@ -136,50 +140,90 @@ namespace DeviceForge.Core
         // ---------------------------------------------------------------- parts (§5.3)
         public static readonly PartDef[] Parts =
         {
-            new PartDef { Kind = PartKind.Soc, Name = "SoC", FootW = 2, FootH = 2, Edge = EdgeRule.None, Cost1 = 11, Heat1 = 0.55, Draw1 = 0.14, Mass = 2, Track = TrackId.Silicon, HeatPerTier = 1.25, DrawPerTier = 1.15 },
-            new PartDef { Kind = PartKind.Radio, Name = "Radio", FootW = 2, FootH = 2, Edge = EdgeRule.TopOrBottom, Cost1 = 10, Heat1 = 0.30, Draw1 = 0.10, Mass = 4, Track = TrackId.Radio, HeatPerTier = 1.15, DrawPerTier = 1.10 },
+            new PartDef { Kind = PartKind.Soc, Name = "SoC", FootW = 2, FootH = 2, Edge = EdgeRule.None, Cost1 = 8, Heat1 = 0.55, Draw1 = 0.14, Mass = 2, Track = TrackId.Silicon, HeatPerTier = 1.12, DrawPerTier = 1.08 },
+            new PartDef { Kind = PartKind.Radio, Name = "Radio", FootW = 2, FootH = 2, Edge = EdgeRule.TopOrBottom, Cost1 = 10, Heat1 = 0.30, Draw1 = 0.10, Mass = 4, Track = TrackId.Radio, HeatPerTier = 1.10, DrawPerTier = 1.07 },
             new PartDef { Kind = PartKind.Audio, Name = "Audio", FootW = 1, FootH = 2, Edge = EdgeRule.AnyEdge, Cost1 = 2, Heat1 = 0, Draw1 = 0.01, Mass = 2 },
             new PartDef { Kind = PartKind.Vibration, Name = "Vibration", FootW = 1, FootH = 1, Edge = EdgeRule.None, Cost1 = 1, Heat1 = 0.02, Draw1 = 0.01, Mass = 2 },
             new PartDef { Kind = PartKind.IrPort, Name = "IR port", FootW = 1, FootH = 1, Edge = EdgeRule.AnyEdge, Cost1 = 2, Heat1 = 0.01, Draw1 = 0.01, Mass = 1 },
+            // second chips: the line's own cost and points are in LineStats
+            new PartDef { Kind = PartKind.Memory, Name = "Memory chip", FootW = 1, FootH = 1, Edge = EdgeRule.None, Mass = 1 },
+            new PartDef { Kind = PartKind.Storage, Name = "Storage chip", FootW = 1, FootH = 1, Edge = EdgeRule.None, Mass = 1 },
+            // one camera; Bench.Footprint grows it with its lenses
+            new PartDef { Kind = PartKind.Camera, Name = "Camera", FootW = 2, FootH = 2, Edge = EdgeRule.None, Mass = 2 },
+            X(PartKind.Torch), X(PartKind.Music), X(PartKind.LoudSpeaker), X(PartKind.CardSlot), X(PartKind.WayFinder), X(PartKind.FrontCamera), X(PartKind.FingerKey),
+            X(PartKind.TapPay), X(PartKind.AirCharge), X(PartKind.FaceKey), X(PartKind.BigSound), X(PartKind.SkyText), X(PartKind.MagnetBack),
         };
+
+        /// <summary>The board part of an extra, from its row in Lines.Extras.</summary>
+        private static PartDef X(PartKind k)
+        {
+            var x = Lines.ExtraOf(k);
+            return new PartDef { Kind = k, Name = x.Name, FootW = x.Cells, FootH = 1, Edge = x.Edge, Cost1 = x.Cost, Draw1 = x.Draw, Heat1 = x.Draw, Mass = 1 };
+        }
 
         public static PartDef Part(PartKind k) { return Parts[(int)k]; }
 
-        // SoC split (§5.3): core $8 at r 2.0 → PERF scaled by clock; memory $3 at r 2.0 → 60% PERF / 40% FEAT.
-        public const double SocCoreCost = 8, SocMemCost = 3;
-        public const double SocRatio = 2.0;
-        public const double RadioPoints1 = 20, RadioPerfShare = 0.30;
-        public const double AudioFeat = 4, VibrationFeat = 3, IrFeat = 6;     // r 2.0, 3.0, 3.0
+        // What one generation of each line gives and costs (docs/DEPTH.md 3 and 4.3), indexed by LineId.
+        /// <summary>Points at generation 1; each further one is x1.40. Screen, Battery and Body have their own formulas.</summary>
+        public static readonly double[] LinePoints = { 16, 3.6, 2.4, 0, 14, 0, 20, 4, 0 };
+        /// <summary>Dollars at generation 1 and the growth a generation. The camera has its own table.</summary>
+        public static readonly double[] LineCost = { 8, 1.8, 1.2, 0, 0, 0, 10, 0, 0 };
+        public static readonly double[] LineCostGrowth = { 1.10, 1.18, 1.22, 1.10, 1, 1, 1.10, 1, 1 };
+        /// <summary>Factor on the part's cost, heat and draw for each Leaner.</summary>
+        public static readonly double[] LeanCost = { 0.96, 0.88, 0.88, 0.97, 0.92, 0.94, 0.96, 1, 1 };
+        public static readonly double[] LeanHeat = { 0.90, 1, 1, 1, 0.90, 1, 0.88, 1, 1 };
+        public static readonly double[] LeanDraw = { 1, 1, 1, 0.88, 1, 1, 1, 1, 1 };
+        /// <summary>Factor on the line's points for each Stronger (battery: energy in the same cells; body: BUILD).</summary>
+        public static readonly double[] StrongPoints = { 1.10, 1.10, 1.10, 1.10, 1.10, 1.05, 1.10, 1.10, 1.06 };
+        public const double PointsPerGen = 1.40, StrongCost = 1.02, RefineCost = 0.97;
+        /// <summary>A second memory or storage chip gives this part of the line's points again.</summary>
+        public const double SecondChipShare = 0.60;
+        public static readonly double[] CameraCost = { 0, 8, 9, 10, 11, 12, 13, 18, 20, 27, 30 };
+        public const double CameraWattsPerLens = 0.02;
+        public static int Lenses(int camera) { return camera >= 9 ? 3 : camera >= 7 ? 2 : camera >= 1 ? 1 : 0; }
+        /// <summary>The memory generation each software generation wants; below it the phone feels slow.</summary>
+        public static readonly int[] SoftwareWants = { 0, 0, 0, 0, 2, 3, 4, 5, 6, 7, 7 };
+        public const double HungrySoftware = 0.90, KeySoftwareOnTouch = 0.85;
+        public const double SoftwareWattsFrom5 = 0.03;
+        /// <summary>The people who built it: +0.5% on a line for each point of the skill that serves it, at most +8%.</summary>
+        public const double PolishPerSkill = 0.005, PolishMax = 0.08;
+        public const double SealCooling = 0.85;
+        public const double FoldCost = 70, FoldScreen = 1.15, FoldDefects = 1.4, FoldPocket = 1.35;
+        public const double RadioPerfShare = 0.30;
+        public const double AudioFeat = 4, VibrationFeat = 3, IrFeat = 6;     // at least this, or a part of the phone's other features
+        public const double AudioShare = 0.04, VibrationShare = 0.03, IrShare = 0.05;
         public const double MinClock = 0.60, MaxClock = 1.00;
 
         // Display (§5.3): area A = 0.48 d² (d in cm); tech cost 3 + 0.55 A, density 0.15 A; SCREEN = 1.8 tech + 2.2 density.
         public const double DisplayBase = 3, DisplayTechPerCm2 = 0.55, DisplayDensityPerCm2 = 0.15;
         public const double DisplayTechRatio = 1.8, DisplayDensityRatio = 2.2;
         public const double DisplayHeatPerCm2 = 0.006, DisplayDrawPerCm2 = 0.008, DisplayMassPerCm2 = 0.4;
+        public const double GlassHeatPerCm2 = 0.0055, GlassDrawPerCm2 = 0.012;       // touch and fold
         public const double DisplayAspectW = 0.6, DisplayAspectH = 0.8;      // 3:4 portrait
         public const double MinDiagonal = 1.4;
 
         // Battery chemistries by Cells tier (§5.4, §6.3; Li-ion at $1.60/Wh per open question 2).
-        public static double CellDensity(int tier) { return tier <= 1 ? 0.15 : 0.25 * Math.Pow(1.18, tier - 2); }
+        public static double CellDensity(int tier) { var g = Lines.Gen(LineId.Battery, tier); return g != null ? g.Value : 0.15; }
         public static double CellCostPerWh(int tier) { return tier <= 1 ? 1.10 : 1.60 * Math.Pow(0.95, tier - 2); }
         public static double CellMassPerWh(int tier) { return tier <= 1 ? 18 : 7 * Math.Pow(0.92, tier - 2); }
         public static string ChemistryName(int tier)
         {
-            switch (tier) { case 1: return "NiMH"; case 2: return "Li-ion"; case 3: return "Li-ion II"; case 4: return "Li-poly"; default: return "Cells t" + tier; }
+            var g = Lines.Gen(LineId.Battery, tier);
+            return g != null ? g.Name : "";
         }
         public const int MinBatteryCells = 6;
 
         // Shell (§5.3, §5.4): ABS.
-        public const double ShellCostPerCm2 = 0.035, ShellRatio = 2.0, ShellDissipation = 0.8, ShellMassPerCm2 = 0.20;
+        public const double ShellCostPerCm2 = 0.035, ShellRatio = 2.0, ShellMassPerCm2 = 0.20;
         public const double CoolingPerCm2 = 0.010;
         public const double BaseDraw = 0.03;
         public const double HotSpotHeat = 0.15, HotSpotStaminaLoss = 0.05;
 
         // Input (§5.3).
-        public static readonly string[] InputNames = { "Full keypad", "Compact keypad", "Slider" };
-        public static readonly double[] InputZoneMm = { 40, 28, 20 };
-        public static readonly double[] InputMass = { 6, 5, 8 };
-        public static readonly int[] InputAssemblyTier = { 1, 3, 5 };
+        public static readonly string[] InputNames = { "Full keypad", "Compact keypad", "Slider", "Touch", "Fold" };
+        public static readonly double[] InputZoneMm = { 40, 28, 20, 0, 0 };
+        public static readonly double[] InputMass = { 6, 5, 8, 2, 12 };
+        public static readonly int[] InputAssemblyTier = { 1, 3, 5, 6, 9 };
         public const double InputCost = 3, InputFeat = 3;
 
         // Assembly (§5.2): caps at tier 1 and the step per tier from t2 on.
@@ -188,6 +232,16 @@ namespace DeviceForge.Core
         public static double HMaxCap(int asm) { return HMax1 + 5 * Math.Max(0, asm - 1); }
         public static double TMin(int asm) { return TMin1 - 1.5 * Math.Max(0, asm - 1); }
 
+        // Bodies (docs/DEPTH.md 5.1), by Body generation; index 0 unused. Keypad caps stop growing at 5.
+        public static readonly double[] BodyBuild = { 1, 1, 1.04, 1.08, 1.12, 1.18, 1.9, 2.6, 3.6, 4.6 };
+        public static readonly double[] BodyCooling = { 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.9, 1.2, 1.2, 1.2 };
+        public const double GlassWMin = 62, GlassWMax = 75, GlassHMin = 108, FoldHMin = 145, FoldTMin = 7.5, GlassTMax = 16;
+        public static readonly double[] GlassHMax = { 0, 0, 0, 0, 0, 0, 124, 144, 163, 163 };
+        public static readonly double[] GlassTMin = { 0, 0, 0, 0, 0, 0, 9.0, 8.2, 7.4, 6.7 };
+        /// <summary>Glass beside, and above and below, the picture on a touch phone.</summary>
+        public static readonly double[] GlassSide = { 0, 0, 0, 0, 0, 0, 5, 3.5, 1.5, 1.5 };
+        public static readonly double[] GlassEnds = { 0, 0, 0, 0, 0, 0, 36, 28, 8, 8 };
+        public const double ThinnerPerStrong = 0.3, BodyLeanMass = 0.94, BodyLeanCooling = 1.05;
         // Assembly cost and the contract maker (§5.4).
         public const double AssemblyBase = 3, AssemblyPerPart = 0.60, ContractMarkup = 1.12;
         public static double Deflation(int age) { return Math.Max(0.35, Math.Pow(0.86, Math.Max(0, age))); }
@@ -199,106 +253,69 @@ namespace DeviceForge.Core
         public static readonly TrackDef[] Tracks =
         {
             new TrackDef { Id = TrackId.Silicon, Name = "Silicon", Short = "SIL", Drp = 40, K = 1500, LastYear = 2031, Tiers = 12 },
-            new TrackDef { Id = TrackId.Process, Name = "Process", Short = "PRC", Drp = 40, K = 1500, LastYear = 2030, Tiers = 8 },
+            new TrackDef { Id = TrackId.Process, Name = "Process", Short = "PRC", Drp = 40, K = 1500, LastYear = 2030, Tiers = 1 },
             new TrackDef { Id = TrackId.Radio, Name = "Radio", Short = "RAD", Drp = 40, K = 1500, LastYear = 2029, Tiers = 9 },
             new TrackDef { Id = TrackId.Display, Name = "Display", Short = "DSP", Drp = 40, K = 2500, LastYear = 2031, Tiers = 12 },
             new TrackDef { Id = TrackId.Cells, Name = "Cells", Short = "CEL", Drp = 40, K = 1200, LastYear = 2030, Tiers = 10 },
-            new TrackDef { Id = TrackId.Assembly, Name = "Assembly", Short = "ASM", Drp = 25, K = 1200, LastYear = 2029, Tiers = 10 },
+            new TrackDef { Id = TrackId.Assembly, Name = "Assembly", Short = "ASM", Drp = 25, K = 1200, LastYear = 2029, Tiers = 9 },
         };
         public static TrackDef Track(TrackId t) { return Tracks[(int)t]; }
         public static int TrackCount { get { return Tracks.Length; } }
 
-        // Hand-set Era 1 tier names and dates (§6.3); later tiers are generated (§6.3 formula, re-anchored per open question 4).
-        private static readonly string[][] TierNames =
+        /// <summary>The line a 0.2.0 track became; null for Process, which is gone.</summary>
+        public static LineId? LineOf(TrackId t)
         {
-            new[] { "Mote", "Mote II", "Quill", "Quill II", "Arc", "Arc II" },
-            new[] { "N-350", "N-250", "N-180", "N-130" },
-            new[] { "Link-1", "Link-2", "Link-3", "Link-4", "Link-5" },
-            new[] { "Mono", "4-Grey", "Colour Passive", "Colour Active", "Fine Active" },
-            new[] { "NiMH", "Li-ion", "Li-ion II", "Li-poly" },
-            new[] { "Hand line", "Fine pitch", "Compact keys", "Tight build", "Slider" },
-        };
-        private static readonly int[][] TierYears =
-        {
-            new[] { 2000, 2000, 2001, 2002, 2004, 2006 },
-            new[] { 2000, 2001, 2003, 2005 },
-            new[] { 2000, 2000, 2002, 2004, 2006 },
-            new[] { 2000, 2000, 2001, 2003, 2005 },
-            new[] { 2000, 2000, 2002, 2004 },
-            new[] { 2000, 2000, 2001, 2002, 2004 },
-        };
-        private static readonly string[][] TierEffects =
-        {
-            new[] { "SoC: core $8, memory $3, 0.55 W", "SoC points x1.40, cost x1.10, heat x1.25", "SoC points x1.40; +storage variant", "SoC points x1.40", "SoC points x1.40", "SoC points x1.40" },
-            new[] { "Baseline process", "SoC heat and draw x0.80", "SoC heat and draw x0.80", "SoC heat and draw x0.80" },
-            new[] { "Voice radio, $10, 0.30 W", "Voice + text data: points x1.40", "Packet data: points x1.40", "Fast packet: points x1.40", "Broadband: points x1.40" },
-            new[] { "Mono panel, max 2.0\"", "4-grey: points x1.40, max 2.2\"", "Colour passive, max 2.4\"", "Colour active, max 2.6\"", "Fine active, max 2.8\"" },
-            new[] { "NiMH: 0.15 Wh/cm3, $1.10/Wh", "Li-ion: 0.25 Wh/cm3, 7 g/Wh", "Density x1.18, $/Wh x0.95", "Li-poly: density x1.18" },
-            new[] { "W 42-62, H 95-140, T 16-26", "Smaller and thinner; miniaturise pick #1", "Compact keypad (28 mm zone)", "Tight build; miniaturise pick #2", "Slider input (20 mm zone)" },
-        };
+            switch (t)
+            {
+                case TrackId.Silicon: return LineId.Chip;
+                case TrackId.Radio: return LineId.Network;
+                case TrackId.Display: return LineId.Screen;
+                case TrackId.Cells: return LineId.Battery;
+                case TrackId.Assembly: return LineId.Body;
+                default: return null;
+            }
+        }
 
-        public static readonly double[] EraRpMultiplier = { 1.0, 2.4, 3.0, 4.2, 5.0 };
         public static int EraOfYear(int y) { return y <= 2006 ? 1 : y <= 2013 ? 2 : y <= 2019 ? 3 : y <= 2025 ? 4 : 5; }
 
-        private static TierDef[][] _tiers;
+        private static readonly TierDef[][] TierTable = BuildTiers();
 
+        /// <summary>A generation under its 0.2.0 name (docs/DEPTH.md 8.5); use Lines.Gen in new code.</summary>
         public static TierDef Tier(TrackId t, int tier)
         {
             var list = TiersOf(t);
             return tier >= 1 && tier <= list.Length ? list[tier - 1] : null;
         }
 
-        public static TierDef[] TiersOf(TrackId t)
-        {
-            if (_tiers == null) BuildTiers();
-            return _tiers[(int)t];
-        }
+        public static TierDef[] TiersOf(TrackId t) { return TierTable[(int)t]; }
 
-        private static void BuildTiers()
+        private static TierDef[][] BuildTiers()
         {
-            _tiers = new TierDef[Tracks.Length][];
-            for (int ti = 0; ti < Tracks.Length; ti++)
+            var all = new TierDef[6][];
+            for (int ti = 0; ti < 6; ti++)
             {
-                var def = Tracks[ti];
-                var arr = new TierDef[def.Tiers];
-                int handSet = TierYears[ti].Length;
-                for (int L = 1; L <= def.Tiers; L++)
+                var line = LineOf((TrackId)ti);
+                var arr = new TierDef[line == null ? 1 : Lines.Line(line.Value).Gens];
+                for (int i = 0; i < arr.Length; i++)
                 {
-                    int year;
-                    string name;
-                    string effect;
-                    if (L <= handSet)
+                    var td = new TierDef { Track = (TrackId)ti, Tier = i + 1, Year = StartYear, Name = "Process", Effect = "" };
+                    if (line != null)
                     {
-                        year = TierYears[ti][L - 1];
-                        name = TierNames[ti][L - 1];
-                        effect = TierEffects[ti][L - 1];
+                        var g = Lines.Gen(line.Value, i + 1);
+                        td.Name = g.Name; td.Year = g.Year; td.Effect = g.Number + (g.News.Length > 0 ? ", " + g.News : "");
+                        td.Rp = (int)Lines.BigRp(line.Value, i + 1, g.Week); td.Cash = Lines.BigCash(line.Value, i + 1, g.Week);
                     }
-                    else
-                    {
-                        int dh = TierYears[ti][handSet - 1];
-                        double f = Math.Pow((double)(L - handSet) / (def.Tiers - handSet), 1.3);
-                        year = (int)Math.Round(dh + (def.LastYear - dh) * f);
-                        name = def.Name + " " + L;
-                        effect = "Next generation";
-                    }
-                    int rp = 0;
-                    double cash = 0;
-                    if (L >= 2)
-                    {
-                        double baseRp = L == 2 ? 40 : L == 3 ? 60 : 60 + def.Drp * (L - 3);
-                        if (L == def.Tiers) baseRp += def.Drp;
-                        double h = EraRpMultiplier[EraOfYear(year) - 1];
-                        rp = (int)Math.Round(baseRp * h);
-                        cash = Math.Round(def.K * Math.Pow(rp, 1.5) * Math.Pow(1.02, year - StartYear) / 1000.0) * 1000.0;
-                    }
-                    long mastery = L >= 4 ? (long)Math.Round(20000 * Math.Pow(1.6, L - 4)) : 0;
-                    arr[L - 1] = new TierDef { Track = def.Id, Tier = L, Name = name, Year = year, Rp = rp, Cash = cash, MasteryUnits = mastery, Effect = effect };
+                    arr[i] = td;
                 }
-                _tiers[ti] = arr;
+                all[ti] = arr;
             }
+            return all;
         }
 
-        public static double DisplayMaxDiagonal(int tier) { return 2.0 + 0.2 * (tier - 1); }
+        private static readonly double[] MaxDiagonals = { 0, 2.0, 2.2, 2.4, 2.6, 2.8, 3.5, 4.0, 4.8, 5.5, 6.3, 6.7, 7.0 };
+        /// <summary>The largest picture behind keys, whatever the screen.</summary>
+        public const double KeypadMaxDiagonal = 2.8;
+        public static double DisplayMaxDiagonal(int tier) { return MaxDiagonals[Math.Max(0, Math.Min(12, tier))]; }
         public static double DisplayBezel(int tier) { return Math.Max(1.0, 4.0 - 0.5 * (tier - 1)); }
 
         // RP generation (§6.4).
@@ -364,6 +381,13 @@ namespace DeviceForge.Core
             new RivalDef { Name = "Echoline", Short = "E", Personality = "Fast follower", Color = 0x7A8CA3, BandWeight = new[] { 0.3, 0.5, 0.2 },
                 Ambition = 0.95, Markup = 1.6, CadenceWeeks = 26, LagYears = 0.8, ValueFloor = 1.0, ValueCeiling = 1.00, StartCash = 3_000_000, LaunchP = 0.02, LaunchCost = 25_000, MarketingShare = 0.05,
                 Reaction = "Clones your best seller 12-16 weeks later at 90% of your price" },
+            // the later two (docs/DEPTH.md 6)
+            new RivalDef { Name = "Corvane", Short = "C", Personality = "One phone, all glass", Color = 0x2B5FD9, BandWeight = new[] { 0.2, 0.4, 0.4 }, EntersYear = 2007,
+                Ambition = 1.05, Markup = 1.6, CadenceWeeks = 44, LagYears = 0.5, ScreenLagYears = 0, ValueFloor = 0.95, ValueCeiling = 1.00, StartCash = 60_000_000, LaunchP = 0.07, LaunchCost = 1_200_000, MarketingShare = 0.07, Venue = 3,
+                Reaction = "Doubles its advertising for 8 weeks when it loses share" },
+            new RivalDef { Name = "Zhurav", Short = "Z", Personality = "Big, bright and everywhere", Color = 0x35C24A, BandWeight = new[] { 0.5, 0.4, 0.1 }, EntersYear = 2016,
+                Ambition = 0.95, Markup = 1.35, CadenceWeeks = 16, LagYears = 0.8, ValueFloor = 1.05, ValueCeiling = 1.10, StartCash = 80_000_000, LaunchP = 0.04, LaunchCost = 400_000, MarketingShare = 0.05, Venue = 2,
+                Reaction = "Answers a loss with two launches within 8 weeks" },
         };
 
         // Launch venues (§7.4).

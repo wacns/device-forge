@@ -33,6 +33,8 @@ namespace DeviceForge.Core
         public double Brand;                     // loyalty in the segment (0..0.5)
         public double Hype;                      // 0 when not announced
         public bool Scandal;                     // a denied defect story blew up: -0.5 on the next launch
+        /// <summary>Rival phones this one is at least as good as everywhere, for no more money: their appeal today, and how surely (0 to 1).</summary>
+        public List<KeyValuePair<double, double>> Beaten = new List<KeyValuePair<double, double>>();
     }
 
     public static class Rating
@@ -110,7 +112,8 @@ namespace DeviceForge.Core
             if (inp.Scandal) rv.DefectRep -= 0.5;
             rv.Volume = inp.Volume;
             rv.Bulk = BulkPenalty(inp.Volume, inp.PocketCm3);
-            rv.C = Clamp(rv.Cooldown + rv.Expectation + rv.Obsolete + rv.Throttle + rv.DefectRep + rv.NoUpgrade + rv.Bulk + rv.Brand, -2, 0.9);
+            rv.C = Context(rv);
+            NoWorseThanBeaten(rv, inp);
 
             double pre = Defs.RatingBase + rv.Q + rv.V + rv.F + rv.M + rv.I + rv.C;
             rv.Hy = inp.Hype > 0 ? Clamp(-0.25 * Math.Max(0, inp.Hype - pre - 1), -0.5, 0) : 0;
@@ -127,6 +130,31 @@ namespace DeviceForge.Core
             return rv;
         }
 
+        private static double Context(Review rv)
+        {
+            return Clamp(rv.Cooldown + rv.Expectation + rv.Obsolete + rv.Throttle + rv.DefectRep + rv.NoUpgrade + rv.Bulk + rv.Brand, -2, 0.9);
+        }
+
+        /// <summary>
+        /// A phone never scores under a rival's that it beats everywhere. Reviewers first drop what they held against it for
+        /// its maker's other phones and its age; whatever is still missing goes to quality.
+        /// </summary>
+        private static void NoWorseThanBeaten(Review rv, RatingInput inp)
+        {
+            if (inp.Beaten.Count == 0) return;
+            Func<double> sum = () => Defs.RatingBase + rv.Q + rv.V + rv.F + rv.M + rv.I + rv.C;
+            double now = sum(), want = now;
+            foreach (var q in inp.Beaten) want = Math.Max(want, now + q.Value * (Math.Min(10, q.Key) - now));
+            if (want - now < 1e-9) return;
+            rv.Cooldown = Forgive(rv.Cooldown, ref want, now); rv.C = Context(rv); now = sum();
+            rv.Expectation = Forgive(rv.Expectation, ref want, now); rv.C = Context(rv); now = sum();
+            rv.NoUpgrade = Forgive(rv.NoUpgrade, ref want, now); rv.C = Context(rv); now = sum();
+            rv.Obsolete = Forgive(rv.Obsolete, ref want, now); rv.C = Context(rv); now = sum();
+            rv.Q += Math.Max(0, want - now);
+        }
+
+        private static double Forgive(double mark, ref double want, double now) { return Math.Min(0, mark + Math.Max(0, want - now)); }
+
         /// <summary>Live shelf appeal (§7.3): Q, V and M recomputed against today's market, everything else frozen; loyalty left out.</summary>
         public static double ShelfAppeal(Review launch, double[] axis, double price, Band band, double fy, double[] medians, double valueMedian, double missingMustHaves, double[] omega = null)
         {
@@ -140,24 +168,56 @@ namespace DeviceForge.Core
             return Clamp(Defs.RatingBase + q + v + launch.F + m + launch.I + cNoBrand + launch.Hy, 1, 10);
         }
 
-        // ---------------------------------------------------------------- must-haves (§4.2), slice subset
+        // ---------------------------------------------------------------- what shops expect (docs/DEPTH.md 5.2)
 
         public sealed class MustHave
         {
             public int Year;
             public bool[] Bands;
             public string Name;
+            public LineId? Line;                 // the line it hangs on, or null: Extra
+            public int Gen;                      // the generation that meets it (0: none does)
+            public int Extra = -1;               // the extra that meets it
             public Func<Design, BenchResult, bool> Met;
         }
 
         public static readonly MustHave[] MustHaves =
         {
-            new MustHave { Year = 2003, Bands = new[] { false, true, true }, Name = "Colour display", Met = (d, b) => d.DisplayTier >= 3 },
-            new MustHave { Year = 2004, Bands = new[] { false, false, true }, Name = "Camera", Met = (d, b) => false },
-            new MustHave { Year = 2005, Bands = new[] { false, true, false }, Name = "Camera", Met = (d, b) => false },
-            new MustHave { Year = 2006, Bands = new[] { true, true, true }, Name = "8 h stamina", Met = (d, b) => b.Hours >= 8 },
-            new MustHave { Year = 2011, Bands = new[] { true, false, false }, Name = "Colour display", Met = (d, b) => d.DisplayTier >= 3 },
+            Gen(2003, 0, 1, 1, "Colour display", LineId.Screen, 3),
+            Gen(2004, 0, 0, 1, "Camera", LineId.Camera, 1),
+            Gen(2005, 0, 1, 0, "Camera", LineId.Camera, 1),
+            new MustHave { Year = 2006, Bands = new[] { true, true, true }, Name = "8 h stamina", Line = LineId.Battery, Met = (d, b) => b.Hours >= 8 },
+            Touch(2009, 0, 1, 1),
+            Touch(2011, 1, 0, 0),
+            Gen(2011, 1, 0, 0, "Colour display", LineId.Screen, 3),
+            Gen(2011, 0, 1, 1, "Apps", LineId.Software, 6),
+            Gen(2013, 0, 1, 1, "Fast network", LineId.Network, 6),
+            Fit(2015, 0, 0, 1, "Finger or face key", 8, (d, b) => Bench.Has(d, PartKind.FingerKey) || Bench.Has(d, PartKind.FaceKey)),
+            Fit(2016, 0, 1, 0, "Finger or face key", 8, (d, b) => Bench.Has(d, PartKind.FingerKey) || Bench.Has(d, PartKind.FaceKey)),
+            Gen(2017, 0, 0, 1, "Two lenses", LineId.Camera, 7),
+            Fit(2018, 0, 0, 1, "Splash seal", Lines.SealId, (d, b) => d.Seal),
+            Fit(2019, 0, 1, 0, "Splash seal", Lines.SealId, (d, b) => d.Seal),
+            Gen(2020, 0, 0, 1, "Smooth screen", LineId.Screen, 10),
+            Gen(2021, 0, 0, 1, "Next network", LineId.Network, 8),
+            Gen(2022, 0, 1, 0, "Next network", LineId.Network, 8),
+            Gen(2023, 0, 1, 1, "Night photos", LineId.Camera, 8),
+            Gen(2026, 0, 0, 1, "Helper", LineId.Software, 10),
         };
+
+        private static MustHave Gen(int year, int value, int middle, int top, string name, LineId line, int gen)
+        {
+            return new MustHave { Year = year, Bands = new[] { value > 0, middle > 0, top > 0 }, Name = name, Line = line, Gen = gen, Met = (d, b) => Game.UsedGen(d, line) >= gen };
+        }
+
+        private static MustHave Touch(int year, int value, int middle, int top)
+        {
+            return new MustHave { Year = year, Bands = new[] { value > 0, middle > 0, top > 0 }, Name = "Touch", Line = LineId.Screen, Gen = 6, Met = (d, b) => Bench.Glass(d.Input) };
+        }
+
+        private static MustHave Fit(int year, int value, int middle, int top, string name, int extra, Func<Design, BenchResult, bool> met)
+        {
+            return new MustHave { Year = year, Bands = new[] { value > 0, middle > 0, top > 0 }, Name = name, Extra = extra, Met = met };
+        }
 
         public static int MissingMustHaves(Design d, BenchResult b, Band band, int year, List<string> names)
         {

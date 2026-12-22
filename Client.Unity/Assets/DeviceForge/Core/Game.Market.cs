@@ -5,16 +5,30 @@ namespace DeviceForge.Core
 {
     public sealed partial class Game
     {
-        /// <summary>What the shops' usual phone of a band looks like now (docs/DEPTH.md 6). STUB: the first phone at the band's price.</summary>
-        public Design TypicalPhone(Band b)
+        /// <summary>What the shops' usual phone of a band looks like now: technology one year old, the band's price (docs/DEPTH.md 6). A copy, new every January and July.</summary>
+        public Design TypicalPhone(Band b) { return Drafting.Typical(b, S.Week).Design.Clone(); }
+
+        /// <summary>
+        /// A new design on the bench with a phone's board and parts one generation older, planned one price step lower.
+        /// It follows no phone: it stands beside its sister. Null when the phone does not exist.
+        /// </summary>
+        public Design CheaperSister(int productId)
         {
-            var d = Bench.Pip1();
-            d.PlannedPrice = Math.Round(Market.Ref(b, Year));
+            var p = ProductById(productId);
+            if (p == null || p.Owner >= 0 || p.Design == null) return null;
+            var d = NewDesign(p.Design);
+            d.PredecessorId = -1;
+            string error;
+            for (int i = 0; i < Lines.Count; i++)
+            {
+                var line = (LineId)i;
+                int least = line == LineId.Body ? Design.BodyFor(d.Input) : line == LineId.Screen ? Bench.ScreenFor(d.Input) : 1;
+                if (d.Gen(line) - 1 >= least) SetGen(d, line, d.Gen(line) - 1, out error);
+            }
+            d.Parts.RemoveAll(x => Bench.PartRule((PartKind)x.Kind, d) != null);   // a second chip the older memory cannot have
+            d.PlannedPrice = Math.Round(p.Price * 0.7 / 10) * 10 - 1;
             return d;
         }
-
-        /// <summary>A new unlocked design with the product's board and older generations. STUB: null.</summary>
-        public Design CheaperSister(int productId) { return null; }
 
         /// <summary>The generations that open in a year, in order of date.</summary>
         public static List<GenDef> Dawning(int year)
@@ -50,10 +64,26 @@ namespace DeviceForge.Core
             return list;
         }
 
+        /// <summary>From this year the usual phone, not a growth curve, says what a band expects.</summary>
+        public const int TypicalFrom = 2003;
+
         public double[] Medians(Band b, int excludeId = -1)
         {
             var counted = Counted(b, excludeId);
             var med = new double[5];
+            if (Year >= TypicalFrom)
+            {
+                // too few launches: the shops' usual phone stands in for the missing ones, and holds the rest within reason
+                var usual = Drafting.Typical(b, S.Week).Axis;
+                for (int k = 0; k < 5; k++)
+                {
+                    var xs = new List<double>();
+                    foreach (var p in counted) xs.Add(p.Axis[k]);
+                    while (xs.Count < 3) xs.Add(usual[k]);
+                    med[k] = Rating.Clamp(Market.Median(xs), 0.8 * usual[k], 1.25 * usual[k]);
+                }
+                return med;
+            }
             for (int k = 0; k < 5; k++)
             {
                 if (counted.Count < 3) med[k] = Market.FallbackMedian(b, k, Year);
@@ -70,8 +100,9 @@ namespace DeviceForge.Core
         public double ValueMedian(Band b, int excludeId = -1)
         {
             var counted = Counted(b, excludeId);
-            if (counted.Count < 3) return 1.0 / Market.Ref(b, Year);
+            if (counted.Count < 3 && Year < TypicalFrom) return 1.0 / Market.Ref(b, Year);
             var xs = new List<double>();
+            for (int i = counted.Count; i < 3; i++) xs.Add(1);   // the usual phone at the band's price
             // each phone's index was measured against buyers at its own price, so its price is weighed against theirs too
             foreach (var p in counted) xs.Add(p.Review.Qx * Market.RefAt(p.Price, Year) / Math.Max(1, p.Price));
             return Market.Median(xs) / Market.Ref(b, Year);
@@ -145,7 +176,7 @@ namespace DeviceForge.Core
             inp.Medians = shelf.Medians;
             inp.Omega = shelf.Omega;
             inp.ValueMedian = shelf.ValueMedian;
-            inp.Volume = b.Volume; inp.PocketCm3 = shelf.PocketCm3;
+            inp.Volume = b.Volume; inp.PocketCm3 = shelf.PocketCm3 * (d.Input == (int)InputKind.Fold ? Defs.FoldPocket : 1);
             inp.MissingMustHaves = Missing(d, b, band, other, part, inp.MissingNames);
             inp.ThrottleContext = b.ThrottleContext;
 
@@ -164,15 +195,16 @@ namespace DeviceForge.Core
                 if (ratingCount[p.Band] < 3) { ratingCount[p.Band]++; ratingSum[p.Band] += p.Review.R; }
             }
             inp.CompanyLaunchIndex = owner < 0 ? launches + 1 : 99;
-            var used = TiersUsed(d, owner < 0);
-            int firsts = 0;
-            foreach (var t in new[] { TrackId.Silicon, TrackId.Radio, TrackId.Display, TrackId.Cells })
-                if (used[(int)t] > 1 && !S.WorldShipped.Contains((int)t * 16 + used[(int)t])) firsts++;
-            inp.FirstEverTiers = firsts;
+            foreach (var line in PartLines)
+            {
+                int g = UsedGen(d, line);
+                if (g > (line == LineId.Camera ? 0 : 1) && !S.Tech.Shipped.Contains(TechKey(line, g))) inp.FirstEverTiers++;
+                // obsolete: a generation at least 4 years old with two newer ones in the world
+                if (g > 0 && Year - Lines.Gen(line, g).Year >= 4 && Lines.Frontier(line, S.Week) >= g + 2) inp.ObsoleteParts++;
+            }
             if (predecessor != null)
             {
-                var pu = TiersUsed(predecessor.Design, owner < 0);
-                for (int t = 0; t < 6; t++) if (used[t] > pu[t]) inp.NewTierInLine = true;
+                for (int i = 0; i < Lines.Count; i++) if (UsedGen(d, (LineId)i) > UsedGen(predecessor.Design, (LineId)i)) inp.NewTierInLine = true;
                 // both phones against today's shelf; the mark fades in between +10% and +5%, so a dollar never flips it
                 double was = Rating.Qx(predecessor.Axis, inp.Medians, inp.Omega), now = Rating.Qx(b.Axis, inp.Medians, inp.Omega);
                 double gain = was > 0 ? now / was - 1 : 1;
@@ -186,14 +218,9 @@ namespace DeviceForge.Core
             double over = Expect(ratingSum[(int)band], ratingCount[(int)band]);
             if (part > 0) over += part * (Expect(ratingSum[(int)other], ratingCount[(int)other]) - over);
             inp.AvgLastRatings = over > 0 ? 7 + over : 0;
-            // obsolete parts: a tier at least 4 years old with 2+ newer tiers available in the world
-            foreach (var t in new[] { TrackId.Silicon, TrackId.Radio, TrackId.Display, TrackId.Cells })
-            {
-                var td = Defs.Tier(t, used[(int)t]);
-                if (td != null && Year - td.Year >= 4 && Frontier(t, S.Week) >= td.Tier + 2) inp.ObsoleteParts++;
-            }
             if (owner < 0)
             {
+                Dominated(inp, d, b, band);
                 Product newest = null;
                 foreach (var p in S.Products) if (p.Owner < 0 && p.Review != null && p.Id != excludeId) newest = p;
                 inp.DefectReputation = newest != null && newest.DefectRate > 0.06;
@@ -202,6 +229,27 @@ namespace DeviceForge.Core
             var loyalty = owner < 0 ? S.Loyalty : S.Rivals[owner].Loyalty;
             inp.Brand = loyalty[(int)band] + part * (loyalty[(int)other] - loyalty[(int)band]);
             return inp;
+        }
+
+        /// <summary>
+        /// Nobody better may score worse (docs/DEPTH.md 6): collects the rival phones this one beats or equals on every axis for
+        /// no more money. The claim fades in as the price comes down to the rival's and as the last axis catches up, so
+        /// neither a dollar nor a point ever flips a score.
+        /// </summary>
+        private void Dominated(RatingInput inp, Design d, BenchResult b, Band band)
+        {
+            double bulk = Rating.BulkPenalty(inp.Volume, inp.PocketCm3);
+            int missing = -1;
+            foreach (var q in S.Products)
+            {
+                if (q.Owner < 0 || !OnSale(q) || q.Review == null || q.LaunchWeek > S.Week) continue;
+                double w = Rating.Clamp((1.10 * q.Price - inp.Price) / (0.10 * q.Price), 0, 1);
+                for (int k = 0; k < 5 && w > 0; k++) w = Math.Min(w, Rating.Clamp((b.Axis[k] / Math.Max(1e-6, q.Axis[k]) - 0.95) / 0.05, 0, 1));
+                if (w <= 0 || q.Review.Bulk > bulk + 1e-9) continue;
+                if (missing < 0) missing = Rating.MissingMustHaves(d, b, band, Year, null);
+                if (missing > 0 && missing > Rating.MissingMustHaves(q.Design, Evaluate(q.Design), band, Year, null)) continue;
+                inp.Beaten.Add(new KeyValuePair<double, double>(q.Reff, w));
+            }
         }
 
         private static double WeeksSince(Product p, int week) { return p == null ? 999 : week - p.LaunchWeek; }

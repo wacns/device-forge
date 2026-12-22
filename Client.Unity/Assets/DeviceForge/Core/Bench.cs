@@ -3,25 +3,27 @@ using System.Collections.Generic;
 
 namespace DeviceForge.Core
 {
-    /// <summary>What the company knows and owns that changes how a design evaluates (§5.4).</summary>
+    /// <summary>
+    /// What stands around a design when it is evaluated: the year, how well the company knows its parts and who works there.
+    /// Everything about the phone itself, its generations and small upgrades too, is read from the design.
+    /// </summary>
     public struct TechContext
     {
         public int Year;
-        public int FirmwareTier;          // 1 in the slice
-        public int ProcessTier;
-        public int AssemblyTier;
-        public int[] Mastery;             // per track, 0..5
+        public int ProcessTier;           // 0.2.0; not read any more
+        public int AssemblyTier;          // at least this Body generation, whatever the design says
+        public int[] Mastery;             // by LineId, 0..5
         public List<int> MiniPicks;       // PartKind values miniaturised
         public double FactoryFactor;      // 1.12 contract maker
-        public double AxisBonus;          // Chief Engineer: +1% per 2 skill
-        // lead traits (§11.1); the zero value means "no effect", so default(TechContext) and rivals are unchanged
+        public double AxisBonus;
+        // talents (docs/DEPTH.md 1.8); the zero value means "no effect", so default(TechContext) and rivals are unchanged
         public double CoolingBonus;       // Thermal Whisperer: cooling +8% (0.08)
         public bool Packer;               // Packer: auto-arrange tries more layouts
         public TrackId? FrugalTrack;      // Frugal: unit cost -4% on this part family
 
         public static TechContext Basic(int year)
         {
-            return new TechContext { Year = year, FirmwareTier = 1, ProcessTier = 1, AssemblyTier = 1, Mastery = new int[6], MiniPicks = new List<int>(), FactoryFactor = Defs.ContractMarkup, AxisBonus = 0 };
+            return new TechContext { Year = year, ProcessTier = 1, AssemblyTier = 1, Mastery = new int[Lines.Count], MiniPicks = new List<int>(), FactoryFactor = Defs.ContractMarkup, AxisBonus = 0 };
         }
     }
 
@@ -39,8 +41,9 @@ namespace DeviceForge.Core
     public sealed class BenchResult
     {
         public int Cols, Rows;
-        public int[] Grid;                    // cols*rows: placement index, -2 battery, -1 free
+        public int[] Grid;                    // cols*rows: placement index, -2 battery, -1 free, -3 the hinge of a folding phone
         public int BatX, BatY, BatW, BatH;    // battery rectangle (BatW = 0: none)
+        public int Bat2X, Bat2Y, Bat2W, Bat2H;   // the battery in the other half of a folding phone (Bat2W = 0: none)
         public int BatteryCells, DeadCells, PartCells;
         public double Wh, Draw, Hours, Heat, Cooling, Mass, Surface;
         public double ScreenAreaCm2, MaxFitDiagonal;
@@ -52,8 +55,14 @@ namespace DeviceForge.Core
         public double ThrottleContext;        // 0, -0.25 or -0.5 (rating C term)
         public int HotSpots;
         public bool BatteryHotSpot;
-        public double DefectMultiplier = 1;   // x1.5 when throttling
+        public double DefectMultiplier = 1;   // x1.5 when throttling, x1.4 when it folds
         public int PartCount;                 // distinct parts for tooling and assembly
+        public int Lenses;                    // on a camera that is on the board
+        public int ExtraCount;                // new extras fitted
+        /// <summary>By LineId: dollars before assembly and the maker's markup, watts of heat, watts drawn (second chips included).</summary>
+        public double[] LineCost = new double[Lines.Count], LineHeat = new double[Lines.Count], LineDraw = new double[Lines.Count];
+        public double ExtrasCost, ExtrasHeat, ExtrasDraw;
+        public bool WantsMemory;              // the software asks for more memory than there is
         public List<Issue> Issues = new List<Issue>();
         public List<KeyValuePair<string, double>> CostLines = new List<KeyValuePair<string, double>>();
         public bool Legal { get { foreach (var i in Issues) if (i.Severity == Severity.Hard) return false; return true; } }
@@ -66,13 +75,10 @@ namespace DeviceForge.Core
     /// </summary>
     public static class Bench
     {
-        public static int Cols(Design d) { return Math.Max(1, (int)Math.Floor((d.W - 6) / Defs.CellMm)); }
+        public static bool Glass(int input) { return input >= (int)InputKind.Touch; }
 
-        public static int Rows(Design d)
-        {
-            double zone = Defs.InputZoneMm[Math.Max(0, Math.Min(2, d.Input))];
-            return Math.Max(1, (int)Math.Floor((d.H - 10 - zone) / Defs.CellMm));
-        }
+        public static int Cols(Design d) { return Math.Max(1, (int)Math.Floor((d.W - 6) / CellMm(d.Input))); }
+        public static int Rows(Design d) { return Math.Max(1, (int)Math.Floor((d.H - 10 - ZoneMm(d.Input)) / CellMm(d.Input))); }
 
         /// <summary>The footprint of a part kind, after the company's miniaturise picks (§6.3).</summary>
         public static void Footprint(PartKind k, List<int> miniPicks, out int w, out int h)
@@ -87,40 +93,124 @@ namespace DeviceForge.Core
             }
         }
 
-        /// <summary>Side of a board cell for an InputKind: 8 mm behind keypads, 14 mm for touch and fold.</summary>
-        public static double CellMm(int input) { return input >= (int)InputKind.Touch ? 14 : Defs.CellMm; }
-
-        /// <summary>Height the keys take from the board; none on touch and fold.</summary>
-        public static double ZoneMm(int input) { return input >= (int)InputKind.Touch ? 0 : Defs.InputZoneMm[Math.Max(0, input)]; }
-
-        /// <summary>The board row nothing may cross on a folding phone, or -1. STUB: Evaluate does not know touch and fold yet.</summary>
-        public static int HingeRow(Design d) { return d.Input == (int)InputKind.Fold ? (int)Math.Floor((d.H - 10) / CellMm(d.Input)) / 2 : -1; }
-
         /// <summary>The footprint of a part in a design: the camera grows with its lenses, and is smaller on a touch board.</summary>
         public static void Footprint(PartKind k, Design d, List<int> miniPicks, out int w, out int h)
         {
-            w = 1; h = 1;
-            if ((int)k < Defs.Parts.Length) Footprint(k, miniPicks, out w, out h);
-            else if (k == PartKind.AirCharge) w = 2;
-            else if (k == PartKind.Camera)
+            Footprint(k, miniPicks, out w, out h);
+            if (k != PartKind.Camera) return;
+            int side = Glass(d.Input) ? 1 : 2;
+            w = Math.Max(1, Defs.Lenses(d.CameraTier)) * side; h = side;
+        }
+
+        /// <summary>Side of a board cell for an InputKind: 8 mm behind keypads, 14 mm for touch and fold.</summary>
+        public static double CellMm(int input) { return Glass(input) ? 14 : Defs.CellMm; }
+
+        /// <summary>Height the keys take from the board; none on touch and fold.</summary>
+        public static double ZoneMm(int input) { return Glass(input) ? 0 : Defs.InputZoneMm[Math.Max(0, input)]; }
+
+        /// <summary>The board row nothing may cross on a folding phone, or -1.</summary>
+        public static int HingeRow(Design d) { return d.Input == (int)InputKind.Fold ? Rows(d) / 2 : -1; }
+
+        /// <summary>Rows from the top a camera may use: 3 on a keypad board, 2 on a touch board.</summary>
+        public static int CameraRows(int input) { return Glass(input) ? 2 : 3; }
+
+        /// <summary>Whether a part of a kind may lie here: its edge, the camera's rows and the hinge.</summary>
+        public static bool SpotOk(PartKind k, Design d, int x, int y, int w, int h, int cols, int rows)
+        {
+            int hinge = HingeRow(d);
+            if (hinge >= 0 && y <= hinge && y + h > hinge) return false;
+            if (k == PartKind.Camera && y + h > CameraRows(d.Input)) return false;
+            switch (Defs.Part(k).Edge)
             {
-                int lenses = d.CameraTier >= 9 ? 3 : d.CameraTier >= 7 ? 2 : 1, side = d.Input >= (int)InputKind.Touch ? 1 : 2;
-                w = lenses * side; h = side;
+                case EdgeRule.TopOrBottom: return y == 0 || y + h == rows;
+                case EdgeRule.AnyEdge: return y == 0 || y + h == rows || x == 0 || x + w == cols;
+                case EdgeRule.TopRow: return y == 0;
+                default: return true;
             }
         }
 
+        // ---------------------------------------------------------------- the picture
+
+        /// <summary>Width and height of the picture as parts of its diagonal: 3:4 with keys, then 2:3, 9:16 and 9:19.5 by the body.</summary>
+        public static void Aspect(Design d, out double w, out double h)
+        {
+            if (!Glass(d.Input)) { w = Defs.DisplayAspectW; h = Defs.DisplayAspectH; return; }
+            double a = d.BodyTier >= 7 ? 9 : 2, b = d.BodyTier >= 8 ? 19.5 : d.BodyTier == 7 ? 16 : 3, c = Math.Sqrt(a * a + b * b);
+            w = a / c; h = b / c;
+        }
+
+        /// <summary>A 3:4 picture; for a design use the overload with the design.</summary>
         public static double ScreenWidthMm(double diag) { return diag * 25.4 * Defs.DisplayAspectW; }
         public static double ScreenHeightMm(double diag) { return diag * 25.4 * Defs.DisplayAspectH; }
         public static double ScreenAreaCm2(double diag) { double dcm = diag * 2.54; return 0.48 * dcm * dcm; }
 
-        /// <summary>The largest diagonal that fits the shell and the display tier (§5.5 rule 5).</summary>
+        public static double ScreenWidthMm(Design d) { double w, h; Aspect(d, out w, out h); return Math.Max(Defs.MinDiagonal, d.Diagonal) * 25.4 * w; }
+        public static double ScreenHeightMm(Design d) { double w, h; Aspect(d, out w, out h); return Math.Max(Defs.MinDiagonal, d.Diagonal) * 25.4 * h; }
+
+        /// <summary>The largest diagonal that fits the shell and the screen generation (§5.5 rule 5).</summary>
         public static double MaxDiagonal(Design d, int displayTier)
         {
+            double aw, ah;
+            Aspect(d, out aw, out ah);
+            if (Glass(d.Input))
+            {
+                int body = Math.Max(6, Math.Min(9, d.BodyTier));
+                double gw = (d.W - 2 * Defs.GlassSide[body]) / (25.4 * aw), gh = (d.H - Defs.GlassEnds[body]) / (25.4 * ah);
+                return Math.Max(0, Math.Min(Defs.DisplayMaxDiagonal(displayTier), Math.Min(gw, gh)));
+            }
             double bezel = Defs.DisplayBezel(displayTier);
-            double zone = Defs.InputZoneMm[Math.Max(0, Math.Min(2, d.Input))];
-            double byW = (d.W - 2 * bezel) / (25.4 * Defs.DisplayAspectW);
-            double byH = (d.H - zone - 14) / (25.4 * Defs.DisplayAspectH);
-            return Math.Max(0, Math.Min(Defs.DisplayMaxDiagonal(displayTier), Math.Min(byW, byH)));
+            double byW = (d.W - 2 * bezel) / (25.4 * aw);
+            double byH = (d.H - ZoneMm(d.Input) - 14) / (25.4 * ah);
+            return Math.Max(0, Math.Min(Math.Min(Defs.KeypadMaxDiagonal, Defs.DisplayMaxDiagonal(displayTier)), Math.Min(byW, byH)));
+        }
+
+        // ---------------------------------------------------------------- the body
+
+        /// <summary>The sizes a body generation can be built in, for a shape. strong: small upgrades that make it thinner.</summary>
+        public static void BodyLimits(int body, int strong, int input, out double wMin, out double wMax, out double hMin, out double hMax, out double tMin, out double tMax)
+        {
+            body = Math.Max(1, Math.Min(9, body));
+            if (Glass(input))
+            {
+                bool fold = input == (int)InputKind.Fold;
+                wMin = Defs.GlassWMin; wMax = Defs.GlassWMax;
+                hMin = fold ? Defs.FoldHMin : Defs.GlassHMin; hMax = Defs.GlassHMax[Math.Max(6, body)];
+                tMin = fold ? Defs.FoldTMin : Defs.GlassTMin[Math.Max(6, body)]; tMax = Defs.GlassTMax;
+            }
+            else
+            {
+                int key = Math.Min(5, body);
+                wMin = Defs.WMin(key); wMax = Defs.WMax; hMin = Defs.HMin; hMax = Defs.HMaxCap(key); tMin = Defs.TMin(key); tMax = Defs.TMax;
+            }
+            tMin -= Defs.ThinnerPerStrong * strong;
+        }
+
+        private static int Step(int[] steps, LineId line, int most) { return steps == null || steps.Length <= (int)line ? 0 : Math.Max(0, Math.Min(most, steps[(int)line])); }
+        public static int Strong(Design d, LineId line) { return Step(d.Strong, line, 2); }
+        public static int Lean(Design d, LineId line) { return Step(d.Lean, line, 2); }
+        public static int Refined(Design d, LineId line) { return Step(d.Refine, line, 4); }
+
+        /// <summary>Points factor of a line in a design: its generation and its Stronger upgrades.</summary>
+        private static double Points(Design d, LineId line, int gen) { return Math.Pow(Defs.PointsPerGen, gen - 1) * Math.Pow(Defs.StrongPoints[(int)line], Strong(d, line)); }
+
+        /// <summary>Cost factor of the small upgrades of a line.</summary>
+        private static double StepCost(Design d, LineId line)
+        {
+            return Math.Pow(Defs.StrongCost, Strong(d, line)) * Math.Pow(Defs.LeanCost[(int)line], Lean(d, line)) * Math.Pow(Defs.RefineCost, Refined(d, line));
+        }
+
+        /// <summary>What the makers add to the lines a skill serves, as a factor (docs/DEPTH.md 1.3).</summary>
+        public static double Polish(Design d, Skill skill)
+        {
+            double s = d.Team == null || d.Team.Length <= (int)skill ? 0 : d.Team[(int)skill];
+            return 1 + Math.Min(Defs.PolishMax, Defs.PolishPerSkill * Math.Max(0, s));
+        }
+
+        /// <summary>Whether a design has a part on its board.</summary>
+        public static bool Has(Design d, PartKind k)
+        {
+            foreach (var p in d.Parts) if (p.Kind == (int)k) return true;
+            return false;
         }
 
         public static BenchResult Evaluate(Design d, TechContext tc)
@@ -130,18 +220,29 @@ namespace DeviceForge.Core
             r.Cols = cols; r.Rows = rows;
             r.Grid = new int[cols * rows];
             for (int i = 0; i < r.Grid.Length; i++) r.Grid[i] = -1;
+            int hinge = HingeRow(d);
+            if (hinge >= 0) for (int x = 0; x < cols; x++) r.Grid[hinge * cols + x] = -3;
 
-            // ---- chassis limits of the assembly line (§5.2) and the keypad it can fit (§5.3)
-            int asm = Math.Max(1, tc.AssemblyTier);
-            if (d.W < Defs.WMin(asm) - 1e-9 || d.W > Defs.WMax + 1e-9)
-                r.Issues.Add(new Issue(Severity.Hard, "Width " + d.W.ToString("0") + " mm is outside what your assembly line builds (" + Defs.WMin(asm).ToString("0") + "-" + Defs.WMax.ToString("0") + " mm)"));
-            if (d.H < Defs.HMin - 1e-9 || d.H > Defs.HMaxCap(asm) + 1e-9)
-                r.Issues.Add(new Issue(Severity.Hard, "Height " + d.H.ToString("0") + " mm is outside what your assembly line builds (" + Defs.HMin.ToString("0") + "-" + Defs.HMaxCap(asm).ToString("0") + " mm)"));
-            if (d.T < Defs.TMin(asm) - 1e-9 || d.T > Defs.TMax + 1e-9)
-                r.Issues.Add(new Issue(Severity.Hard, "Thickness " + d.T.ToString("0.0") + " mm is outside what your assembly line builds (" + Defs.TMin(asm).ToString("0.0") + "-" + Defs.TMax.ToString("0") + " mm)"));
-            int input = Math.Max(0, Math.Min(2, d.Input));
-            if (Defs.InputAssemblyTier[input] > asm)
-                r.Issues.Add(new Issue(Severity.Hard, "The " + Defs.InputNames[input].ToLowerInvariant() + " needs Assembly t" + Defs.InputAssemblyTier[input] + " (" + Defs.Tier(TrackId.Assembly, Defs.InputAssemblyTier[input]).Name + ")"));
+            int input = Math.Max(0, Math.Min((int)InputKind.Fold, d.Input));
+            bool glass = Glass(input), fold = input == (int)InputKind.Fold;
+            int body = Math.Max(1, Math.Min(9, Math.Max(d.BodyTier, tc.AssemblyTier)));
+            // ---- generations
+            int st = Math.Max(1, d.SocTier), rt = Math.Max(1, d.RadioTier), dt = Math.Max(1, d.DisplayTier), ct = Math.Max(1, d.CellsTier);
+            int mt = Math.Max(1, d.MemoryTier), gt = Math.Max(1, d.StorageTier), fw = Math.Max(1, d.SoftwareTier), cam = Math.Max(0, d.CameraTier);
+
+            // ---- what the body can be built in (§5.2) and the shape it can carry (§5.3)
+            double wMin, wMax, hMin, hMax, tMin, tMax;
+            BodyLimits(body, Strong(d, LineId.Body), input, out wMin, out wMax, out hMin, out hMax, out tMin, out tMax);
+            if (d.W < wMin - 1e-9 || d.W > wMax + 1e-9)
+                r.Issues.Add(new Issue(Severity.Hard, "Width " + d.W.ToString("0") + " mm is outside what your assembly line builds (" + wMin.ToString("0") + "-" + wMax.ToString("0") + " mm)"));
+            if (d.H < hMin - 1e-9 || d.H > hMax + 1e-9)
+                r.Issues.Add(new Issue(Severity.Hard, "Height " + d.H.ToString("0") + " mm is outside what your assembly line builds (" + hMin.ToString("0") + "-" + hMax.ToString("0") + " mm)"));
+            if (d.T < tMin - 1e-9 || d.T > tMax + 1e-9)
+                r.Issues.Add(new Issue(Severity.Hard, "Thickness " + d.T.ToString("0.0") + " mm is outside what your assembly line builds (" + tMin.ToString("0.0") + "-" + tMax.ToString("0") + " mm)"));
+            if (Design.BodyFor(input) > body)
+                r.Issues.Add(new Issue(Severity.Hard, "The " + Defs.InputNames[input].ToLowerInvariant() + " needs the " + Lines.Gen(LineId.Body, Design.BodyFor(input)).Name + " body"));
+            int glassFor = ScreenFor(input);
+            if (dt < glassFor) r.Issues.Add(new Issue(Severity.Hard, Defs.InputNames[input] + " needs the " + Lines.Gen(LineId.Screen, glassFor).Name + " screen"));
 
             // ---- placement: bounds, overlap, footprint and edge rules (rules 1-4)
             int socCount = 0, radioCount = 0;
@@ -149,12 +250,13 @@ namespace DeviceForge.Core
             for (int pi = 0; pi < d.Parts.Count; pi++)
             {
                 var p = d.Parts[pi];
+                if (p.Kind < 0 || p.Kind >= Defs.Parts.Length) { r.Issues.Add(new Issue(Severity.Hard, "An unknown part", pi)); continue; }
                 var kind = (PartKind)p.Kind;
                 var def = Defs.Part(kind);
-                int fw, fh;
-                Footprint(kind, tc.MiniPicks, out fw, out fh);
+                int fpw, fph;
+                Footprint(kind, d, tc.MiniPicks, out fpw, out fph);
                 // a part placed before a miniaturise pick keeps its catalogue size and stays legal
-                bool footOk = (p.W == fw && p.H == fh) || (p.W == fh && p.H == fw) || (p.W == def.FootW && p.H == def.FootH) || (p.W == def.FootH && p.H == def.FootW);
+                bool footOk = (p.W == fpw && p.H == fph) || (p.W == fph && p.H == fpw) || kind != PartKind.Camera && ((p.W == def.FootW && p.H == def.FootH) || (p.W == def.FootH && p.H == def.FootW));
                 if (!footOk) { r.Issues.Add(new Issue(Severity.Hard, def.Name + " has the wrong size", pi)); continue; }
                 if (seenKinds[p.Kind] && kind != PartKind.Soc && kind != PartKind.Radio)
                     r.Issues.Add(new Issue(Severity.Hard, "Only one " + def.Name + " per device", pi));
@@ -166,31 +268,43 @@ namespace DeviceForge.Core
                     r.Issues.Add(new Issue(Severity.Hard, def.Name + " sticks out of the board", pi));
                     continue;
                 }
-                bool overlap = false;
+                bool overlap = false, crosses = false;
                 for (int y = p.Y; y < p.Y + p.H; y++)
                     for (int x = p.X; x < p.X + p.W; x++)
                     {
                         int c = y * cols + x;
-                        if (r.Grid[c] >= 0) overlap = true; else r.Grid[c] = pi;
+                        if (r.Grid[c] == -3) crosses = true; else if (r.Grid[c] >= 0) overlap = true; else r.Grid[c] = pi;
                     }
+                if (crosses) r.Issues.Add(new Issue(Severity.Hard, def.Name + " lies across the hinge", pi));
                 if (overlap) r.Issues.Add(new Issue(Severity.Hard, def.Name + " overlaps another part", pi));
-                bool top = p.Y == 0, bottom = p.Y + p.H == rows, left = p.X == 0, right = p.X + p.W == cols;
-                if (def.Edge == EdgeRule.TopOrBottom && !(top || bottom))
-                    r.Issues.Add(new Issue(Severity.Hard, "No signal path: the radio must touch the top or bottom edge", pi));
-                if (def.Edge == EdgeRule.AnyEdge && !(top || bottom || left || right))
-                    r.Issues.Add(new Issue(Severity.Hard, def.Name + " needs an opening in the shell: put it on an edge", pi));
+                if (!crosses && !SpotOk(kind, d, p.X, p.Y, p.W, p.H, cols, rows))
+                    r.Issues.Add(new Issue(Severity.Hard,
+                        kind == PartKind.Camera ? "The camera must look out at the top: keep it in the first " + CameraRows(input) + " rows"
+                        : def.Edge == EdgeRule.TopOrBottom ? "No signal path: the radio must touch the top or bottom edge"
+                        : def.Edge == EdgeRule.TopRow ? def.Name + " must sit in the top row, above the screen"
+                        : def.Name + " needs an opening in the shell: put it on an edge", pi));
+                string why = PartRule(kind, d);
+                if (why != null) r.Issues.Add(new Issue(Severity.Hard, why, pi));
             }
             if (socCount != 1) r.Issues.Add(new Issue(Severity.Hard, socCount == 0 ? "No SoC: the device has no brain" : "Only one SoC per device"));
             if (radioCount != 1) r.Issues.Add(new Issue(Severity.Hard, radioCount == 0 ? "No radio: a handset needs one" : "Only one radio per device"));
+            bool hasCamera = seenKinds[(int)PartKind.Camera] && cam > 0;
+            if (d.Flash && !hasCamera) r.Issues.Add(new Issue(Severity.Hard, "The flash needs a camera"));
+            r.Lenses = hasCamera ? Defs.Lenses(cam) : 0;
 
-            // ---- battery: the largest free rectangle containing the anchor (rule 6)
+            // ---- battery: the largest free rectangle containing the anchor (rule 6), and on a folding phone the largest in the other half
             if (d.BatteryX >= 0 && d.BatteryY >= 0 && d.BatteryX < cols && d.BatteryY < rows && r.Grid[d.BatteryY * cols + d.BatteryX] == -1)
             {
                 LargestRect(r.Grid, cols, rows, d.BatteryX, d.BatteryY, out r.BatX, out r.BatY, out r.BatW, out r.BatH);
-                for (int y = r.BatY; y < r.BatY + r.BatH; y++)
-                    for (int x = r.BatX; x < r.BatX + r.BatW; x++) r.Grid[y * cols + x] = -2;
+                Fill(r.Grid, cols, r.BatX, r.BatY, r.BatW, r.BatH);
+                if (hinge >= 0)
+                {
+                    bool upper = d.BatteryY < hinge;
+                    LargestFree(r.Grid, cols, rows, upper ? hinge + 1 : 0, upper ? rows : hinge, out r.Bat2X, out r.Bat2Y, out r.Bat2W, out r.Bat2H);
+                    Fill(r.Grid, cols, r.Bat2X, r.Bat2Y, r.Bat2W, r.Bat2H);
+                }
             }
-            r.BatteryCells = r.BatW * r.BatH;
+            r.BatteryCells = r.BatW * r.BatH + r.Bat2W * r.Bat2H;
             if (r.BatteryCells < Defs.MinBatteryCells) r.Issues.Add(new Issue(Severity.Hard, "No room for a battery: it needs a rectangle of 6 or more free cells"));
             for (int i = 0; i < r.Grid.Length; i++)
             {
@@ -218,45 +332,60 @@ namespace DeviceForge.Core
             }
 
             // ---- display fit (rule 5)
-            r.MaxFitDiagonal = MaxDiagonal(d, d.DisplayTier);
+            r.MaxFitDiagonal = MaxDiagonal(d, dt);
             double diag = Math.Max(Defs.MinDiagonal, d.Diagonal);
             if (diag > r.MaxFitDiagonal + 1e-9) r.Issues.Add(new Issue(Severity.Hard, "The screen does not fit: largest diagonal here is " + r.MaxFitDiagonal.ToString("0.0") + "\""));
-            double area = ScreenAreaCm2(diag);
+            double aw, ah;
+            Aspect(d, out aw, out ah);
+            double area = glass ? diag * 2.54 * aw * diag * 2.54 * ah : ScreenAreaCm2(diag);
             r.ScreenAreaCm2 = area;
-
-            // ---- tier scalings
-            int st = Math.Max(1, d.SocTier), rt = Math.Max(1, d.RadioTier), dt = Math.Max(1, d.DisplayTier), ct = Math.Max(1, d.CellsTier);
-            double clock = Math.Max(Defs.MinClock, Math.Min(Defs.MaxClock, d.Clock));
-            double socPts = Math.Pow(1.40, st - 1), socCost = Math.Pow(1.10, st - 1);
-            double proc = Math.Pow(0.80, Math.Max(1, tc.ProcessTier) - 1);
-            double socHeat = 0.55 * Math.Pow(1.25, st - 1) * proc * clock * clock;
-            double socDraw = 0.14 * Math.Pow(1.15, st - 1) * proc * Math.Pow(clock, 1.5);
-            double radPts = Math.Pow(1.40, rt - 1), radCost = Math.Pow(1.10, rt - 1);
-            double radHeat = 0.30 * Math.Pow(1.15, rt - 1), radDraw = 0.10 * Math.Pow(1.10, rt - 1);
-            double dspPts = Math.Pow(1.40, dt - 1), dspCost = Math.Pow(1.10, dt - 1);
 
             bool hasSoc = socCount >= 1, hasRadio = radioCount >= 1;
             bool hasAudio = seenKinds[(int)PartKind.Audio], hasVib = seenKinds[(int)PartKind.Vibration], hasIr = seenKinds[(int)PartKind.IrPort];
+            bool memory2 = seenKinds[(int)PartKind.Memory], storage2 = seenKinds[(int)PartKind.Storage];
+            double clock = Math.Max(Defs.MinClock, Math.Min(Defs.MaxClock, d.Clock));
 
             // ---- surface, cooling, battery
             double Wc = d.W / 10.0, Hc = d.H / 10.0, Tc = d.T / 10.0;
             r.Surface = 2 * (Wc * Hc + Wc * Tc + Hc * Tc);
             r.Volume = Wc * Hc * Tc;
-            r.Cooling = Defs.CoolingPerCm2 * r.Surface * Defs.ShellDissipation * (1 + tc.CoolingBonus);
-            r.Wh = r.BatteryCells * 0.64 * Math.Max(0, (d.T - 5) / 10.0) * Defs.CellDensity(ct);
+            r.Cooling = Defs.CoolingPerCm2 * r.Surface * Defs.BodyCooling[body] * Math.Pow(Defs.BodyLeanCooling, Lean(d, LineId.Body)) * (d.Seal ? Defs.SealCooling : 1) * (1 + tc.CoolingBonus);
+            double cellCm = CellMm(input) / 10.0;
+            r.Wh = r.BatteryCells * cellCm * cellCm * Math.Max(0, (d.T - (glass ? 3.5 : 5)) / 10.0) * Defs.CellDensity(ct) * Math.Pow(Defs.StrongPoints[(int)LineId.Battery], Strong(d, LineId.Battery));
 
-            // ---- power and heat
-            double draw = Defs.BaseDraw;
-            double heat = 0;
-            if (hasSoc) { draw += socDraw; heat += socHeat; }
-            if (hasRadio) { draw += radDraw; heat += radHeat; }
-            draw += area * Defs.DisplayDrawPerCm2; heat += area * Defs.DisplayHeatPerCm2;
-            if (hasAudio) draw += Defs.Part(PartKind.Audio).Draw1;
-            if (hasVib) { draw += 0.01; heat += 0.02; }
-            if (hasIr) { draw += 0.01; heat += 0.01; }
-            heat += Defs.HotSpotHeat * r.HotSpots;
-            int fwt = Math.Max(1, tc.FirmwareTier);
-            draw *= (1 - 0.02 * fwt);
+            // ---- power and heat, line by line
+            var lh = r.LineHeat; var ld = r.LineDraw;
+            if (hasSoc)
+            {
+                lh[(int)LineId.Chip] = Defs.Part(PartKind.Soc).Heat1 * Math.Pow(Defs.Part(PartKind.Soc).HeatPerTier, st - 1) * Math.Pow(Defs.LeanHeat[(int)LineId.Chip], Lean(d, LineId.Chip)) * clock * clock;
+                ld[(int)LineId.Chip] = Defs.Part(PartKind.Soc).Draw1 * Math.Pow(Defs.Part(PartKind.Soc).DrawPerTier, st - 1) * Math.Pow(clock, 1.5);
+            }
+            if (hasRadio)
+            {
+                lh[(int)LineId.Network] = Defs.Part(PartKind.Radio).Heat1 * Math.Pow(Defs.Part(PartKind.Radio).HeatPerTier, rt - 1) * Math.Pow(Defs.LeanHeat[(int)LineId.Network], Lean(d, LineId.Network));
+                ld[(int)LineId.Network] = Defs.Part(PartKind.Radio).Draw1 * Math.Pow(Defs.Part(PartKind.Radio).DrawPerTier, rt - 1);
+            }
+            lh[(int)LineId.Screen] = area * (glass ? Defs.GlassHeatPerCm2 : Defs.DisplayHeatPerCm2);
+            ld[(int)LineId.Screen] = area * (glass ? Defs.GlassDrawPerCm2 : Defs.DisplayDrawPerCm2) * Math.Pow(Defs.LeanDraw[(int)LineId.Screen], Lean(d, LineId.Screen));
+            if (hasCamera)
+            {
+                lh[(int)LineId.Camera] = Defs.CameraWattsPerLens * r.Lenses * Math.Pow(Defs.LeanHeat[(int)LineId.Camera], Lean(d, LineId.Camera));
+                ld[(int)LineId.Camera] = Defs.CameraWattsPerLens * r.Lenses;
+            }
+            ld[(int)LineId.Software] = Defs.SoftwareWattsFrom5 * Math.Max(0, fw - 4);
+            if (hasAudio) r.ExtrasDraw += Defs.Part(PartKind.Audio).Draw1;
+            if (hasVib) { r.ExtrasDraw += 0.01; r.ExtrasHeat += 0.02; }
+            if (hasIr) { r.ExtrasDraw += 0.01; r.ExtrasHeat += 0.01; }
+            for (int k = (int)PartKind.Torch; k < seenKinds.Length; k++)
+                if (seenKinds[k]) { r.ExtrasDraw += Defs.Parts[k].Draw1; r.ExtrasHeat += Defs.Parts[k].Heat1; r.ExtraCount++; }
+            if (d.Flash && hasCamera) r.ExtraCount++;
+            if (d.Seal) r.ExtraCount++;
+            double draw = Defs.BaseDraw + r.ExtrasDraw, heat = r.ExtrasHeat + Defs.HotSpotHeat * r.HotSpots;
+            for (int i = 0; i < Lines.Count; i++) { draw += ld[i]; heat += lh[i]; }
+            double saves = (1 - 0.02 * fw) * Math.Pow(0.98, Lean(d, LineId.Software)) * Math.Pow(0.99, Refined(d, LineId.Software));
+            draw *= saves;
+            r.ExtrasDraw *= saves;
+            for (int i = 0; i < Lines.Count; i++) ld[i] *= saves;
             r.Draw = draw; r.Heat = heat;
             r.Hours = draw > 0 ? r.Wh / draw : 0;
 
@@ -270,85 +399,152 @@ namespace DeviceForge.Core
                 r.Issues.Add(new Issue(Severity.Soft, "Runs hot: throttles to " + (r.ThrottleFactor * 100).ToString("0") + "%"));
             }
             if (r.Cooling >= 1.25 * r.Heat) { r.CoolQuiet = true; r.Issues.Add(new Issue(Severity.Bonus, "Cool and quiet: x1.03 on every axis")); }
+            if (fold) r.DefectMultiplier *= Defs.FoldDefects;
+            r.WantsMemory = mt < Defs.SoftwareWants[Math.Min(fw, Defs.SoftwareWants.Length - 1)];
+            if (r.WantsMemory) r.Issues.Add(new Issue(Severity.Soft, Lines.Gen(LineId.Software, fw).Name + " wants " + Lines.Gen(LineId.Memory, Defs.SoftwareWants[fw]).Number + " of memory: speed -10%"));
+            if (glass && fw < 5) r.Issues.Add(new Issue(Severity.Soft, "The software is made for keys: features -15%"));
 
             // ---- mass
-            double shellMass = Defs.ShellMassPerCm2 * r.Surface;
-            double partsMass = Defs.InputMass[Math.Max(0, Math.Min(2, d.Input))] + area * Defs.DisplayMassPerCm2;
-            if (hasSoc) partsMass += 2;
-            if (hasRadio) partsMass += 4;
-            if (hasAudio) partsMass += 2;
-            if (hasVib) partsMass += 2;
-            if (hasIr) partsMass += 1;
-            r.Mass = shellMass + partsMass + r.Wh * Defs.CellMassPerWh(ct);
+            double partsMass = Defs.InputMass[input] + area * Defs.DisplayMassPerCm2;
+            for (int k = 0; k < seenKinds.Length; k++) if (seenKinds[k]) partsMass += Defs.Parts[k].Mass * (k == (int)PartKind.Camera ? r.Lenses : 1);
+            r.Mass = Defs.ShellMassPerCm2 * r.Surface * Math.Pow(Defs.BodyLeanMass, Lean(d, LineId.Body)) + partsMass + r.Wh * Defs.CellMassPerWh(ct) * Math.Pow(0.92, Lean(d, LineId.Battery));
 
             // ---- unit cost (deflation and mastery per part)
             int year = tc.Year;
-            double Def(TrackId? t, int tier)
+            double Aged(int from) { return Defs.Deflation(year - from); }
+            // a line's part: its base price at this generation, the small upgrades, its age, how well the company knows it
+            double Price(LineId line, int gen, double atGen)
             {
-                int intro = t.HasValue ? Defs.Tier(t.Value, tier).Year : Defs.StartYear;
-                double defl = Defs.Deflation(year - intro);
-                double mast = t.HasValue && tc.Mastery != null ? 1 - 0.02 * tc.Mastery[(int)t.Value] : 1;
-                double frugal = t.HasValue && tc.FrugalTrack.HasValue && tc.FrugalTrack.Value == t.Value ? 0.96 : 1;
-                return defl * mast * frugal;
+                double mast = tc.Mastery != null && tc.Mastery.Length > (int)line ? 1 - 0.02 * tc.Mastery[(int)line] : 1;
+                double frugal = tc.FrugalTrack.HasValue && Defs.LineOf(tc.FrugalTrack.Value) == line ? 0.96 : 1;
+                return atGen * StepCost(d, line) * Aged(Lines.Gen(line, Math.Min(gen, Lines.Line(line).Gens)).Year) * mast * frugal;
             }
+            double ByGrowth(LineId line, int gen) { return Price(line, gen, Defs.LineCost[(int)line] * Math.Pow(Defs.LineCostGrowth[(int)line], gen - 1)); }
             double parts = 0;
-            void Line(string name, double cost) { parts += cost; r.CostLines.Add(new KeyValuePair<string, double>(name, cost)); }
+            void Bill(string name, LineId? line, double cost)
+            {
+                parts += cost;
+                r.CostLines.Add(new KeyValuePair<string, double>(name, cost));
+                if (line.HasValue) r.LineCost[(int)line.Value] += cost;
+            }
             int count = 0;
-            if (hasSoc) { Line("SoC", Defs.Part(PartKind.Soc).Cost1 * socCost * Def(TrackId.Silicon, st)); count++; }
-            if (hasRadio) { Line("Radio", 10 * radCost * Def(TrackId.Radio, rt)); count++; }
-            double dspCostVal = (Defs.DisplayBase + (Defs.DisplayTechPerCm2 + Defs.DisplayDensityPerCm2) * area) * dspCost;
-            Line("Display", dspCostVal * Def(TrackId.Display, dt)); count++;
-            if (hasAudio) { Line("Audio", 2 * Def(null, 1)); count++; }
-            if (hasVib) { Line("Vibration", 1 * Def(null, 1)); count++; }
-            if (hasIr) { Line("IR port", 2 * Def(null, 1)); count++; }
-            if (r.BatteryCells > 0) { Line("Battery", r.Wh * Defs.CellCostPerWh(ct) * Def(TrackId.Cells, ct)); count++; }
-            Line("Shell", Defs.ShellCostPerCm2 * r.Surface * Def(null, 1)); count++;
-            Line("Input", Defs.InputCost * Def(null, 1)); count++;
-            count++; // firmware counts as a placed part (§5.4 builder call)
+            if (hasSoc)
+            {
+                // chip, memory and storage come in one package: one part to assemble
+                Bill("SoC", LineId.Chip, ByGrowth(LineId.Chip, st));
+                Bill("Memory", LineId.Memory, ByGrowth(LineId.Memory, mt) * (memory2 ? 2 : 1));
+                Bill("Storage", LineId.Storage, ByGrowth(LineId.Storage, gt) * (storage2 ? 2 : 1));
+                count++;
+                if (memory2) count++;
+                if (storage2) count++;
+            }
+            if (hasRadio) { Bill("Radio", LineId.Network, ByGrowth(LineId.Network, rt)); count++; }
+            Bill("Display", LineId.Screen, Price(LineId.Screen, dt, (Defs.DisplayBase + (Defs.DisplayTechPerCm2 + Defs.DisplayDensityPerCm2) * area) * Math.Pow(Defs.LineCostGrowth[(int)LineId.Screen], dt - 1))); count++;
+            if (hasCamera) { Bill("Camera", LineId.Camera, Price(LineId.Camera, cam, Defs.CameraCost[Math.Min(cam, Defs.CameraCost.Length - 1)])); count++; }
+            void Extra(string name, double cost, int from, bool part) { double c = cost * Aged(from); Bill(name, null, c); r.ExtrasCost += c; if (part) count++; }
+            if (hasAudio) Extra("Audio", 2, Defs.StartYear, true);
+            if (hasVib) Extra("Vibration", 1, Defs.StartYear, true);
+            if (hasIr) Extra("IR port", 2, Defs.StartYear, true);
+            for (int k = (int)PartKind.Torch; k < seenKinds.Length; k++)
+                if (seenKinds[k]) { var x = Lines.ExtraOf((PartKind)k); Extra(x.Name, x.Cost, x.Year, true); }
+            if (d.Flash && hasCamera) Extra("Flash", Lines.Extra(Lines.FlashId).Cost, Lines.Extra(Lines.FlashId).Year, false);
+            if (d.Seal) Extra("Splash seal", Lines.Extra(Lines.SealId).Cost, Lines.Extra(Lines.SealId).Year, false);
+            if (r.BatteryCells > 0) { Bill("Battery", LineId.Battery, Price(LineId.Battery, ct, r.Wh * Defs.CellCostPerWh(ct))); count++; }
+            Bill("Shell", LineId.Body, Defs.ShellCostPerCm2 * r.Surface * StepCost(d, LineId.Body) * Aged(Defs.StartYear)); count++;
+            Bill("Input", LineId.Body, Defs.InputCost * Aged(Defs.StartYear)); count++;
+            if (fold) Bill("Hinge", LineId.Body, Defs.FoldCost * Aged(Lines.Gen(LineId.Body, 9).Year));
+            count++; // the software counts as a placed part (§5.4 builder call)
             r.PartCount = count;
             r.AssemblyCost = Defs.AssemblyBase + Defs.AssemblyPerPart * count;
             r.CostLines.Add(new KeyValuePair<string, double>("Assembly", r.AssemblyCost));
             r.PartsCost = parts + r.AssemblyCost;
             r.UnitCost = r.PartsCost * tc.FactoryFactor;
 
-            // ---- axis points (§5.1, §5.3)
-            double perf = 0, screen = 0, build = 0, feat = 0;
+            // ---- axis points (§5.1, §5.3; docs/DEPTH.md 3 and 4.3)
+            double circuit = Polish(d, Skill.Circuit), craft = Polish(d, Skill.Craft), code = Polish(d, Skill.Code);
+            double perf = 0, feat = Defs.InputFeat;
             if (hasSoc)
             {
-                double core = Defs.SocCoreCost * Defs.SocRatio * socPts * clock;
-                double mem = Defs.SocMemCost * Defs.SocRatio * socPts;
-                perf += core + 0.6 * mem;
-                feat += 0.4 * mem;
+                perf += Defs.LinePoints[(int)LineId.Chip] * Points(d, LineId.Chip, st) * clock * circuit;
+                perf += Defs.LinePoints[(int)LineId.Memory] * Points(d, LineId.Memory, mt) * (memory2 ? 1 + Defs.SecondChipShare : 1) * circuit;
+                feat += Defs.LinePoints[(int)LineId.Storage] * Points(d, LineId.Storage, gt) * (storage2 ? 1 + Defs.SecondChipShare : 1) * code;
             }
             if (hasRadio)
             {
-                double rp = Defs.RadioPoints1 * radPts;
+                double rp = Defs.LinePoints[(int)LineId.Network] * Points(d, LineId.Network, rt) * circuit;
                 perf += Defs.RadioPerfShare * rp;
                 feat += (1 - Defs.RadioPerfShare) * rp;
             }
+            if (r.WantsMemory) perf *= Defs.HungrySoftware;
+            if (hasCamera) feat += Defs.LinePoints[(int)LineId.Camera] * Points(d, LineId.Camera, cam) * craft;
+            feat += Defs.LinePoints[(int)LineId.Software] * Points(d, LineId.Software, fw) * code;
+            double extras = 0;
+            if (hasAudio) extras += Math.Max(Defs.AudioFeat, Defs.AudioShare * feat);
+            if (hasVib) extras += Math.Max(Defs.VibrationFeat, Defs.VibrationShare * feat);
+            if (hasIr) extras += Math.Max(Defs.IrFeat, Defs.IrShare * feat);
+            extras += 0.05 * r.ExtraCount * feat;
+            feat += extras * code;
+            if (glass && fw < 5) feat *= Defs.KeySoftwareOnTouch;
+
             double tech = (Defs.DisplayBase + Defs.DisplayTechPerCm2 * area) * Defs.DisplayTechRatio;
             double dens = Defs.DisplayDensityPerCm2 * area * Defs.DisplayDensityRatio;
-            screen += (tech + dens) * dspPts;
-            if (hasAudio) feat += Defs.AudioFeat;
-            if (hasVib) feat += Defs.VibrationFeat;
-            if (hasIr) feat += Defs.IrFeat;
-            feat += Defs.InputFeat;
-            feat += 4 * fwt;   // firmware
-            double stamina = 4 * r.Hours * (r.BatteryHotSpot ? 1 - Defs.HotSpotStaminaLoss : 1);
+            double screen = (tech + dens) * Points(d, LineId.Screen, dt) * (fold ? Defs.FoldScreen : 1) * craft;
+            double stamina = 4 * r.Hours * (r.BatteryHotSpot ? 1 - Defs.HotSpotStaminaLoss : 1) * circuit;
 
-            double shellPts = Defs.ShellCostPerCm2 * r.Surface * Defs.ShellRatio;
+            double shellPts = Defs.ShellCostPerCm2 * r.Surface * Defs.ShellRatio * Defs.BodyBuild[body] * Math.Pow(Defs.StrongPoints[(int)LineId.Body], Strong(d, LineId.Body));
             double thin = 1 + 0.04 * (Defs.TRef(year) - d.T);
             double comfort = Market.AtPrice(d.PlannedPrice, year, b => Defs.Segments[(int)b].MassComfort2000) - 2 * (year - Defs.StartYear);
             double massFactor = Math.Max(0.5, 1 - 0.002 * Math.Max(0, r.Mass - comfort));
-            build = shellPts * thin * massFactor;
+            double build = shellPts * thin * massFactor * craft;
 
-            double all = (1 + 0.02 * fwt) * (r.CoolQuiet ? 1.03 : 1.0) * (1 + tc.AxisBonus);
+            double all = (1 + 0.02 * fw) * (r.CoolQuiet ? 1.03 : 1.0) * (1 + tc.AxisBonus);
             r.Axis[(int)Axis.Perf] = perf * all * r.ThrottleFactor;
             r.Axis[(int)Axis.Screen] = screen * all;
             r.Axis[(int)Axis.Stamina] = stamina * all;
             r.Axis[(int)Axis.Build] = build * all;
             r.Axis[(int)Axis.Feat] = feat * all;
             return r;
+        }
+
+        /// <summary>The first Screen generation that can carry an InputKind.</summary>
+        public static int ScreenFor(int input) { return input == (int)InputKind.Fold ? 9 : input == (int)InputKind.Touch ? 6 : 1; }
+
+        /// <summary>Why a part cannot go into this phone at all (docs/DEPTH.md 3.6), or null.</summary>
+        public static string PartRule(PartKind k, Design d)
+        {
+            switch (k)
+            {
+                case PartKind.Memory: return d.MemoryTier < 2 ? "A second memory chip needs " + Lines.Gen(LineId.Memory, 2).Name : null;
+                case PartKind.Storage: return d.StorageTier < 2 ? "A second storage chip needs " + Lines.Gen(LineId.Storage, 2).Name : null;
+                case PartKind.Camera: return d.CameraTier < 1 ? "No camera chosen" : null;
+                case PartKind.Music: return d.StorageTier < 2 ? "Songs need " + Lines.Gen(LineId.Storage, 2).Name : null;
+                case PartKind.IrPort: return Glass(d.Input) ? "The light port does not go into a touch phone" : null;
+                case PartKind.FaceKey: return !Has(d, PartKind.FrontCamera) ? "The face key needs the front camera" : null;
+                default:
+                    if (k < PartKind.Torch) return null;
+                    var x = Lines.ExtraOf(k);
+                    return x.TouchOnly && !Glass(d.Input) ? x.Name + " needs a touch phone" : null;
+            }
+        }
+
+        private static void Fill(int[] grid, int cols, int bx, int by, int bw, int bh)
+        {
+            for (int y = by; y < by + bh; y++)
+                for (int x = bx; x < bx + bw; x++) grid[y * cols + x] = -2;
+        }
+
+        /// <summary>The largest free rectangle in the rows from..to (to not included); the first found in reading order wins a tie.</summary>
+        private static void LargestFree(int[] grid, int cols, int rows, int from, int to, out int bx, out int by, out int bw, out int bh)
+        {
+            bx = by = bw = bh = 0;
+            for (int y = from; y < to; y++)
+                for (int x = 0; x < cols; x++)
+                {
+                    if (grid[y * cols + x] != -1) continue;
+                    int x2, y2, w, h;
+                    LargestRect(grid, cols, rows, x, y, out x2, out y2, out w, out h);
+                    if (w * h > bw * bh) { bx = x2; by = y2; bw = w; bh = h; }
+                }
         }
 
         private static void CheckNeighbour(BenchResult r, Design d, int x, int y, ref bool radio, ref bool battery)
@@ -431,16 +627,20 @@ namespace DeviceForge.Core
             var kinds = new List<PartKind>();
             foreach (var p in d.Parts) kinds.Add((PartKind)p.Kind);
             // order: big and constrained first
-            kinds.Sort((a, b) => Order(a).CompareTo(Order(b)));
+            kinds.Sort((a, b) => Order(a, d).CompareTo(Order(b, d)));
+            // on a touch board the top row belongs to the front camera and the lenses: the radio goes to the bottom
+            bool radioLow = false;
+            if (Glass(d.Input)) foreach (var k in kinds) radioLow |= k == PartKind.Camera || k == PartKind.FrontCamera || k == PartKind.FaceKey;
             var grid = new int[cols * rows];
             for (int i = 0; i < grid.Length; i++) grid[i] = -1;
+            int hinge = HingeRow(d);
+            if (hinge >= 0) for (int x = 0; x < cols; x++) grid[hinge * cols + x] = -3;
             placed = new List<Placement>();
             bool ok = true;
             foreach (var k in kinds)
             {
                 int fw, fh;
-                Footprint(k, tc.MiniPicks, out fw, out fh);
-                var def = Defs.Part(k);
+                Footprint(k, d, tc.MiniPicks, out fw, out fh);
                 Placement best = null;
                 double bestScore = double.MaxValue;
                 for (int rot = 0; rot < 2; rot++)
@@ -451,11 +651,9 @@ namespace DeviceForge.Core
                         for (int x = 0; x + w <= cols; x++)
                         {
                             if (!Free(grid, cols, x, y, w, h)) continue;
-                            bool top = y == 0, bot = y + h == rows, left = x == 0, right = x + w == cols;
-                            if (def.Edge == EdgeRule.TopOrBottom && !(top || bot)) continue;
-                            if (def.Edge == EdgeRule.AnyEdge && !(top || bot || left || right)) continue;
+                            if (!SpotOk(k, d, x, y, w, h, cols, rows)) continue;
                             // prefer top rows (keep the bottom free for the battery), then left; SoC away from the radio
-                            int yy = bottom ? rows - y - h : y, xx = mirror ? cols - x - w : x;
+                            int yy = bottom != (radioLow && k == PartKind.Radio) ? rows - y - h : y, xx = mirror ? cols - x - w : x;
                             double score = (columns ? xx * 100 + yy : yy * 100 + xx) + (upright ? (w > h ? 0.5 : 0) : (h > w ? 0.5 : 0));
                             if (rng != null) score = rng.Next();
                             if (k == PartKind.Soc && TouchesKind(grid, cols, rows, x, y, w, h, placed, PartKind.Radio)) score += 50;
@@ -477,6 +675,14 @@ namespace DeviceForge.Core
                     LargestRect(grid, cols, rows, x, y, out bx, out by, out bw, out bh);
                     int a = bw * bh;
                     if (RectTouchesKind(grid, cols, rows, bx, by, bw, bh, placed, PartKind.Soc)) a -= 2;   // hot spot penalty
+                    if (hinge >= 0)
+                    {
+                        // both halves carry a battery
+                        int ox, oy, ow, oh;
+                        bool upper = y < hinge;
+                        LargestFree(grid, cols, rows, upper ? hinge + 1 : 0, upper ? rows : hinge, out ox, out oy, out ow, out oh);
+                        a += ow * oh;
+                    }
                     if (a > bestA) { bestA = a; bestAx = x; bestAy = y; }
                 }
             return ok;
@@ -524,9 +730,20 @@ namespace DeviceForge.Core
             return any;
         }
 
-        private static int Order(PartKind k)
+        /// <summary>The parts with the fewest places go first.</summary>
+        private static int Order(PartKind k, Design d)
         {
-            switch (k) { case PartKind.Radio: return 0; case PartKind.Soc: return 1; case PartKind.Audio: return 2; case PartKind.IrPort: return 3; default: return 4; }
+            switch (k)
+            {
+                case PartKind.FrontCamera: return -4;
+                case PartKind.FaceKey: return -3;
+                case PartKind.Camera: return Glass(d.Input) ? -2 : 1;
+                case PartKind.Radio: return 0;
+                case PartKind.Soc: return 2;
+                case PartKind.Audio: return 3;
+                case PartKind.IrPort: return 4;
+                default: return 5 + (Defs.Part(k).Edge == EdgeRule.None ? 100 : 0) + (int)k;
+            }
         }
 
         private static bool Free(int[] grid, int cols, int x, int y, int w, int h)

@@ -45,6 +45,8 @@ namespace DeviceForge.Core
                 p.Reff = p.Review == null ? 5.5 : Appeal(p, p.Price, ShelfIn(bands, BandPrice(p, p.Price)));
             }
 
+            ShopsDrop(live);
+
             var want = new Dictionary<int, double>();
             var forecastNoPlayer = new Dictionary<int, double>();
             var bandUnits = new double[3];
@@ -125,13 +127,12 @@ namespace DeviceForge.Core
                     double returns = units * p.DefectRate * (p.UnitCost + Defs.ReturnExtraCost);
                     S.Cash -= returns;
                     S.Week0.Other += returns;
-                    var used = TiersUsed(p.Design, true);
-                    for (int t = 0; t < 6; t++) S.TierUnits[t * 16 + Math.Min(15, used[t])] += units;
+                    CountShipped(p.Design, units);
                 }
                 else
                 {
                     var rs = S.Rivals[p.Owner];
-                    double mkt = Defs.Rivals[p.Owner].MarketingShare * revenue;
+                    double mkt = Defs.Rivals[p.Owner].MarketingShare * revenue * (p.Owner == 3 && S.Week < rs.LastReaction + LoudWeeks ? 2 : 1);
                     p.Marketing = rs.Cash > 8 * RivalBurn(p.Owner) ? mkt : 0;
                     rs.Cash += revenue - units * p.UnitCost - p.Marketing;
                     rs.Revenue52 = rs.Revenue52 * 51.0 / 52.0 + revenue;
@@ -160,9 +161,8 @@ namespace DeviceForge.Core
             {
                 int age = S.Week - p.LaunchWeek;
                 double D = Market.Demand((Band)p.Band, S.Week);
-                double pLaunch = age < 4 ? Defs.Venues[Math.Max(0, Math.Min(Defs.Venues.Length - 1, p.Venue))].P + (p.Owner < 0 && HasTrait("Showman") ? 0.02 : 0) : 0;
+                double pLaunch = age < 4 ? Defs.Venues[Math.Max(0, Math.Min(Defs.Venues.Length - 1, p.Venue))].P + (p.Owner < 0 && HasTalent("Showman") ? 0.02 : 0) : 0;
                 double pMkt = 0.04 * (1 - Math.Exp(-p.Marketing / (0.30 * D)));
-                if (p.Owner < 0 && LeadIn(1) != null) pMkt *= 1.0;
                 double pp = pLaunch + pMkt + 0.005;
                 double q = 0.02 * Math.Max(0, p.Reff - 4) * (p.StockOutWeeks > 0 ? 0.7 : 1);
                 double delta = age > 26 ? (p.Marketing > 0 ? 0.0075 : 0.015) : 0;
@@ -216,6 +216,41 @@ namespace DeviceForge.Core
                     Ticker("The " + p.Name + " is sold out and retired", 0);
                 }
             }
+        }
+
+        /// <summary>Below this appeal shops give notice; so many weeks later the phone goes to sell-off by itself.</summary>
+        public const double ShopDropAppeal = 3.0;
+        public const int ShopDropWeeks = 8;
+
+        /// <summary>The week a phone leaves the shops if nothing changes, or -1.</summary>
+        public int DropWeek(int productId)
+        {
+            foreach (var n in S.Tech.Notices) if (n.ProductId == productId) return n.DropWeek;
+            return -1;
+        }
+
+        /// <summary>Shops drop phones nobody wants. PhoneDropped events carry the weeks left in Id: 8 for the notice, 0 when it happens.</summary>
+        private void ShopsDrop(List<Product> live)
+        {
+            foreach (var p in live)
+            {
+                if (p.Owner >= 0 || p.Stage != (int)ProductStage.OnSale) continue;
+                int at = S.Tech.Notices.FindIndex(n => n.ProductId == p.Id);
+                if (p.Reff >= ShopDropAppeal) { if (at >= 0) S.Tech.Notices.RemoveAt(at); continue; }
+                if (at < 0)
+                {
+                    S.Tech.Notices.Add(new ShopNotice { ProductId = p.Id, DropWeek = S.Week + ShopDropWeeks });
+                    Ticker("Shops want to stop selling the " + p.Name + " in " + ShopDropWeeks + " weeks: nobody asks for it", 3);
+                    Emit(EventKind.PhoneDropped, "Shops want to stop selling the " + p.Name, p.Id, ShopDropWeeks);
+                }
+                else if (S.Week >= S.Tech.Notices[at].DropWeek)
+                {
+                    Discontinue(p.Id);
+                    Ticker("Shops sell off the last of the " + p.Name, 3);
+                    Emit(EventKind.PhoneDropped, "Shops stopped selling the " + p.Name, p.Id, 0);
+                }
+            }
+            S.Tech.Notices.RemoveAll(n => { var p = ProductById(n.ProductId); return p == null || p.Stage != (int)ProductStage.OnSale; });
         }
 
         // ---------------------------------------------------------------- share history (saved; for the Market and Products charts)

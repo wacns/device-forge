@@ -19,6 +19,14 @@ namespace DeviceForge.Core
         public List<int> People = new List<int>();
     }
 
+    /// <summary>A phone the shops are about to drop (docs/DEPTH.md 6).</summary>
+    [Serializable]
+    public sealed class ShopNotice
+    {
+        public int ProductId;
+        public int DropWeek;       // sell-off starts in this week unless its appeal recovers
+    }
+
     [Serializable]
     public sealed class TechState
     {
@@ -28,5 +36,6 @@ namespace DeviceForge.Core
         public List<Project> Projects = new List<Project>();
         public long[] Units = new long[9 * 16];                  // phones shipped, [line * 16 + gen]
         public List<int> Shipped = new List<int>();              // line * 16 + gen that anybody has sold
+        public List<ShopNotice> Notices = new List<ShopNotice>();
     }
 }

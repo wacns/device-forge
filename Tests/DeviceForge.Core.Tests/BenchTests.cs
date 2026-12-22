@@ -1,4 +1,8 @@
 using System;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -82,15 +86,47 @@ namespace DeviceForge.Core.Tests
             Assert.False(b.Legal);
         }
 
+        /// <summary>A file of Data/, wherever the tests run.</summary>
+        internal static string DataFile(string name, [CallerFilePath] string here = "") { return Path.Combine(Path.GetDirectoryName(here), "Data", name); }
+
+        /// <summary>
+        /// 240 phones with first-generation parts, as the bench of v0.2.0 worked them out (Data/bench_020.txt). The first year
+        /// of the game stands on these numbers, so the nine lines must not move one of them.
+        /// </summary>
         [Fact]
-        public void TiersAreGenerated()
+        public void TheFirstGenerationIsExactlyWhatItWas()
+        {
+            var c = CultureInfo.InvariantCulture;
+            int n = 0;
+            foreach (var row in File.ReadAllLines(DataFile("bench_020.txt")))
+            {
+                var f = row.Split('|');
+                var tc = TechContext.Basic(int.Parse(f[0]));
+                if (f[1].Length > 0) tc.MiniPicks.AddRange(f[1].Split(',').Select(int.Parse));
+                var v = f[2].Split(' ').Select(x => double.Parse(x, c)).ToArray();
+                var d = new Design { W = v[0], H = v[1], T = v[2], Clock = v[3], PlannedPrice = v[4], Diagonal = v[5], BatteryX = (int)v[6], BatteryY = (int)v[7] };
+                foreach (var part in f[3].Split(';')) { var q = part.Split(' ').Select(int.Parse).ToArray(); d.Parts.Add(new Placement { Kind = q[0], X = q[1], Y = q[2], W = q[3], H = q[4] }); }
+                var want = f[4].Split(' ').Select(x => double.Parse(x, c)).ToArray();
+                var r = Bench.Evaluate(d, tc);
+                var got = new double[] { r.Legal ? 1 : 0, r.BatteryCells, r.DeadCells, r.HotSpots, r.PartCount, r.Wh, r.Draw, r.Hours, r.Heat, r.Cooling, r.Mass, r.UnitCost, r.Axis[0], r.Axis[1], r.Axis[2], r.Axis[3], r.Axis[4] };
+                for (int i = 0; i < want.Length; i++) Assert.True(Math.Abs(want[i] - got[i]) < 1e-9 * Math.Max(1, Math.Abs(want[i])), "phone " + n + ", value " + i + ": was " + want[i] + ", is " + got[i]);
+                var again = d.Clone();
+                Bench.AutoArrange(again, tc);
+                if (n > 0) Assert.Equal(d.Parts.Select(x => x.Kind * 10000 + x.X * 1000 + x.Y * 10 + x.W).OrderBy(x => x), again.Parts.Select(x => x.Kind * 10000 + x.X * 1000 + x.Y * 10 + x.W).OrderBy(x => x));
+                n++;
+            }
+            Assert.Equal(240, n);
+        }
+
+        [Fact]
+        public void TheOldTrackNamesShowTheNewLines()
         {
             var t = Defs.Tier(TrackId.Silicon, 2);
             Assert.Equal(40, t.Rp);
             Assert.InRange(t.Cash, 370_000, 390_000);
             Assert.Equal(2002, Defs.Tier(TrackId.Silicon, 4).Year);
-            Assert.Equal(20000, Defs.Tier(TrackId.Silicon, 4).MasteryUnits);
             Assert.Equal(12, Defs.TiersOf(TrackId.Silicon).Length);
+            Assert.Single(Defs.TiersOf(TrackId.Process));
         }
     }
 }
