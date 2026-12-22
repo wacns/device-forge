@@ -8,7 +8,7 @@
 1. **The sensible bot buys 96% of the breakthroughs.** Wanted: 75 to 95%.
 2. **The slow bot waits too long between purchases:** up to 9 weeks to 2012 and 12 to 2026 in nine games of ten. Wanted: 8.
 3. **"No best way" passes only as we read it.** Bots that buy Stronger or Leaner *first* end within 1.3 times of the others. Read word for word (only that kind,
-   never the other) the gap is 3.8 times in 2012 and 8 in 2026: a clear miss. **The owner should say which reading counts.**
+   never the other) the gap is 3.7 times in 2012 and 8 in 2026: a clear miss. **The owner should say which reading counts.**
 
 The years after 2012 hold up as well as those before, so nothing here asks for the story to stop at chapter 3. The 1,000 seeds planned for the whole story were
 not run (chapter 1 was, see the end). Nothing was played by a person or in Unity.
