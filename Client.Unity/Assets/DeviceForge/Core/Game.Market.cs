@@ -67,17 +67,19 @@ namespace DeviceForge.Core
         /// <summary>From this year the usual phone, not a growth curve, says what a band expects.</summary>
         public const int TypicalFrom = 2003;
 
-        public double[] Medians(Band b, int excludeId = -1)
+        public double[] Medians(Band b, int excludeId = -1) { return MediansOf(b, Counted(b, excludeId)); }
+
+        private double[] MediansOf(Band b, List<Product> counted)
         {
-            var counted = Counted(b, excludeId);
             var med = new double[5];
+            var xs = new List<double>(counted.Count + 3);
             if (Year >= TypicalFrom)
             {
                 // too few launches: the shops' usual phone stands in for the missing ones, and holds the rest within reason
                 var usual = Drafting.Typical(b, S.Week).Axis;
                 for (int k = 0; k < 5; k++)
                 {
-                    var xs = new List<double>();
+                    xs.Clear();
                     foreach (var p in counted) xs.Add(p.Axis[k]);
                     while (xs.Count < 3) xs.Add(usual[k]);
                     med[k] = Rating.Clamp(Market.Median(xs), 0.8 * usual[k], 1.25 * usual[k]);
@@ -89,7 +91,7 @@ namespace DeviceForge.Core
                 if (counted.Count < 3) med[k] = Market.FallbackMedian(b, k, Year);
                 else
                 {
-                    var xs = new List<double>();
+                    xs.Clear();
                     foreach (var p in counted) xs.Add(p.Axis[k]);
                     med[k] = Market.Median(xs);
                 }
@@ -97,11 +99,12 @@ namespace DeviceForge.Core
             return med;
         }
 
-        public double ValueMedian(Band b, int excludeId = -1)
+        public double ValueMedian(Band b, int excludeId = -1) { return ValueMedianOf(b, Counted(b, excludeId)); }
+
+        private double ValueMedianOf(Band b, List<Product> counted)
         {
-            var counted = Counted(b, excludeId);
             if (counted.Count < 3 && Year < TypicalFrom) return 1.0 / Market.Ref(b, Year);
-            var xs = new List<double>();
+            var xs = new List<double>(counted.Count + 3);
             for (int i = counted.Count; i < 3; i++) xs.Add(1);   // the usual phone at the band's price
             // each phone's index was measured against buyers at its own price, so its price is weighed against theirs too
             foreach (var p in counted) xs.Add(p.Review.Qx * Market.RefAt(p.Price, Year) / Math.Max(1, p.Price));
@@ -117,6 +120,9 @@ namespace DeviceForge.Core
         /// </summary>
         public Shelf ShelfAt(double price, int excludeId = -1) { return ShelfIn(Bands(excludeId), price); }
 
+        /// <summary>Today's shelf held still, to ask it about many prices quickly. Good until something is launched, a price moves or a week passes.</summary>
+        public Func<double, Shelf> ShelfNow() { var t = Bands(-1); return price => ShelfIn(t, price); }
+
         /// <summary>What each band expects this week, put in order: see <see cref="Bands"/>.</summary>
         private sealed class BandShelf { public double[][] Medians; public double[] ValueMedian; }
 
@@ -126,11 +132,41 @@ namespace DeviceForge.Core
         /// </summary>
         private BandShelf Bands(int excludeId)
         {
+            if (excludeId >= 0) return WorkOutBands(excludeId);
+            long mark = BandsMark();
+            if (_bands == null || mark != _bandsMark) { _bands = WorkOutBands(-1); _bandsMark = mark; }
+            return _bands;
+        }
+
+        // The figures of the whole shelf are asked for many times a week (price curves, designers) and change with a launch, a
+        // price or the week. They are kept until one of those moves. Nobody may write into them.
+        private BandShelf _bands;
+        private long _bandsMark;
+
+        private long BandsMark()
+        {
+            unchecked
+            {
+                long h = 17 + S.Week;
+                foreach (var p in S.Products)
+                {
+                    if (p.LaunchWeek < 0 || S.Week - p.LaunchWeek > 52 || p.Review == null) continue;
+                    h = h * 1000003 + p.Id;
+                    h = h * 1000003 + p.LaunchWeek * 4 + p.Band;
+                    h = h * 1000003 + BitConverter.DoubleToInt64Bits(p.Price);
+                }
+                return h;
+            }
+        }
+
+        private BandShelf WorkOutBands(int excludeId)
+        {
             var t = new BandShelf { Medians = new double[3][], ValueMedian = new double[3] };
             for (int b = 0; b < 3; b++)
             {
-                t.Medians[b] = Medians((Band)b, excludeId);
-                t.ValueMedian[b] = ValueMedian((Band)b, excludeId);
+                var counted = Counted((Band)b, excludeId);
+                t.Medians[b] = MediansOf((Band)b, counted);
+                t.ValueMedian[b] = ValueMedianOf((Band)b, counted);
                 if (b == 0) continue;
                 for (int k = 0; k < 5; k++) t.Medians[b][k] = Math.Max(t.Medians[b][k], t.Medians[b - 1][k]);
                 t.ValueMedian[b] = Math.Max(t.ValueMedian[b], t.ValueMedian[b - 1] * Market.Ref((Band)(b - 1), Year) / Market.Ref((Band)b, Year));

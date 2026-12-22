@@ -372,8 +372,7 @@ namespace DeviceForge.Core
                     S.Cash += cash; S.Week0.Revenue += cash; S.Week0.Offers += cash;
                     p.Units += o.Units; p.Revenue += cash;
                     S.Week0.Cogs += o.Units * p.UnitCost;
-                    var used = TiersUsed(p.Design, true);
-                    for (int t = 0; t < 6; t++) S.TierUnits[t * 16 + Math.Min(15, used[t])] += o.Units;
+                    CountShipped(p.Design, o.Units);
                     p.A = Math.Min(1, p.A + 0.03);
                     cp.Relationship = Math.Min(3, cp.Relationship + 1);
                     LogDeal(o, DealOutcome.Delivered, o.AgreedPrice);
@@ -383,7 +382,7 @@ namespace DeviceForge.Core
                 else if (S.Week > o.DeliverBy)
                 {
                     double cash = have * o.AgreedPrice * 0.8;
-                    if (p != null) { p.Stock -= have; p.BulkReserved = Math.Max(0, p.BulkReserved - o.Units); p.Units += have; p.Revenue += cash; S.Week0.Cogs += have * p.UnitCost; }
+                    if (p != null) { p.Stock -= have; p.BulkReserved = Math.Max(0, p.BulkReserved - o.Units); p.Units += have; p.Revenue += cash; S.Week0.Cogs += have * p.UnitCost; CountShipped(p.Design, have); }
                     S.Cash += cash; S.Week0.Revenue += cash; S.Week0.Offers += cash;
                     cp.Relationship = Math.Max(-3, cp.Relationship - 2);
                     LogDeal(o, DealOutcome.DeliveredLate, o.AgreedPrice);

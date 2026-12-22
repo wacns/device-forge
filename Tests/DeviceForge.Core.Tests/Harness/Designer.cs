@@ -46,10 +46,11 @@ namespace DeviceForge.Core.Tests.Harness
                 {
                     // the dearest price in the band that still gives x: score per dollar against the shelf at that price
                     double a = lo, z = hi;
+                    var at = g.ShelfNow();
                     for (int i = 0; i < 20; i++)
                     {
                         double mid = Math.Sqrt(a * z);
-                        var shelf = g.ShelfAt(mid);
+                        var shelf = at(mid);
                         if (Rating.Qx(b.Axis, shelf.Medians, shelf.Omega) / mid / shelf.ValueMedian > xTarget) a = mid; else z = mid;
                     }
                     p = a;

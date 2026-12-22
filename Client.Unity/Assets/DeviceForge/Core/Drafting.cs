@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 
 namespace DeviceForge.Core
@@ -226,7 +227,7 @@ namespace DeviceForge.Core
 
         public sealed class TypicalResult { public Design Design; public double[] Axis; public double UnitCost; }
 
-        private static readonly Dictionary<int, TypicalResult> Known = new Dictionary<int, TypicalResult>();
+        private static readonly ConcurrentDictionary<int, TypicalResult> Known = new ConcurrentDictionary<int, TypicalResult>();
 
         /// <summary>What a usual phone costs to make, as a part of its band's price.</summary>
         public static readonly double[] TypicalCost = { 0.56, 0.47, 0.42 };
@@ -238,12 +239,9 @@ namespace DeviceForge.Core
         public static TypicalResult Typical(Band band, int week)
         {
             int half = Math.Max(0, week) / 26, key = half * 3 + (int)band;
-            lock (Known)
-            {
-                TypicalResult r;
-                if (!Known.TryGetValue(key, out r)) { r = Find(band, half * 26); Known[key] = r; }
-                return r;
-            }
+            TypicalResult r;
+            if (!Known.TryGetValue(key, out r)) { r = Find(band, half * 26); Known[key] = r; }   // two finders at once find the same phone
+            return r;
         }
 
         private static TypicalResult Find(Band band, int week)

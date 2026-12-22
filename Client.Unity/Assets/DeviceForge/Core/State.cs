@@ -79,7 +79,7 @@ namespace DeviceForge.Core
         public Design Clone()
         {
             var d = (Design)MemberwiseClone();
-            d.Parts = new List<Placement>();
+            d.Parts = new List<Placement>(Parts.Count + 1);
             foreach (var p in Parts) d.Parts.Add(p.Clone());
             d.Repair();   // a design from an old file may miss its arrays
             d.Strong = (int[])d.Strong.Clone(); d.Lean = (int[])d.Lean.Clone(); d.Refine = (int[])d.Refine.Clone();

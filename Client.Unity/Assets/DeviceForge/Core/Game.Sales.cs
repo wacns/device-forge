@@ -256,8 +256,8 @@ namespace DeviceForge.Core
 
         // ---------------------------------------------------------------- share history (saved; for the Market and Products charts)
 
-        /// <summary>Weeks of share history kept in the save.</summary>
-        public const int ShareWeeksKept = 260;
+        /// <summary>Weeks of share history kept in the save: the longest chapter, 2019 to 2026, whose ending judges the rivals on all of it.</summary>
+        public const int ShareWeeksKept = 416;
 
         private void RecordShares(List<Product> live, Dictionary<int, int> sold)
         {

@@ -64,7 +64,7 @@ namespace DeviceForge.Core
         public double ExtrasCost, ExtrasHeat, ExtrasDraw;
         public bool WantsMemory;              // the software asks for more memory than there is
         public List<Issue> Issues = new List<Issue>();
-        public List<KeyValuePair<string, double>> CostLines = new List<KeyValuePair<string, double>>();
+        public List<KeyValuePair<string, double>> CostLines = new List<KeyValuePair<string, double>>(24);
         public bool Legal { get { foreach (var i in Issues) if (i.Severity == Severity.Hard) return false; return true; } }
         public double HeatRatio { get { return Cooling > 0 ? Heat / Cooling : 99; } }
     }
