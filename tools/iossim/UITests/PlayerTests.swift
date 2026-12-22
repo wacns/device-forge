@@ -66,7 +66,7 @@ final class PlayerTests: XCTestCase {
 
     private func playLesson() {
         var step = "", tries = 0
-        var since = Date(), restSince: Date? = nil
+        var since = Date(), restSince: Date? = nil, rests = 0
         for _ in 0..<60 where probe()["lesson"] as? Bool != true { sleep(1) }   // it begins a moment after the first screen
         if probe()["lesson"] as? Bool != true { say("FAIL the lesson did not start"); shot("no_lesson"); return }
         let end = Date().addingTimeInterval(12 * 60)
@@ -77,7 +77,7 @@ final class PlayerTests: XCTestCase {
             let now = p["step"] as? String ?? ""
             if now != step {
                 if !step.isEmpty { say("PASS step \(step) done after \(tries) touches") }
-                step = now; tries = 0; since = Date(); restSince = nil
+                step = now; tries = 0; rests = 0; since = Date(); restSince = nil
                 if !step.isEmpty { usleep(900_000); shot("step_" + step) }
                 continue
             }
@@ -85,9 +85,11 @@ final class PlayerTests: XCTestCase {
             if p["resting"] as? Bool == true {
                 if restSince == nil { restSince = Date() }
                 if Date().timeIntervalSince(restSince!) > 6 {
-                    let skip = spots(p, "named").first { $0.n == "setpiece-skip" }
-                    at(skip?.x ?? 0.5, skip?.y ?? 0.5).tap()
-                    restSince = Date()
+                    let press = spots(p, "primary").last ?? spots(p, "named").first { $0.n == "setpiece-skip" }
+                    say("info between steps (\(step)): pressing \(press?.n ?? "the middle")")
+                    at(press?.x ?? 0.5, press?.y ?? 0.5).tap()
+                    restSince = Date(); rests += 1
+                    if rests > 15 { say("FAIL step \(step): something stays open over the lesson"); shot("covered_" + step); break }
                 }
                 usleep(300_000); continue
             }
@@ -123,8 +125,10 @@ final class PlayerTests: XCTestCase {
 
     private func clearCards() {
         for _ in 0..<3 {
-            guard let ok = spots(probe(), "named").first(where: { $0.n == "intro-ok" }) else { return }
-            at(ok.x, ok.y).tap(); sleep(1)
+            let p = probe()
+            guard p["modal"] as? Bool == true, let ok = spots(p, "named").first(where: { $0.n == "intro-ok" }) ?? spots(p, "named").first(where: { $0.n == "sheet-close" }) ?? spots(p, "primary").last else { return }
+            say("info closing \(ok.n)")
+            at(ok.x, ok.y).tap(); sleep(2)
         }
     }
 
@@ -178,6 +182,7 @@ final class PlayerTests: XCTestCase {
         say((t1 > t0 ? "PASS" : "FAIL") + " the game runs again after the home screen (\(t0) -> \(t1))")
         guard alive("going to the home screen and back") else { return }
         shot("back_from_home")
+        clearCards()
         let before = num(probe(), "downs")
         if let r = spots(probe(), "named").first(where: { $0.n == "rail-Bench" }) { at(r.x, r.y).tap(); sleep(2) }
         let p = probe()

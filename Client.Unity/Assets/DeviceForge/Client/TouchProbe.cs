@@ -92,6 +92,11 @@ namespace DeviceForge.Client
             n = 0;
             foreach (var id in (ScreenId[])Enum.GetValues(typeof(ScreenId))) Put(sb, ref n, "rail-" + id, shell.Root.Q("rail-" + id));
             foreach (var id in new[] { "lesson-skip", "lesson-go", "lesson-stay", "intro-ok", "setpiece-skip", "sheet-close" }) Put(sb, ref n, id, shell.Root.Q(id));
+            // the main button of the sheet, card or set piece on top
+            sb.Append("],\"primary\":[");
+            n = 0;
+            var top = shell.TopModal;
+            if (top != null) top.Query<VisualElement>(className: "df-btn--primary").ForEach(b => { if (b.enabledInHierarchy) Put(sb, ref n, string.IsNullOrEmpty(b.name) ? (b is Button t ? t.text : "button") : b.name, b); });
             sb.Append("],\"scrolls\":[");
             n = 0;
             shell.Root.Query<ScrollView>().ForEach(v =>
