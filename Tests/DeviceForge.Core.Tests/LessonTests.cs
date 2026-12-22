@@ -110,6 +110,18 @@ namespace DeviceForge.Core.Tests
                             continue;
                         }
                         case TutorialStep.ReadReview: g.MarkTutorial(t.Step); continue;
+                        case TutorialStep.SpendPoints:
+                            Assert.InRange(t.Upgrade, 0, Lines.Count - 1);
+                            if (!g.BuyStep((LineId)t.Upgrade, StepKind.Stronger, out err)) g.MarkTutorial(t.Step);
+                            continue;
+                        case TutorialStep.FirstHire:
+                        {
+                            Assert.True(g.OpenLessonDoor());
+                            Assert.Equal(new[] { "Ines Okoro", "Karim Vale", "Suki Marsh" }, g.AtTheDoor().Select(x => x.Name));
+                            Assert.True(g.Hire(g.AtTheDoor()[choice].Id, out err), err);
+                            Assert.False(g.OpenLessonDoor());
+                            continue;
+                        }
                         case TutorialStep.Restock: Assert.True(g.OrderBatch(p.Id, 10000, false, out err), err); g.OpenLessonDeal(p.Id); continue;
                         case TutorialStep.NextPhone:
                         {

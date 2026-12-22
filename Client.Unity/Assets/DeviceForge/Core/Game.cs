@@ -107,7 +107,7 @@ namespace DeviceForge.Core
                     else S.CardLog.Add(new CardRecord { Type = type, ProductId = id, Week = Math.Max(0, S.LastDilemmaWeek) });
                 }
                 S.DilemmasSeen.Clear();
-                // a company already past the ending is not interrupted by it
+                // a company already past an ending is not interrupted by it
                 if (S.Week >= (FirstEraEnd + 1 - Defs.StartYear) * Defs.WeeksPerYear) S.EraEnd = EraEndState.KeptPlaying;
                 S.SaveVersion = 4;
             }
@@ -133,7 +133,9 @@ namespace DeviceForge.Core
         {
             ulong seed = o.Seed;
             var s = new GameState { Seed = seed, CompanyName = CleanName(o.CompanyName) ?? "Pip & Co.", CompanyColor = o.Color, RunId = o.RunId ?? "" };
-            if (o.Tutorial) s.TutorialMode = (int)TutorialModes.On;
+            var later = StartOf(o.StartYear);
+            if (later != null) { s.StartYear = later.Year; s.Week = (later.Year - Defs.StartYear) * Defs.WeeksPerYear; }
+            else if (o.Tutorial) s.TutorialMode = (int)TutorialModes.On;
             var rng = new Rng(seed);
             rng.Save(out s.RngState, out s.RngInc);
             var g = new Game(s);
@@ -160,12 +162,13 @@ namespace DeviceForge.Core
         {
             for (int i = 0; i < Defs.Rivals.Length; i++)
             {
-                var rs = new RivalState { Def = i, Cash = Defs.Rivals[i].StartCash, NextRelease = _rng.Int(6, Defs.Rivals[i].CadenceWeeks + 6) };
+                if (Defs.Rivals[i].EntersYear > Defs.StartYear && Defs.Rivals[i].EntersYear >= S.StartYear) break;   // they enter later (Game.Rivals)
+                var rs = new RivalState { Def = i, Cash = Defs.Rivals[i].StartCash, NextRelease = S.Week + _rng.Int(6, Defs.Rivals[i].CadenceWeeks + 6) };
                 S.Rivals.Add(rs);
                 // two starting products, launched over the 26 weeks before the start (§7.5 builder call)
                 for (int k = 0; k < 2; k++)
                 {
-                    int week = -_rng.Int(1, 27);
+                    int week = S.Week - _rng.Int(1, 27);
                     var p = RivalDesign(i, week, true);
                     if (p != null)
                     {
@@ -181,10 +184,11 @@ namespace DeviceForge.Core
             S.Counterparties.Add(new Counterparty { Name = "Clearline Surplus" });
             S.Counterparties.Add(new Counterparty { Name = "Lastcall Trading" });
             S.Counterparties.Add(new Counterparty { Name = "Northgate Ventures" });
-            RefreshCandidates();
-            S.CandidatesRefresh = 13;
             SetupPeople();
+            S.People.NextDoor = S.CandidatesRefresh = S.Week + Defs.DoorWeeks;
             S.People.Rp = Defs.StartRp;
+            var later = StartOf(S.StartYear);
+            if (later != null) { SetupLaterStart(later); SetupStartPhone(); SaveRng(); return; }
             var pip = TutorialOn ? Bench.Pip1Unfinished() : Bench.Pip1();
             pip.Id = S.NextId++;
             S.Designs.Add(pip);
@@ -192,12 +196,6 @@ namespace DeviceForge.Core
         }
 
         // ---------------------------------------------------------------- queries
-
-        public Lead LeadIn(int seat)
-        {
-            foreach (var l in S.Leads) if (l.Seat == seat) return l;
-            return null;
-        }
 
         public FacilityDef Facility { get { return Defs.Facilities[S.Facility - 1]; } }
 

@@ -34,6 +34,12 @@ namespace DeviceForge.Core
         public double PayFactor = 1;                    // 1.2 after a matched job offer
         public double IdeasMade;
         public int PhonesMade, Breakthroughs, BestProductId = -1;
+        public int IdeasWeeks;                          // weeks spent on Ideas, for the Spark
+        public bool PushOn;                             // asked to push on once: rests at 10 instead of 30
+        public int Back = -1;                           // breakthrough that waits for this person to come back
+        public int AwayWeek = -1;                       // outside: the week since when the waiting years count
+        public int LeftWeek = -1;                       // when they last left the company, -1 never
+        public int Frugal = -1;                         // LineId a Frugal makes cheaper; -1 not frugal
     }
 
     [Serializable]
@@ -44,6 +50,8 @@ namespace DeviceForge.Core
         public int NextDoor = 13;
         public double Rp, RpEarned, RpSpent;
         public string Pin = "";                         // key of the pinned goal, "" = the cheapest
-        public bool RestAsked;
+        public bool RestAsked;                          // the first rest question has its answer
+        public int AskedWeek = -1;                      // week it was asked, -1 not yet
+        public List<int> LastDoor = new List<int>();    // who knocked last time
     }
 }

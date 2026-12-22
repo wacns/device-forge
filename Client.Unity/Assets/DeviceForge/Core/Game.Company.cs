@@ -5,55 +5,34 @@ namespace DeviceForge.Core
 {
     public sealed partial class Game
     {
-        // ---------------------------------------------------------------- staff
+        // ---------------------------------------------------------------- the 0.2.0 staff verbs (docs/DEPTH.md 8.5): hiring is in Game.Door.cs
 
-        public bool SetEngineers(int n)
-        {
-            n = Math.Max(0, Math.Min(Facility.StaffCap, n));
-            if (n > S.Engineers && BelowFloor) return false;   // no hiring below the overdraft floor (§11.3); letting people go is allowed
-            if (n < S.Engineers)
-            {
-                double sev = (S.Engineers - n) * 4 * Defs.EngineerSalary;
-                S.Cash -= sev; S.Week0.Payroll += sev;
-            }
-            else if (n > S.Engineers)
-            {
-                double newSkill = Math.Min(10, 4 + 0.1 * (Year - Defs.StartYear));
-                S.Skill = (S.Skill * (S.Engineers + 1) + newSkill * (n - S.Engineers)) / (n + 1);
-            }
-            S.Engineers = n;
-            return true;
-        }
+        /// <summary>Gone: people are hired one by one. Always false.</summary>
+        public bool SetEngineers(int n) { return false; }
 
-        public bool HireLead(int candidateIndex, out string error)
-        {
-            error = null;
-            if (candidateIndex < 0 || candidateIndex >= S.Candidates.Count) { error = "No such candidate"; return false; }
-            if (!CanHire(out error)) return false;
-            var c = S.Candidates[candidateIndex];
-            if (c.Seat >= Defs.LeadSeats.Length) { error = "That seat opens later"; return false; }
-            var existing = LeadIn(c.Seat);
-            if (existing != null) S.Leads.Remove(existing);
-            c.HiredWeek = S.Week;
-            S.Leads.Add(c);
-            S.Candidates.RemoveAt(candidateIndex);
-            Ticker(c.Name + " joins as " + Defs.LeadSeats[c.Seat] + " (" + c.Trait + ")", 2);
-            return true;
-        }
+        /// <summary>Gone: leads are people with a badge. Always false.</summary>
+        public bool HireLead(int candidateIndex, out string error) { error = "People knock at the door now"; return false; }
 
-        /// <summary>Hiring (leads or more engineers) is voluntary spending: blocked below the overdraft floor (§11.3).</summary>
-        public bool CanHire(out string why)
-        {
-            why = null;
-            if (BelowFloor) { why = "Hiring is frozen while cash is below the overdraft floor (" + Money(OverdraftFloor) + ")"; return false; }
-            return true;
-        }
-
-        /// <summary>The part family a Frugal lead makes 4% cheaper (fixed per lead, from the lead's seed).</summary>
+        /// <summary>The part family a Frugal lead of an old save made 4% cheaper (fixed per lead, from the lead's seed).</summary>
         public static TrackId FrugalFamily(Lead l)
         {
             var fam = new[] { TrackId.Silicon, TrackId.Radio, TrackId.Display, TrackId.Cells };
             return fam[(l != null ? l.Portrait & 0x7fffffff : 0) % 4];
+        }
+
+        /// <summary>The person with a badge, as the 0.2.0 screens knew leads; null when nobody wears it.</summary>
+        public Lead LeadIn(int seat)
+        {
+            var p = Badge(seat);
+            if (p == null) return null;
+            return new Lead { Name = p.Name, Seat = seat, Skill = BestValue(p), Trait = p.Talent >= 0 ? Defs.Talents[p.Talent].Name : "", Portrait = p.Id, HiredWeek = p.HiredWeek };
+        }
+
+        /// <summary>Who wears the Chief (0) or Supply (1) badge, or null.</summary>
+        public Person Badge(int badge)
+        {
+            foreach (var p in S.People.All) if (p.Here && p.Badge == badge) return p;
+            return null;
         }
 
         // ---------------------------------------------------------------- buildings and lab
@@ -61,9 +40,9 @@ namespace DeviceForge.Core
         public bool CanUpgradeFacility(out string why)
         {
             why = null;
-            if (S.Facility >= 2) { why = "The next facility opens after the slice"; return false; }
+            if (S.Facility >= Defs.Facilities.Length) { why = "This is the biggest building"; return false; }
             var next = Defs.Facilities[S.Facility];
-            if (S.Facility == 1 && S.Life.Revenue < 1_000_000) { why = "Needs " + Money(1_000_000) + " lifetime revenue (" + Money(S.Life.Revenue) + ")"; return false; }
+            if (S.Life.Revenue < next.OpensAt) { why = "Needs " + Money(next.OpensAt) + " lifetime revenue (" + Money(S.Life.Revenue) + ")"; return false; }
             if (!CanSpend(next.Cost)) { why = "Costs " + Money(next.Cost); return false; }
             return true;
         }
@@ -74,9 +53,22 @@ namespace DeviceForge.Core
             var next = Defs.Facilities[S.Facility];
             S.Cash -= next.Cost; S.Week0.Facilities += next.Cost;
             S.Facility++;
+            S.BuildingTold = Math.Max(S.BuildingTold, S.Facility);
             while (S.Bays.Count < next.Bays) S.Bays.Add(new Bay());
-            Ticker("Moved into the " + next.Name + "! " + next.Bays + " research bays, room for " + next.StaffCap + " engineers", 2);
+            Ticker("Moved into the " + next.Name + "! " + next.People + " desks beside yours, " + next.Projects + " breakthroughs at once", 2);
             return true;
+        }
+
+        /// <summary>Says once when the next building can be bought.</summary>
+        private void TellOfBuilding()
+        {
+            if (S.Facility >= Defs.Facilities.Length) return;
+            var next = Defs.Facilities[S.Facility];
+            if (S.BuildingTold >= next.Tier || S.Life.Revenue < next.OpensAt) return;
+            S.BuildingTold = next.Tier;
+            if (next.Tier == 2 && (S.Flags & FlagWorkshopTold) != 0) return;   // an old save that has heard it
+            S.Flags |= FlagWorkshopTold;
+            Emit(EventKind.FacilityUnlocked, "You can move into a " + next.Name + ": " + next.People + " desks beside yours, " + next.Projects + " breakthroughs and " + next.Phones + " phones at once.");
         }
 
         public bool BuyLabLevel(out string error)
@@ -145,7 +137,6 @@ namespace DeviceForge.Core
             S.Cash += FacilitySaleValue();
             S.Facility--;
             while (S.Bays.Count > Facility.Bays) S.Bays.RemoveAt(S.Bays.Count - 1);
-            S.Engineers = Math.Min(S.Engineers, Facility.StaffCap);
             Ticker("Restructuring: you moved back to the " + Facility.Name, 3);
             return true;
         }
@@ -166,11 +157,9 @@ namespace DeviceForge.Core
 
         public double WeeklyPayroll()
         {
-            double infl = Math.Pow(1.03, Year - Defs.StartYear);
-            double eng = S.Engineers * Defs.EngineerSalary * (1 + 0.12 * (S.Skill - 4)) * infl;
-            double leads = 0;
-            foreach (var l in S.Leads) leads += Defs.LeadSalaryBase + Defs.LeadSalaryPerSkill * l.Skill;
-            return Defs.FounderSalary + eng + leads;
+            double sum = 0;
+            foreach (var p in S.People.All) if (p.Here) sum += WeeklyPay(p);
+            return sum;
         }
 
         private void WeeklyCosts()

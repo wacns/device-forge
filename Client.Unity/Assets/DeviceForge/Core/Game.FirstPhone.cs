@@ -13,7 +13,7 @@ namespace DeviceForge.Core
         public bool Tutorial = true;
         /// <summary>Any text that is different for every new company, so the shelf can tell two of them apart. Empty: the seed is used.</summary>
         public string RunId = "";
-        /// <summary>2000, 2007 or 2016. STUB: every game still starts in 2000.</summary>
+        /// <summary>2000, 2007 or 2016 (Game.Starts); any other year is 2000. The later ones have no lesson.</summary>
         public int StartYear = 2000;
     }
 

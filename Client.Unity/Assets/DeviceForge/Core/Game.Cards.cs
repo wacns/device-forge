@@ -73,6 +73,7 @@ namespace DeviceForge.Core
                 if (fit <= 0 || !Cards.Fits(def, year)) return;
                 bool perProduct = t == DilemmaType.DefectStory || t == DilemmaType.CrunchRequest;
                 if (perProduct ? TimesSeen(t, product) > 0 : TimesSeen(t, -1, year) > 0) return;
+                if (def.Once && TimesSeen(t) > 0) return;
                 double novelty = perProduct || t == DilemmaType.ExamPromo ? 1 : 1.0 / (1 + 3 * TimesSeen(t));
                 list.Add(new Drawn { Type = t, ProductId = product, Weight = def.Weight * fit * novelty });
             };
@@ -99,7 +100,7 @@ namespace DeviceForge.Core
 
             add(DilemmaType.OlderHands, top.Id, top.Band <= 1 ? 1 : 0.5);
             add(DilemmaType.FilmCrew, top.Id, 1);
-            add(DilemmaType.JobOffer, -1, S.Engineers > 0 ? 1 : 0);
+            add(DilemmaType.JobOffer, -1, Wanted(0) != null ? 1 : 0);
             add(DilemmaType.TuneCraze, top.Id, top.Units >= 5000 ? 1 : 0);
             if (flying != null) add(DilemmaType.PartsJam, flying.Id, 1);
 
@@ -108,6 +109,15 @@ namespace DeviceForge.Core
             add(DilemmaType.MuseumShelf, launched.Id, S.Week - launched.LaunchWeek >= 52 ? 1.2 : 0);
             add(DilemmaType.TakeBack, top.Id, 1);
             add(DilemmaType.BadChargers, top.Id, weeksOn >= 8 ? 1 : 0);
+
+            add(DilemmaType.PictureCraze, top.Id, top.Design.CameraTier > 0 ? 1 : 0);
+            add(DilemmaType.QuietTrain, top.Id, 1);
+            add(DilemmaType.AppKid, top.Id, top.Design.SoftwareTier >= 6 ? 1 : 0);
+            add(DilemmaType.FlatBattery, top.Id, woy >= 20 && woy <= 38 ? 2 : 0);
+            add(DilemmaType.BentPhone, top.Id, top.Design.T < 10 ? 1 : 0);
+            add(DilemmaType.OldSlow, top.Id, S.Week - launched.LaunchWeek >= 104 ? 1 : 0);
+            add(DilemmaType.HomeYear, top.Id, TeamSize > 0 ? 1 : 0);
+            add(DilemmaType.RepairDay, top.Id, 1);
             return list;
         }
 
@@ -126,7 +136,7 @@ namespace DeviceForge.Core
             }
             foreach (var r in S.CardLog) if (r.FollowWeek > 0 && S.Week >= r.FollowWeek) { r.FollowWeek = 0; FollowUp(r); }
             for (int i = S.Dilemmas.Count - 1; i >= 0; i--)
-                if (S.Week > S.Dilemmas[i].Deadline) Resolve(S.Dilemmas[i], DilemmaOptions(S.Dilemmas[i]).Count - 1);
+                if (S.Week > S.Dilemmas[i].Deadline) Resolve(S.Dilemmas[i], DefaultOption(S.Dilemmas[i]));
             if (S.Week < 20 || GentleStart) return;
             if (S.Week - S.LastDilemmaWeek < 8 || S.Dilemmas.Count > 0) return;
             var cards = CardsNow();
@@ -141,6 +151,24 @@ namespace DeviceForge.Core
             Spawn(drawn.Type, drawn.ProductId);
         }
 
+        /// <summary>What happens to a card nobody answers: the free way out. A job offer is matched, so nobody is lost by waiting.</summary>
+        public int DefaultOption(Dilemma d) { return d.Type == (int)DilemmaType.JobOffer ? 0 : DilemmaOptions(d).Count - 1; }
+
+        /// <summary>Whom a rival would call: somebody beside the founder who is not tied up. The same one for the same number.</summary>
+        private Person Wanted(int number)
+        {
+            var l = new List<Person>();
+            foreach (var p in S.People.All) if (p.Here && p.Id != 0 && HeldWeeks(p) == 0) l.Add(p);
+            return l.Count == 0 ? null : l[SideDice(4, number).Int(0, l.Count)];
+        }
+
+        /// <summary>The person a job offer is about; null when they are gone.</summary>
+        public Person OfferedTo(Dilemma d)
+        {
+            var p = d.PersonId >= 0 ? PersonById(d.PersonId) : Wanted(d.Id);   // an old card named nobody
+            return p != null && p.Here ? p : null;
+        }
+
         private bool RivalDueInBand(Product p)
         {
             foreach (var rs in S.Rivals) if (!rs.Bankrupt && rs.NextRelease - S.Week <= 8 && rs.NextRelease >= S.Week) return true;
@@ -153,10 +181,11 @@ namespace DeviceForge.Core
             var d = new Dilemma
             {
                 Id = S.NextId++, Type = (int)t, ProductId = productId, CreatedWeek = S.Week, Deadline = S.Week + 2,
-                // a bigger company faces bigger bills: x1 up to $6M a year, x5 at the most
-                Scale = Math.Round(Rating.Clamp(TrailingRevenue() / 6_000_000, 1, 5), 1),
+                // a bigger company faces bigger bills: x1 up to $6M a year, x5 at the most in the first chapter
+                Scale = Math.Round(Rating.Clamp(TrailingRevenue() / 6_000_000, 1, Year <= FirstEraEnd ? 5 : 60), 1),
                 Variant = t == DilemmaType.ExamPromo ? Math.Min(2, TimesSeen(t)) : 0,
             };
+            if (t == DilemmaType.JobOffer) { var who = Wanted(d.Id); if (who != null) d.PersonId = who.Id; }
             d.Text = CardText(d, p);
             S.Dilemmas.Add(d);
             S.LastDilemmaWeek = S.Week;
@@ -183,7 +212,19 @@ namespace DeviceForge.Core
                 case DilemmaType.PocketGame: return "Your engineers hid a tiny maze game in the " + name + ". The whole garage is playing it.";
                 case DilemmaType.OlderHands: return "A shop says its older customers love the " + name + ", but the keys are too small for them.";
                 case DilemmaType.FilmCrew: return "A TV crew wants to film how the " + name + " is made. All of it.";
-                case DilemmaType.JobOffer: return "A rival offers one of your engineers a job with a big desk and twice the pay.";
+                case DilemmaType.JobOffer:
+                {
+                    var who = OfferedTo(d);
+                    return "A rival offers " + (who != null ? who.Name : "one of your people") + " a big desk and more pay.";
+                }
+                case DilemmaType.PictureCraze: return "Everybody sends pictures now. A phone network wants the " + name + " in its big advert.";
+                case DilemmaType.QuietTrain: return "One loud " + name + ", and the whole train hears the call. Travellers complain.";
+                case DilemmaType.AppKid: return "A schoolgirl wrote a little game for the " + name + ". Half the country plays it.";
+                case DilemmaType.FlatBattery: return "At the festival everybody queues for one socket. Many of them hold a " + name + ".";
+                case DilemmaType.BentPhone: return "In a video a " + name + " bends in a tight pocket. Millions have watched it.";
+                case DilemmaType.OldSlow: return "\"Do they slow my old phone, so I buy a new one?\" People ask it everywhere.";
+                case DilemmaType.HomeYear: return "Everybody works from home this year. The lab is dark, and your team misses its tools.";
+                case DilemmaType.RepairDay: return "A repair club mends old phones for free. It asks you for spare parts.";
                 case DilemmaType.TuneCraze: return "Kids hum the " + name + " tune at every bus stop. They want more tunes.";
                 case DilemmaType.PartsJam: return "The port is full. Your " + name + " boxes sit on a ship and cannot land.";
                 case DilemmaType.ColdTest: return "A magazine freezes phones in ice to see which one still rings. Is the " + name + " in?";
@@ -208,7 +249,9 @@ namespace DeviceForge.Core
                 case EffectKind.Cash: text = Signed(amount, Money(a)); break;
                 case EffectKind.Research: text = Signed(amount, a.ToString("0") + " RP"); break;
                 case EffectKind.Time: text = Signed(amount, a.ToString("0") + " wk"); good = amount < 0; break;
-                case EffectKind.Skill: text = Signed(amount, a.ToString("0.0")); break;
+                case EffectKind.Skill: text = Signed(amount, a.ToString("0.#")); break;
+                case EffectKind.Pay: text = Signed(amount, (a * 100).ToString("0") + "%"); good = amount < 0; break;
+                case EffectKind.Leaves: text = Signed(-a, "1"); good = false; break;
                 case EffectKind.Reputation: text = Signed(amount, a.ToString("0.0")); break;
                 case EffectKind.Nothing: text = ""; good = true; break;
                 case EffectKind.UnitCost: text = Signed(amount, (a * 100).ToString("0") + "%"); good = amount < 0; break;
@@ -235,6 +278,8 @@ namespace DeviceForge.Core
             return o;
         }
 
+        private static double YearPoints(int year) { double t = year - Defs.StartYear; return 40 + 18 * t + 1.6 * t * t; }
+
         /// <summary>The hours the ice test needs: a phone at this or better always passes.</summary>
         public const double ColdTestHours = 11;
 
@@ -249,6 +294,8 @@ namespace DeviceForge.Core
             string name = p != null ? p.Name : "phone";
             double scale = d.Scale > 0 ? d.Scale : 1;
             Func<double, CardEffect> pay = v => Fx(EffectKind.Cash, -Math.Round(v * scale / 1000) * 1000);
+            // research grows dearer after 2002, so what a card teaches grows with it
+            Func<double, CardEffect> learn = v => Fx(EffectKind.Research, Math.Round(v * Math.Max(1, YearPoints(Year) / YearPoints(FirstEraEnd))));
             switch ((DilemmaType)d.Type)
             {
                 case DilemmaType.DefectStory:
@@ -282,13 +329,13 @@ namespace DeviceForge.Core
                     break;
                 case DilemmaType.CellSale:
                     l.Add(Says(Opt("buy", "Buy them all", "Buy all", "Every box you order in the next 26 weeks is cheaper.", pay(40_000), Fx(EffectKind.UnitCost, -0.07)), "The garage is full of batteries. New boxes cost less."));
-                    l.Add(Says(Opt("test", "Buy a few to test", "Take a few", "Your lab learns from them.", pay(6_000), Fx(EffectKind.Research, 6)), "The lab took them apart and learned something."));
+                    l.Add(Says(Opt("test", "Buy a few to test", "Take a few", "Your lab learns from them.", pay(6_000), learn(6)), "The lab took them apart and learned something."));
                     l.Add(Says(Opt("skip", "Walk away", "No, thanks", "Nothing changes."), "Somebody else got the batteries."));
                     break;
                 case DilemmaType.PocketGame:
                     l.Add(Says(Opt("game", "Tell everybody", "Show it off", "Buyers will want to play. The team is proud.", Fx(EffectKind.Awareness, 0.04), Fx(EffectKind.Morale, 0.05)), "The maze is all over the school yards."));
                     l.Add(Says(Opt("polish", "Make it better", "Polish it", "Pay for a real artist. Owners will love it.", pay(20_000), Fx(EffectKind.Loyalty, 0.04)), "Owners play it on every bus."));
-                    l.Add(Says(Opt("work", "Back to work", "Work first", "The lab gets its evenings back. The team sulks.", Fx(EffectKind.Research, 8), Fx(EffectKind.Morale, -0.05)), "The game is gone. The lab is quiet."));
+                    l.Add(Says(Opt("work", "Back to work", "Work first", "The lab gets its evenings back. The team sulks.", learn(8), Fx(EffectKind.Morale, -0.05)), "The game is gone. The lab is quiet."));
                     break;
 
                 case DilemmaType.OlderHands:
@@ -302,10 +349,17 @@ namespace DeviceForge.Core
                     l.Add(Says(Opt("skip", "No cameras", "No filming", "Nothing changes."), "The crew filmed the bakery next door."));
                     break;
                 case DilemmaType.JobOffer:
-                    l.Add(Says(Opt("raise", "Pay a bonus", "Bonus", "Money for the whole team. They stay.", pay(25_000), Fx(EffectKind.Morale, 0.08)), "Nobody leaves. Somebody brings cake."));
-                    l.Add(Says(Opt("teach", "Offer a course", "Learning", "Send the team to evening school instead.", pay(35_000), Fx(EffectKind.Skill, 0.4)), "The team learns, and stays."));
-                    l.Add(Says(Opt("handshake", "Trust them", "Good luck", "Free. They may well say no to the rival.", Fx(EffectKind.Skill, -0.3, 0.4), Fx(EffectKind.Morale, -0.05, 0.4)), "The envelope went back unopened.", "One desk is empty. The team is sad."));
+                {
+                    var who = OfferedTo(d);
+                    string first = who != null ? FirstName(who) : "They";
+                    var skill = CourseFor(who);
+                    l.Add(Says(Opt("raise", "Match the offer", "More pay", first + " stays, for a fifth more pay from now on.", Fx(EffectKind.Pay, Defs.MatchedPay - 1)), first + " stays, and brings cake."));
+                    var course = Opt("teach", "Offer a course", "Learning", "Four weeks at school, and one more point of " + Defs.SkillNames[(int)skill] + ".", Fx(EffectKind.Cash, -CourseCost(who, skill)), Fx(EffectKind.Skill, 1));
+                    if (who != null && HeldWeeks(who) > 0) { course.Available = false; course.WhyNot = first + " is busy now"; }
+                    l.Add(Says(course, first + " packs a pencil case, and stays."));
+                    l.Add(Says(Opt("handshake", "Wish them well", "Good luck", "One desk gets empty. People like how you say goodbye.", Fx(EffectKind.Leaves, 1), Fx(EffectKind.Loyalty, 0.02)), first + " waves from the door. Everybody waves back."));
                     break;
+                }
                 case DilemmaType.TuneCraze:
                     l.Add(Says(Opt("free", "Let them make tunes", "Free tunes", "Owners write their own and share them.", pay(30_000), Fx(EffectKind.Loyalty, 0.05)), "Every phone sings something else now."));
                     l.Add(Says(Opt("sell", "Sell tunes", "Sell them", "Good money. Some owners grumble.", Fx(EffectKind.Cash, p != null ? Math.Round(Math.Min(400_000, p.Units * 0.8) / 1000) * 1000 : 10_000), Fx(EffectKind.Loyalty, -0.03)), "The tune shop is open. The coins roll in."));
@@ -331,7 +385,7 @@ namespace DeviceForge.Core
                 }
                 case DilemmaType.ColourTalk:
                     l.Add(Says(Opt("promise", "Promise one", "Promise", "Everybody listens. You have " + ColourPromiseWeeks + " weeks to sell a colour phone.", Fx(EffectKind.Awareness, 0.06)), "You said it on the record. The clock is ticking.", "", false, ColourPromiseWeeks));
-                    l.Add(Says(Opt("lab", "Pay the lab", "Research it", "Say nothing, and learn faster.", pay(40_000), Fx(EffectKind.Research, 15)), "The lab lights are colourful tonight."));
+                    l.Add(Says(Opt("lab", "Pay the lab", "Research it", "Say nothing, and learn faster.", pay(40_000), learn(15)), "The lab lights are colourful tonight."));
                     l.Add(Says(Opt("grey", "Grey is fine", "Stay grey", "Fans of long battery life agree.", Fx(EffectKind.Loyalty, 0.01)), "Grey never runs empty, you said."));
                     break;
                 case DilemmaType.MuseumShelf:
@@ -341,13 +395,54 @@ namespace DeviceForge.Core
                     break;
                 case DilemmaType.TakeBack:
                     l.Add(Says(Opt("recycle", "Take them all back", "Take back", "A green box in every shop.", pay(40_000), Fx(EffectKind.Loyalty, 0.05)), "Green boxes everywhere, with your name on them."));
-                    l.Add(Says(Opt("reuse", "Learn from them", "Open them up", "Take the rivals' old phones apart.", pay(10_000), Fx(EffectKind.Research, 10)), "So that is how they did it!"));
+                    l.Add(Says(Opt("reuse", "Learn from them", "Open them up", "Take the rivals' old phones apart.", pay(10_000), learn(10)), "So that is how they did it!"));
                     l.Add(Says(Opt("skip", "Not our job", "Say no", "Free. Some people will mind.", Fx(EffectKind.Loyalty, -0.02, 0.5)), "Nobody asked again.", "The town minded."));
                     break;
                 case DilemmaType.BadChargers:
                     l.Add(Says(Opt("swap", "Swap them for real ones", "Swap free", "Bring a bad one, get a good one.", pay(45_000), Fx(EffectKind.Loyalty, 0.05)), "Long queues, and a lot of thank-yous."));
                     l.Add(Says(Opt("warn", "Warn everybody", "Warn them", "A poster in every shop.", pay(12_000), Fx(EffectKind.Loyalty, 0.01)), "The poster shows a sad, smoky socket."));
                     l.Add(Says(Opt("skip", "They are not ours", "Look away", "Free. Owners may blame you.", Fx(EffectKind.Loyalty, -0.05, 0.4)), "The story burned out by itself.", "Owners blame you anyway."));
+                    break;
+
+                case DilemmaType.PictureCraze:
+                    l.Add(Says(Opt("newspaper", "Share the advert", "Be in it", "Your phone on every wall in the country.", pay(60_000), Fx(EffectKind.Awareness, 0.08)), "Your phone smiles from every wall."));
+                    l.Add(Says(Opt("discount", "Cheaper for its customers", "Small discount", "10% off for six weeks, and a small place in the advert.", Fx(EffectKind.Price, -0.10), Fx(EffectKind.Awareness, 0.05)), "Pictures fly, and so do the boxes."));
+                    l.Add(Says(Opt("skip", "No, thanks", "Not now", "Nothing changes."), "Another phone got the wall."));
+                    break;
+                case DilemmaType.QuietTrain:
+                    l.Add(Says(Opt("quiet", "Teach the quiet key", "Quiet key", "A little course at every station.", pay(50_000), Fx(EffectKind.Loyalty, 0.04)), "One key, and you can hear the wheels again."));
+                    l.Add(Says(Opt("warn", "Hang a funny poster", "Funny poster", "A snoring phone. People laugh and remember it.", pay(15_000), Fx(EffectKind.Awareness, 0.03)), "The snoring phone gets fan mail."));
+                    l.Add(Says(Opt("skip", "Not our train", "Ignore", "Nothing changes."), "The train rolls on, loudly."));
+                    break;
+                case DilemmaType.AppKid:
+                    l.Add(Says(Opt("lab", "Hire her for the summer", "Summer job", "She shows your lab how she did it.", pay(20_000), learn(20)), "She taught the lab more than the lab taught her."));
+                    l.Add(Says(Opt("game", "Show it to everybody", "Show it off", "Her game on the first page of your shop.", Fx(EffectKind.Awareness, 0.05)), "Her game is number one, on your phone."));
+                    l.Add(Says(Opt("skip", "Let her play", "Do nothing", "Nothing changes."), "She is already making the next one."));
+                    break;
+                case DilemmaType.FlatBattery:
+                    l.Add(Says(Opt("gift", "A free charging tent", "Free power", "A hundred sockets and lemonade.", pay(80_000), Fx(EffectKind.Loyalty, 0.05)), "The best tent of the festival had no band in it."));
+                    l.Add(Says(Opt("sell", "Sell spare chargers", "Sell power", "Good money. Some people grumble.", Fx(EffectKind.Cash, Math.Round(60_000 * scale / 1000) * 1000), Fx(EffectKind.Loyalty, -0.02)), "Sold out before the first song."));
+                    l.Add(Says(Opt("skip", "Stay at home", "Not there", "Nothing changes."), "They found one more socket behind the stage."));
+                    break;
+                case DilemmaType.BentPhone:
+                    l.Add(Says(Opt("swap", "Swap the bent ones", "Swap free", "Bring a bent one, get a straight one.", pay(150_000), Fx(EffectKind.Loyalty, 0.04)), "Few came, and everybody heard you would."));
+                    l.Add(Says(Opt("open", "Show the test lab", "Show the lab", "Film the machine that bends phones all day.", Fx(EffectKind.Awareness, 0.05), Fx(EffectKind.Loyalty, -0.04, 0.35)), "The bending machine has more viewers than the video.", "The machine bent one too, in front of everybody."));
+                    l.Add(Says(Opt("deny", "Say pockets are too tight", "Deny it", "Free, unless people get angry.", Fx(EffectKind.Loyalty, -0.06, 0.5)), "People went back to cat videos.", "Now there is a song about it."));
+                    break;
+                case DilemmaType.OldSlow:
+                    l.Add(Says(Opt("promise", "Promise updates", "Promise", "Three more years of care for every phone you sold.", pay(120_000), Fx(EffectKind.Loyalty, 0.05)), "Old phones woke up fresh this morning."));
+                    l.Add(Says(Opt("recycle", "Cheap new batteries", "New batteries", "An old phone with a new battery feels young.", pay(40_000), Fx(EffectKind.Loyalty, 0.03)), "Grandmothers show off their old phones."));
+                    l.Add(Says(Opt("skip", "Say nothing", "Ignore", "Free. Some people will believe it.", Fx(EffectKind.Loyalty, -0.03, 0.4)), "The question got old by itself.", "Silence sounded like yes."));
+                    break;
+                case DilemmaType.HomeYear:
+                    l.Add(Says(Opt("truck", "Send the desks home", "Desks home", "Lamp, tools and chair to every kitchen.", pay(60_000), Fx(EffectKind.Morale, 0.08)), "A lamp in every kitchen, and ideas again."));
+                    l.Add(Says(Opt("school", "Phones for pupils", "Help schools", "Lessons on a small screen are better than none.", pay(90_000), Fx(EffectKind.Loyalty, 0.05)), "A whole class waves from your phones."));
+                    l.Add(Says(Opt("skip", "Carry on", "Carry on", "Nothing changes."), "It works. It is just very quiet."));
+                    break;
+                case DilemmaType.RepairDay:
+                    l.Add(Says(Opt("gift", "Give them parts", "Give parts", "A van full of screens and cells.", pay(70_000), Fx(EffectKind.Loyalty, 0.05)), "Four hundred old phones ring again."));
+                    l.Add(Says(Opt("repair", "Sell a repair kit", "Sell a kit", "A fair price. The club would have liked a gift.", Fx(EffectKind.Cash, Math.Round(50_000 * scale / 1000) * 1000), Fx(EffectKind.Loyalty, -0.01)), "Kits on every kitchen table."));
+                    l.Add(Says(Opt("skip", "No, sorry", "Not now", "Nothing changes."), "They fixed them anyway, with sticky tape."));
                     break;
             }
             foreach (var o in l)
@@ -387,21 +482,23 @@ namespace DeviceForge.Core
             foreach (var fx in o.Effects)
             {
                 if (fx.Kind == EffectKind.Nothing || fx.Odds < 1 && !luck) continue;
-                Apply(fx, type, p);
+                Apply(fx, d, p);
                 res.Effects.Add(fx);
             }
             if (type == DilemmaType.DefectStory && p != null && option < 2) p.DefectRate *= option == 0 ? 0.3 : 0.6;
             int good = 0, bad = 0;
             foreach (var fx in res.Effects) if (fx.Kind != EffectKind.Cash || fx.Amount > 0) { if (fx.Good) good++; else bad++; }
-            if (o.Odds < 1) res.Good = luck == o.LuckIsGood;
+            if (type == DilemmaType.JobOffer) res.Good = option < 2;   // they stay
+            else if (o.Odds < 1) res.Good = luck == o.LuckIsGood;
             else { res.Good = good > 0 || bad == 0 && res.Effects.Count > 0; res.Neutral = res.Effects.Count == 0; }
             LastCardOutcome = res;
             S.CardLog.Add(new CardRecord { Type = d.Type, Option = option, Week = S.Week, ProductId = d.ProductId, Good = res.Good, Text = res.Text, FollowWeek = o.Follow > 0 ? S.Week + o.Follow : 0 });
             if (res.Text.Length > 0) Ticker(res.Text, res.Neutral ? 0 : res.Good ? 2 : 3);
         }
 
-        private void Apply(CardEffect fx, DilemmaType type, Product p)
+        private void Apply(CardEffect fx, Dilemma d, Product p)
         {
+            var type = (DilemmaType)d.Type;
             double a = fx.Amount;
             switch (fx.Kind)
             {
@@ -419,8 +516,10 @@ namespace DeviceForge.Core
                     S.Morale = a < 0 ? Math.Min(S.Morale, Math.Max(0.7, S.Morale + a)) : Math.Max(S.Morale, Math.Min(1.15, S.Morale + a));
                     if (type == DilemmaType.CrunchRequest) S.CrunchWeeks = 12;
                     break;
-                case EffectKind.Skill: S.Skill = Rating.Clamp(S.Skill + a, 1, 10); break;
-                case EffectKind.Research: S.RpBank += a; break;
+                case EffectKind.Skill: { var who = OfferedTo(d); if (who != null && HeldWeeks(who) == 0) StartCourse(who, CourseFor(who)); break; }
+                case EffectKind.Pay: { var who = OfferedTo(d); if (who != null) who.PayFactor *= 1 + a; break; }
+                case EffectKind.Leaves: { var who = OfferedTo(d); if (who != null) Leave(who); break; }
+                case EffectKind.Research: GainRp(a, RpSource.Card); break;
                 case EffectKind.UnitCost: S.PartsFactor = 1 + a; S.PartsUntil = S.Week + PartsDealWeeks; break;
                 case EffectKind.Price:
                     if (p == null) break;
@@ -442,6 +541,15 @@ namespace DeviceForge.Core
 
         /// <summary>What a new batch costs now against its usual price: under 1 while a parts bargain lasts.</summary>
         public double PartsFactorNow { get { return S.PartsFactor > 0 && S.Week < S.PartsUntil ? S.PartsFactor : 1; } }
+
+        /// <summary>The best skill of a person that school can still raise.</summary>
+        private static Skill CourseFor(Person p)
+        {
+            if (p == null) return Skill.Circuit;
+            int s = -1;
+            for (int i = 0; i < SkillCount; i++) if (p.Skill[i] < Defs.SkillMax && (s < 0 || p.Skill[i] > p.Skill[s])) s = i;
+            return (Skill)Math.Max(0, s);
+        }
 
         /// <summary>A past choice comes back.</summary>
         private void FollowUp(CardRecord r)

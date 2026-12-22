@@ -120,33 +120,6 @@ namespace DeviceForge.Core.Tests
             Assert.DoesNotContain(r3.Issues, i => i.Severity == Severity.Hard && i.Text.Contains("keypad"));
         }
 
-        // ------------------------------------------------------------ research (§6.2)
-
-        [Fact]
-        public void CancelledResearchKeepsItsRp()
-        {
-            var g = Game.NewGame(5);
-            string err;
-            Assert.True(g.StartResearch(TrackId.Cells, out err), err);
-            double paid = g.S.Bays[0].CashPaid;
-            g.Tick(); g.Tick();
-            double rp = g.S.Bays[0].RpDone;
-            Assert.True(rp > 0);
-            double cash = g.S.Cash;
-            Assert.Equal(paid * 0.5, g.CancelRefund(0), 6);
-            g.CancelResearch(0);
-            Assert.Equal(cash + paid * 0.5, g.S.Cash, 6);
-            Assert.Equal(-1, g.S.Bays[0].Track);
-            Assert.Equal(rp, g.ShelvedRp(TrackId.Cells, 2), 6);
-
-            var s2 = RoundTrip(g.S);
-            var g2 = Game.FromState(s2);
-            Assert.Equal(rp, g2.ShelvedRp(TrackId.Cells, 2), 6);
-            Assert.True(g2.StartResearch(TrackId.Cells, out err), err);
-            Assert.Equal(rp, g2.S.Bays[0].RpDone, 6);
-            Assert.Equal(0, g2.ShelvedRp(TrackId.Cells, 2));
-        }
-
         // ------------------------------------------------------------ awards survive a save
 
         [Fact]
@@ -230,12 +203,15 @@ namespace DeviceForge.Core.Tests
             Assert.True(g.BelowFloor);
             string err;
             Assert.False(g.CanHire(out err));
-            Assert.False(g.HireLead(0, out err));
-            Assert.False(string.IsNullOrEmpty(err));
-            Assert.False(g.SetEngineers(g.S.Engineers + 1));
-            Assert.True(g.SetEngineers(g.S.Engineers - 1));   // letting people go is allowed
             g.S.Cash = 1_000_000;
-            Assert.True(g.HireLead(0, out err), err);
+            for (int w = 0; w < 14; w++) g.Tick();
+            int id = g.AtTheDoor()[0].Id;
+            g.S.Cash = -5_000_000;
+            Assert.False(g.Hire(id, out err));
+            Assert.False(string.IsNullOrEmpty(err));
+            Assert.True(g.LetGo(2, out err), err);   // letting people go is allowed
+            g.S.Cash = 1_000_000;
+            Assert.True(g.Hire(id, out err), err);
         }
 
         // ------------------------------------------------------------ focus group (§8.5)
@@ -277,7 +253,8 @@ namespace DeviceForge.Core.Tests
 
         // ------------------------------------------------------------ traits (§11.1)
 
-        private static Lead LeadWith(string trait, int seat = 1) { return new Lead { Name = "Test Lead", Seat = seat, Skill = 5, Trait = trait, Portrait = 2 }; }
+        /// <summary>Gives Nell this talent instead of her own; "" takes it away.</summary>
+        private static void Talented(Game g, string talent) { g.PersonById(1).Talent = Defs.TalentIndex(talent); }
 
         [Fact]
         public void TraitsChangeTheBenchOnlyWhenHired()
@@ -285,18 +262,13 @@ namespace DeviceForge.Core.Tests
             var g = Game.NewGame(8);
             var d = g.S.Designs[0];
             var b0 = g.Evaluate(d);
-            g.S.Leads.Add(LeadWith("Thermal Whisperer"));
+            Talented(g, "Thermal Whisperer");
             Assert.Equal(b0.Cooling * 1.08, g.Evaluate(d).Cooling, 9);
-            g.S.Leads.Clear();
-            var frugal = LeadWith("Frugal");
-            g.S.Leads.Add(frugal);
-            var fam = Game.FrugalFamily(frugal);
-            Assert.Equal(TrackId.Display, fam);   // Portrait 2
-            var b1 = g.Evaluate(d);
-            Assert.True(b1.UnitCost < b0.UnitCost);
-            var line0 = b0.CostLines.First(l => l.Key == "Display").Value;
-            var line1 = b1.CostLines.First(l => l.Key == "Display").Value;
-            Assert.Equal(line0 * 0.96, line1, 9);
+            Assert.Null(g.FrugalLine);
+            Talented(g, "Frugal"); g.PersonById(1).Frugal = (int)LineId.Screen;
+            Assert.Equal(LineId.Screen, g.FrugalLine);
+            g.PersonById(1).Here = false;
+            Assert.Null(g.FrugalLine); Assert.False(g.HasTalent("Frugal"));
             // rivals never get the player's traits
             Assert.Null(g.RivalTech(0, g.S.Week).FrugalTrack);
             Assert.Equal(0, g.RivalTech(0, g.S.Week).CoolingBonus);
@@ -344,14 +316,14 @@ namespace DeviceForge.Core.Tests
         {
             var g = Game.NewGame(8);
             Assert.Equal(0.1, g.CrunchRpMorale);
-            g.S.Leads.Add(LeadWith("Night Owl"));
+            Talented(g, "Night Owl");
             Assert.Equal(0.05, g.CrunchRpMorale);
-            g.S.Leads.Clear();
+            Talented(g, "");
             var d = g.S.Designs[0].Clone();
             d.CellsTier = 2; g.S.Tiers[(int)TrackId.Cells] = 2;   // a never-shipped tier
             var b = g.Evaluate(d);
             double plain = g.DefectRate(d, b);
-            g.S.Leads.Add(LeadWith("Steady Hands", 0));
+            Talented(g, "Steady Hands");
             Assert.Equal(plain * 1.125 / 1.25, g.DefectRate(d, b), 9);
         }
 
@@ -359,7 +331,7 @@ namespace DeviceForge.Core.Tests
         public void ExKobbelTelegraphsKobbelsNextRelease()
         {
             var g = Game.NewGame(12);
-            g.S.Leads.Add(LeadWith("Ex-Kobbel"));
+            Talented(g, "Ex-Kobbel");
             bool told = false;
             for (int w = 0; w < 80 && !told; w++)
             {

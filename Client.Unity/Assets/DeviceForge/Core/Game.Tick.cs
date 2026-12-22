@@ -13,6 +13,8 @@ namespace DeviceForge.Core
             // Week0 is not cleared here: spending booked by verbs since the last tick (research, tooling,
             // launches, lab levels, facility moves) belongs to this week's ledger. Finance() folds it in.
             _carry.Clear(); AddTo(_carry, S.Week0);
+            _ticking = true;
+            OpenChapter();
 
             WeeklyCosts();
             PeopleWeek();
@@ -28,6 +30,7 @@ namespace DeviceForge.Core
             Calendar();
             Finance();
             TutorialTick();
+            _ticking = false;
 
             S.Week++;
             KeepEraResult();
@@ -101,7 +104,7 @@ namespace DeviceForge.Core
             return s;
         }
 
-        // ---------------------------------------------------------------- calendar: Expo, awards, year end, candidates
+        // ---------------------------------------------------------------- calendar: Expo, awards, year end, the door
 
         private void Calendar()
         {
@@ -127,24 +130,10 @@ namespace DeviceForge.Core
             if (w == 52)
             {
                 YearEnd();
-                if (Year == FirstEraEnd && S.EraEnd == EraEndState.NotYet)
-                {
-                    S.EraEnd = EraEndState.Due;
-                    Emit(EventKind.EraEnd, "The garage years are over");
-                }
+                EndChapter();
             }
-            if (S.Week >= S.CandidatesRefresh)
-            {
-                RefreshCandidates();
-                S.CandidatesRefresh = S.Week + 13;
-                Emit(EventKind.CandidatesRefreshed, "New lead candidates are available");
-            }
-            // facility unlocks
-            if (S.Facility == 1 && S.Life.Revenue >= 1_000_000 && (S.Flags & FlagWorkshopTold) == 0)
-            {
-                S.Flags |= FlagWorkshopTold;
-                Emit(EventKind.FacilityUnlocked, "You can move into a Workshop: 2 research bays, Expo booth launches and more staff.");
-            }
+            DoorWeek();
+            TellOfBuilding();
         }
 
         public const int FlagWorkshopTold = 1 << 2;
@@ -249,7 +238,9 @@ namespace DeviceForge.Core
             foreach (var p in S.Products) if (p.Owner < 0) { long u = 0; int start = Math.Max(0, p.Weekly.Count - 52); for (int i = start; i < p.Weekly.Count; i++) u += p.Weekly[i]; rep.Units += u; }
             foreach (var a in LastAwards) if (a.Winner.Owner < 0) rep.Awards.Add(a.Award + ": " + a.Winner.Name);
             foreach (var m in Rating.MustHaves) if (m.Year == Year + 1) rep.Notes.Add("From " + m.Year + ", " + m.Name + " is expected in " + BandsText(m.Bands) + ".");
-            foreach (var t in Defs.Tracks) foreach (var td in Defs.TiersOf(t.Id)) if (td.Year == Year + 1 && td.Tier > S.Tiers[(int)t.Id]) rep.Notes.Add(t.Name + " " + td.Name + " becomes available.");
+            foreach (var gd in Dawning(Year + 1)) if (gd.Gen > BestGen(gd.Line)) rep.Notes.Add(Lines.Line(gd.Line).Name + ": " + gd.Name + " opens in " + Months[gd.Month - 1] + ".");
+            foreach (var p in Team()) rep.Team.Add(p.Id);
+            rep.Facility = S.Facility;
             S.Years.Add(rep);
             S.Year0.Clear();
             Emit(EventKind.YearEnd, "Year-end report " + rep.Year + ": revenue " + Money(rep.Revenue) + ", profit " + Money(rep.Profit));

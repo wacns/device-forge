@@ -329,6 +329,7 @@ namespace DeviceForge.Core
         public int CreatedWeek;
         public int Deadline;
         public string Text = "";
+        public int PersonId = -1;     // the job offer: who got it
         public double Scale;          // how big the bills are for this company (0 in old saves: 1)
         public int Variant;           // exam season: how many there were before (0, 1, 2)
     }
@@ -339,6 +340,7 @@ namespace DeviceForge.Core
         RadioJingle = 3, LostPhone = 4, CellSale = 5, PocketGame = 6,                      // 2000
         OlderHands = 7, FilmCrew = 8, JobOffer = 9, TuneCraze = 10, PartsJam = 11,         // 2001
         ColdTest = 12, ColourTalk = 13, MuseumShelf = 14, TakeBack = 15, BadChargers = 16, // 2002
+        PictureCraze = 17, QuietTrain = 18, AppKid = 19, FlatBattery = 20, BentPhone = 21, OldSlow = 22, HomeYear = 23, RepairDay = 24,   // 2004 to 2023, one a year at most
     }
 
     [Serializable]
@@ -377,6 +379,8 @@ namespace DeviceForge.Core
         public long Units;
         public List<string> Awards = new List<string>();
         public List<string> Notes = new List<string>();
+        public List<int> Team = new List<int>();      // the team photo: person ids, the founder first
+        public int Facility = 1;                      // the building it was taken in
     }
 
     [Serializable]
@@ -464,7 +468,7 @@ namespace DeviceForge.Core
         public int TutorialMarks;                              // steps the rules cannot see, one bit each (see Game.MarkTutorial)
         public List<string> Seen = new List<string>();         // client: introductions already shown
         public List<string> Goals = new List<string>();        // client: goals already stamped
-        public EraEndState EraEnd;                             // the 2002 ending: not yet, waiting, kept playing or closed
+        public EraEndState EraEnd;                             // the end of a chapter: none due, waiting, playing on after the last one, or closed
         public EraRecord EraResult = new EraRecord();          // its verdict, kept from the week it came; an empty grade: none
         public List<CardRecord> CardLog = new List<CardRecord>();   // every event card answered, oldest first
         public double PartsFactor;                             // batch price factor of a parts bargain, until PartsUntil
@@ -475,6 +479,8 @@ namespace DeviceForge.Core
         public PeopleState People = new PeopleState();
         public TechState Tech = new TechState();
         public int ChaptersEnded, StartYear = 2000;
+        public int ChapterShown = 1;                           // the last chapter that was opened
+        public int BuildingTold = 1;                           // the biggest building the player was told about
         public List<EraRecord> EraResults = new List<EraRecord>();   // one verdict a chapter, oldest first
 
         public int NextId = 1;
