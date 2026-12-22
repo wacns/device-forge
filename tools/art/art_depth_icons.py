@@ -48,16 +48,18 @@ def line_extras():
 # ---- the three skills
 def disc(rim, face): return [P(slab(minus2(circle2(.86), circle2(.7)), .2, .08), rim, .35), P(at(slab(circle2(.74), .1, .04), 0, 0, -.04), face, .45)]
 def skill_circuit():
-    """Two rows of a circuit: a zigzag (resistor) between two contacts, a lamp between two contacts. Mirrored left to right on purpose."""
-    zig = line2([(-.42, .24), (-.28, .24), (-.21, .42), (-.07, .08), (.07, .42), (.21, .08), (.28, .24), (.42, .24)], .055); low = line2([(-.42, -.24), (.42, -.24)], .055); side = u2(line2([(-.44, .24), (-.44, -.24)], .055), line2([(.44, .24), (.44, -.24)], .055))
-    return disc(AMBER, '#8A4A08') + [P(at(slab(u2(zig, low, side), .06, .04), 0, 0, .11), '#FFE08A', .3, glow=.3), P(at(sphere(.17), 0, -.24, .16), '#4CE0FF', .15, spec=1, glow=.5), P(union(*[at(slab(circle2(.1), .08, .04), x, y, .12) for x in (-.44, .44) for y in (-.24, .24)]), SOFT, .25, glow=.25)]
+    """A soldering iron on a glowing joint: a tool, like the hammer of Craft."""
+    iron = [P(capsule((0, -.62, 0), (0, -.3, 0), .05, .1), STEEL, .25, metal=.45), P(at(cyl(.2, .05, .03), 0, -.27, 0), CORAL, .4), P(capsule((0, -.12, 0), (0, .4, 0), .185, .165), SOFT, .38), P(union(*[at(torus(.18, .045), 0, y, 0) for y in (.0, .2)]), CORAL, .4)]
+    track = u2(line2([(-.5, -.34), (-.3, -.34)], .07), line2([(-.3, -.34), (.3, -.34)], .07), line2([(.3, -.34), (.46, -.18)], .07))
+    return disc(AMBER, '#8A4A08') + [P(at(slab(track, .04, .03), -.02, .0, .1), '#FFD98A', .3, glow=.3), P(at(sphere(.15), -.27, -.34, .14), '#FFF3C0', .2, glow=.85)] + turn(iron, 0, 0, -45, .17, .12, .36, 1.1)
 def skill_craft():
     ham = [P(capsule((0, -.62, 0), (0, .2, 0), .085), '#C9803F', .5), P(union(at(rbox((.2, .13, .13), .05), -.12, .34, 0), at(rot(cone(.13, .05, .13, .03), 0, 0, 90), .18, .36, 0)), '#E6ECF8', .3, metal=.3)]
     ruler = [P(at(rbox((.11, .58, .06), .03), 0, 0, 0), '#FFD23E', .4), P(union(*[at(rbox((.045 if i % 2 else .065, .02, .02), .015), -.05, -.45 + i * .15, .06) for i in range(7)]), '#7A4A10')]
     return disc(TEAL, '#0F5A60') + turn(ruler, 0, 0, 42, .02, 0, .13) + turn(ham, 0, 0, -42, -.02, .02, .3)
 def skill_code():
-    br = u2(line2([(-.2, .3), (-.46, 0), (-.2, -.3)], .085), line2([(.2, .3), (.46, 0), (.2, -.3)], .085))
-    return disc(LIME, '#2F6112') + [P(at(slab(br, .08, .05), 0, 0, .12), WHITE, .3, glow=.2), P(at(slab(line2([(.09, .32), (-.09, -.32)], .07), .08, .05), 0, 0, .12), '#FFD23E', .3, glow=.3)]
+    """Lines of a program: bars, never signs or letters."""
+    bar = lambda x0, x1, y: at(slab(line2([(x0, y), (x1, y)], .078), .08, .05), 0, 0, .12)
+    return disc(LIME, '#2F6112') + [P(bar(-.42, .08, .3), WHITE, .3, glow=.2), P(bar(-.18, .3, .03), '#FFD23E', .3, glow=.3), P(bar(.06, .2, -.24), '#4CE0FF', .25, glow=.4), P(at(slab(box2(.06, .12, .03), .08, .05), .42, -.24, .12), WHITE, .2, glow=.5)]
 
 
 # ---- jobs

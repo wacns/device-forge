@@ -288,29 +288,33 @@ def radio(t):
 # ---- software: one small device each, and the thing it can do stands out of its glass
 def screen(w, h, d, frame, pic, rim=.09, corner=.14, glow=.5, r=.4, fm=None):
     return [Part(rrect(w + rim, h + rim, d, corner, min(.05, d * .7)), fm or pl(frame, r)), Part(at(rrect(w + .02, h + .02, .03, corner * .6, .02), 0, 0, d), pl('#0B0D18', .2)), glass(pic, w, h, d + .045, corner=corner * .5, glow=glow, t=.03)]
-def foot(c): return Part(union(at(rbox((.34, .06, .2), .05), 0, -.93, .02), at(rrect(.12, .12, .06, .04, .03), 0, -.8, -.02)), pl(c, .45))
+def pocket(body_, key, pic, glow=.45, ant=True):
+    """A small keypad phone, so that early software is never taken for a screen part."""
+    P = [Part(rrect(.62, .98, .17, .2, .07), pl(body_, .38)), Part(at(rrect(.53, .5, .03, .09, .02), 0, .36, .16), pl('#14162A', .2)), glass(pic, .46, .43, .21, 0, .36, corner=.05, glow=glow, t=.03)]
+    P += [Part(at(rep(rrect(.15, .085, .05, .07, .03), 3, 2, .38, .25), 0, -.55, .18), pl(key, .42)), Part(at(rrect(.17, .05, .05, .045, .03), 0, -.27, .18), pl(AMBER, .3))]
+    return P + ([Part(at(cyl(.09, .14, .05), .4, 1.06, 0), pl(body_, .38))] if ant else [])
 def cloud(s=1.): return smooth(.08 * s, *[at(sphere(r * s), x * s, y * s, 0) for x, y, r in ((-.3, 0, .2), (0, .12, .28), (.3, .02, .21))], at(rbox((.42 * s, .13 * s, .15 * s), .12 * s), 0, -.08 * s, 0))
 @many('software', 1, 10)
 def software(t):
     if t == 1:
         def pic(u, v):
-            c = np.zeros((len(u), 3), F) + srgb('#9DBE86')
-            for j in range(3): y = .56 - j * .56; c = lay(c, (np.abs(u) < .88) & (np.abs(v - y) < .23) & (j == 1), '#1E3A2C'); ink = '#9DBE86' if j == 1 else '#1E3A2C'; c = lay(c, np.hypot((u + .62) * 1.2, v - y) < .13, ink); c = lay(c, (np.abs(u - .16) < (.5, .38, .44)[j]) & (np.abs(v - y) < .075), ink)
+            c = np.zeros((len(u), 3), F) + srgb('#FFB84A')
+            for j in range(3): y = .56 - j * .56; c = lay(c, (np.abs(u) < .88) & (np.abs(v - y) < .23) & (j == 1), '#4A2208'); ink = '#FFB84A' if j == 1 else '#4A2208'; c = lay(c, np.hypot((u + .62) * 1.2, v - y) < .13, ink); c = lay(c, (np.abs(u - .16) < (.5, .38, .44)[j]) & (np.abs(v - y) < .075), ink)
             return c
-        return stand(screen(.66, .52, .22, '#5E7F6A', pic, .15, .16, .3) + [foot('#3E5A4A')], -10, 14, pitch=22)
+        return stand(pocket('#4A5274', '#C9D2E6', pic, .35), -10, 14, pitch=20)
     if t == 2:
         def pips(p, N, c):
             q = p / F(.27); ax = np.argmax(np.abs(q), -1); o = np.broadcast_to(c, p.shape).copy()
             for k, pts in ((2, ((-.45, -.45), (0, 0), (.45, .45))), (1, ((0, 0),)), (0, ((-.4, -.4), (.4, .4), (-.4, .4), (.4, -.4)))): i, j = [m for m in (0, 1, 2) if m != k]; o = lay(o, (ax == k) & np.logical_or.reduce([np.hypot(q[:, i] - a, q[:, j] - b) < (.3 if k == 1 else .2) for a, b in pts]), '#FF4F45' if k == 1 else '#1E3A2C')
             return o
         die1 = [Part(rbox((.27, .27, .27), .07), pl('#F4F6FC', .3, paint=pips))]
-        return stand(screen(.62, .52, .17, '#2F9468', plain('#B4CFA0'), .12, .16, .3) + place(die1, x=-.2, y=-.1, z=.42, rx=16, ry=26, rz=12, s=1.1) + place(die1, x=.34, y=.2, z=.36, rx=-14, ry=-30, rz=-20, s=.8) + [foot('#1E6146')], -10, 14, pitch=22)
+        return stand(pocket('#E0523A', '#FFE3C2', plain('#FFC36A'), .35) + place(die1, x=-.2, y=.22, z=.5, rx=16, ry=26, rz=12, s=1.05) + place(die1, x=.3, y=.58, z=.42, rx=-14, ry=-30, rz=-20, s=.8), -10, 14, pitch=20)
     if t == 3:
-        cs = ('#FF5A4E', '#FFC23E', '#3F92FF', '#FF6FA8', '#A47CFF', '#2FD3C0'); pos = [((i - 1) * .4, (.5 - j) * .44) for j in range(2) for i in range(3)]
-        return stand(screen(.68, .54, .13, '#1FA55A', fade('#CFF6D8', '#7FE0A0'), .1, .17, .4) + [Part(at(rrect(.155, .165, .06, .06, .035), x, y, .2), pl(c, .32, glow=.12)) for (x, y), c in zip(pos, cs)] + [foot('#14703C')], -10, 14, pitch=22)
+        cs = ('#FF5A4E', '#FFC23E', '#3F92FF', '#FF6FA8', '#A47CFF', '#2FD3C0'); pos = [((i - 1) * .3, .36 + (.5 - j) * .4) for j in range(2) for i in range(3)]
+        return stand(pocket('#F2A81E', '#FFF3DC', fade('#EAFBFF', '#BFE6FF'), .5) + [Part(at(rrect(.125, .15, .06, .05, .03), x, y, .27), pl(c, .32, glow=.12)) for (x, y), c in zip(pos, cs)], -10, 14, pitch=20)
     if t == 4:
         env = [Part(rrect(.52, .36, .09, .07, .04), pl('#FFF3DC', .5)), Part(strip([(-.44, .28), (0, -.06), (.44, .28)], .035, .1, .02), pl('#E07B2C', .4)), Part(at(rot(cyl(.12, .05, .03), 90, 0, 0), 0, -.06, .1), pl('#FF4F45', .35))]
-        return stand(screen(.64, .66, .11, '#23B862', fade('#BFF7FF', '#4FC3F7'), .09, .18, .45) + place(env, y=.0, z=.32, rz=7, rx=4) + [foot('#14703C')], -10, 14, pitch=22)
+        return stand(pocket('#2FB25C', '#E6FFE9', fade('#BFF7FF', '#4FC3F7'), .5, False) + place(env, y=.36, z=.42, rz=7, rx=4, s=1.12), -10, 14, pitch=20)
     port = lambda frame, pic, **k: screen(.52, .82, .09, frame, pic, **{**dict(rim=.07, corner=.2, glow=.55, r=.3), **k}); BLACK = '#1B1D30'
     if t == 5:
         pic = lambda u, v: tiles(u, v, .82 / .52, 3, 4, APPS, .4, -.88, .88, -.86, .86, .14, ramp(v, '#0E2F4A', '#1F6E8C'))
@@ -448,7 +452,7 @@ def extra_magnet():
 # ---- shapes: touch and fold, in the colours of the keypad tiles
 @art
 def input_touch():
-    pic = lambda u, v: lay(lay(ramp(v, '#1E6E86', '#3FC8D8'), np.abs(np.hypot(u * .58 - .0, v * .9 - .12) - .2) < .03, '#FFFFFF'), np.abs(np.hypot(u * .58, v * .9 - .12) - .36) < .024, '#BFF6FF')
+    pic = lambda u, v: lay(ramp(v, '#0C1830', '#1C3C5C'), np.hypot(u * .58, v * .9 - .12) < .27, '#FFB02E')
     P = [Part(rrect(.66, .98, .1, .2, .06), pl('#2D5B7A', .45)), Part(at(rrect(.6, .92, .03, .16, .02), 0, 0, .09), pl('#0E1A2A', .15)), glass(pic, .56, .88, .13, corner=.12, glow=.45, t=.03)]
     return stand(P + place(glove('tap', col=CREAM, cuff=AMBER), x=.02, y=.11, z=.24, ry=-20, rx=30, s=.7), -32, 12)
 @art
@@ -464,15 +468,16 @@ def board_hinge():
     return place(P, rx=-90), dict(TOP, w=512, h=64, autofit=False, zoom=.5)
 
 
-# ---- the cameras of wide boards, from above: two and three lenses in a row, one cell each
+# ---- the cameras of wide boards, from above: two and three lenses, one cell each, in a column because the bench
+# shows the board on its side
 def eye_row(n, cs, plate, rim):
     P = [Part(at(rbox((n * 1.0 - .06, .1, .94), .3), 0, 0, 0), plate), Part(at(cut(rbox((n * 1.0 - .02, .06, .98), .32), rbox((n * 1.0 - .12, .3, .88), .26)), 0, .05, 0), rim)]
     for i, (g, m) in enumerate(cs): P += lens(.72, .3, pl('#1D2030', .3), rim, g, x=(i - (n - 1) / 2) * 2, y=.08, mid=m)
     return P
 @art
-def board_camera_2(): return eye_row(2, (('#2F9BFF', '#1C46D0'), ('#C04FE0', '#5A1FA0')), pl('#D9DEEE', .3), silver()), dict(TOP, w=384, h=192, autofit=False, zoom=1.03)
+def board_camera_2(): return place(eye_row(2, (('#2F9BFF', '#1C46D0'), ('#C04FE0', '#5A1FA0')), pl('#D9DEEE', .3), silver()), ry=90), dict(TOP, w=192, h=384, autofit=False, zoom=1.03)
 @art
-def board_camera_3(): return eye_row(3, (('#2F9BFF', '#1C46D0'), ('#19C2B4', '#0E6A80'), ('#C04FE0', '#5A1FA0')), pl('#2B3350', .25), mat('#F2BE55', rough=.22, metal=.6)), dict(TOP, w=576, h=192, autofit=False, zoom=1.03)
+def board_camera_3(): return place(eye_row(3, (('#2F9BFF', '#1C46D0'), ('#19C2B4', '#0E6A80'), ('#C04FE0', '#5A1FA0')), pl('#2B3350', .25), mat('#F2BE55', rough=.22, metal=.6)), ry=90), dict(TOP, w=160, h=480, autofit=False, zoom=1.03)
 @art
 def board_air():
     def oval(k): return lambda p: np.hypot(np.hypot(np.maximum(np.abs(p[:, 0]) - 1.0, 0), p[:, 2]) - k, p[:, 1]) - .06
