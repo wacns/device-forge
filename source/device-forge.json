@@ -23,6 +23,16 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.0",
+          "buildVersion": "200",
+          "date": "2026-12-22T15:26:23Z",
+          "localizedDescription": "The picture update: a new look, a real tutorial and an ending.\n\n- Everything has a picture now: parts, research, people, rivals, shops, events and buttons, all drawn\n  for this game. Every screen has its own colours and far fewer words. Tap a \"?\" for the details.\n- A hands-on lesson with Pip: place the last part of your first phone, switch it on, set the price,\n  launch it, read the reviews and answer your first deal. You can skip it, or play it again from\n  Settings.\n- Goals on the home screen, so there is always something to aim for.\n- A lively garage with your team at work, which changes as you move to bigger places.\n- 14 new events across 2000, 2001 and 2002, each with its own scene and choices.\n- An ending after 2002: your phones on a shelf, a grade and your toughest rival. Then keep playing or\n  start again. Your best phones stay on the title screen.\n- Fairer scores: $1 more or less no longer changes the review by a big step, and a giant body is no\n  longer a free win. In a game you already started, sales may shift a little.\n- A bulk order warns you when you will not have enough boxes.\n\nTip: start a new company to see the lesson.",
+          "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.2.0/DeviceForge-0.2.0-ios-unsigned.ipa",
+          "size": 56276084,
+          "sha256": "7b8778c732eec85c177a69756acfd1759da0fe8029f0e7ed6708117c777a337f",
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "0.1.1",
           "buildVersion": "101",
           "date": "2026-12-22T00:54:24Z",
@@ -47,12 +57,12 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "0.1.1",
-      "versionDate": "2026-12-22T00:54:24Z",
-      "versionDescription": "- Undo on the Bench, and a Before button: hold it to see the design as it was when you opened it.\n- Battery cells you win back light up one by one, with a sound.\n- Reviews show which change would help most today. \"Try it\" opens your next phone with that change\n  made, and says what it would score and when to launch it.\n- The lab reminds you to start a successor when your best seller fades.\n- When a rival copies your phone, you see the two side by side and choose what to do.\n- Tap four keys to make your company's own boot chime.\n- The game reopens exactly where you left it, and falls back to its last good save if one is damaged.\n- Kobbel no longer cuts prices until it goes bankrupt, so the cheap end of the market stays contested.\n- The Android app no longer asks for any permission, internet included.",
-      "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.1.1/DeviceForge-0.1.1-ios-unsigned.ipa",
-      "size": 40319318,
-      "sha256": "6aeb7fdcf08af0f89b3525681ad93c1372c7a9851d72ebcf6cedb4d96097e52a",
+      "version": "0.2.0",
+      "versionDate": "2026-12-22T15:26:23Z",
+      "versionDescription": "The picture update: a new look, a real tutorial and an ending.\n\n- Everything has a picture now: parts, research, people, rivals, shops, events and buttons, all drawn\n  for this game. Every screen has its own colours and far fewer words. Tap a \"?\" for the details.\n- A hands-on lesson with Pip: place the last part of your first phone, switch it on, set the price,\n  launch it, read the reviews and answer your first deal. You can skip it, or play it again from\n  Settings.\n- Goals on the home screen, so there is always something to aim for.\n- A lively garage with your team at work, which changes as you move to bigger places.\n- 14 new events across 2000, 2001 and 2002, each with its own scene and choices.\n- An ending after 2002: your phones on a shelf, a grade and your toughest rival. Then keep playing or\n  start again. Your best phones stay on the title screen.\n- Fairer scores: $1 more or less no longer changes the review by a big step, and a giant body is no\n  longer a free win. In a game you already started, sales may shift a little.\n- A bulk order warns you when you will not have enough boxes.\n\nTip: start a new company to see the lesson.",
+      "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.2.0/DeviceForge-0.2.0-ios-unsigned.ipa",
+      "size": 56276084,
+      "sha256": "7b8778c732eec85c177a69756acfd1759da0fe8029f0e7ed6708117c777a337f",
       "minOSVersion": "16.0"
     }
   ],
