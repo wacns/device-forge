@@ -123,7 +123,8 @@ namespace DeviceForge.Core
             // A band the rival cannot build for (its best try is far below the band's medians) is
             // skipped for the next-best band it sells in: a premium house does not ship a 0.7 Flagship.
             // Nor one that would be poor value even at the lowest price of the top band, in the years when hardly anybody can build one.
-            bool cannot = bestD == null || !bestHits && bestQx < RivalMinQx || band == Band.Flagship && y < Drafting.OldPartsFrom && ValueAt(bestB, Market.Lo(band, y)) < RivalMinTopValue;
+            bool poorTop = bestD != null && !starting && band == Band.Flagship && y < Drafting.OldPartsFrom && ValueAt(bestB, Market.Lo(band, y)) < RivalMinTopValue;
+            bool cannot = bestD == null || !bestHits && bestQx < RivalMinQx || poorTop;
             if (cannot && cloneOf == null)
             {
                 bandScore[(int)band] = -1;
@@ -132,7 +133,7 @@ namespace DeviceForge.Core
                 if (next >= 0) { band = (Band)next; goto retry; }
             }
             if (bestD == null) return null;
-            if (cloneOf != null && bestQx < RivalMinQx) return null;
+            if (cloneOf != null && (bestQx < RivalMinQx || poorTop)) return null;
 
             // ---- price
             double price = bestB.UnitCost * def.Markup;
