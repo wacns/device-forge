@@ -90,18 +90,48 @@ namespace DeviceForge.Client
             }
             else
             {
-                PixelCanvas wide = pages > 1 ? new PixelCanvas(w * pages, h) : null;
-                for (int page = 0; page < pages; page++)
+                // Everything but the date is kept, so a new game month costs one upload and not a whole drawing.
+                string baseKey = p.Key + "x" + pages + "|" + ColorUtility.ToHtmlStringRGB(company) + "|" + b;
+                if (_basePx == null || _baseKey != baseKey)
                 {
-                    Wallpaper(c, p.Screen, company);
-                    if (page == 0) DrawSlabHome(c, p, company, b, dt); else DrawSlabApps(c, p, company);
-                    Panel(c, p.Screen);
-                    if (wide != null) for (int y = 0; y < h; y++) System.Array.Copy(c.Px, y * w, wide.Px, y * w * pages + page * w, w);
+                    var all = new Color[w * pages * h];
+                    for (int page = 0; page < pages; page++)
+                    {
+                        Wallpaper(c, p.Screen, company);
+                        if (page == 0) DrawSlabHome(c, p, company, b); else DrawSlabApps(c, p, company);
+                        Panel(c, p.Screen);
+                        for (int y = 0; y < h; y++) System.Array.Copy(c.Px, y * w, all, y * w * pages + page * w, w);
+                    }
+                    _basePx = all; _baseKey = baseKey;
                 }
-                (wide ?? c).Upload(tex, up, grid, falloff);
+                var wide = new PixelCanvas(w * pages, h);
+                System.Array.Copy(_basePx, wide.Px, _basePx.Length);
+                DrawDate(wide, p, w, dt);
+                wide.Upload(tex, up, grid, falloff);
             }
             Keep(key, tex);
             return tex;
+        }
+
+        private static Color[] _basePx;
+        private static string _baseKey = "";
+
+        /// <summary>The month and year, where each software keeps it (on the first page, w pixels wide).</summary>
+        private static void DrawDate(PixelCanvas c, PanelSpec p, float w, string date)
+        {
+            float u = w / 100f;
+            var ink = Color.white;
+            switch (Mathf.Clamp(p.Software, 1, 10))
+            {
+                case 6: c.StrokeCentered(w * 0.5f, 34 * u, date, 3.8f * u, 0.7f * u, ink, 0.9f); break;
+                case 7: c.Stroke(6 * u, 35 * u, date, 4 * u, 0.7f * u, ink, 0.9f); break;
+                case 8: c.Stroke(8 * u, 86 * u, date, 4.4f * u, 0.75f * u, ink, 0.85f); break;
+                case 9: c.StrokeCentered(w * 0.5f, 47 * u, date, 4.2f * u, 0.8f * u, ink, 0.85f); break;
+                case 10:
+                    var day = date.Split(' ');
+                    for (int k = 0; k < day.Length && k < 2; k++) c.Stroke(77 * u, (24 + k * 8) * u, day[k], 4.4f * u, 0.85f * u, ink, k == 0 ? 0.95f : 0.65f);
+                    break;
+            }
         }
 
         /// <summary>The dim clock that Living Glass keeps on while the phone sleeps.</summary>
@@ -284,7 +314,7 @@ namespace DeviceForge.Client
             for (int k = 0; k < 4; k++) c.RoundRect(r - (19 - k * 2.1f) * u, y + (3.3f - k * 1.1f) * u, 1.4f * u, (1.1f + k * 1.1f) * u, 0.5f * u, ink);
         }
 
-        private static void DrawSlabHome(PixelCanvas c, PanelSpec p, Color company, string brand, string date)
+        private static void DrawSlabHome(PixelCanvas c, PanelSpec p, Color company, string brand)
         {
             float w = c.W, h = c.H, u = w / 100f;
             bool light = p.Screen == 11;
@@ -338,7 +368,6 @@ namespace DeviceForge.Client
             {
                 // App Shop: clock on top, four small apps across with counters, dock and page dots.
                 c.StrokeCentered(w * 0.5f, 16 * u, Clock, 13 * u, 1.5f * u, ink);
-                c.StrokeCentered(w * 0.5f, 34 * u, date, 3.8f * u, 0.7f * u, ink, 0.9f);
                 AppGrid(c, u, 44 * u, h - 30 * u - foot, 16.5f, 5f, 0, true);
                 Dots(c, u, h - 26 * u - foot, 3, 0);
                 c.RoundRect(3 * u, h - 22 * u - foot, 94 * u, 20 * u, 5 * u, Color.white, null, 0.22f);
@@ -353,7 +382,6 @@ namespace DeviceForge.Client
                 // Cloud Keep: a flat mosaic, a photo and the weather among the apps.
                 float g = 2.4f * u, m = 4 * u, cell = (w - 2 * m - 3 * g) / 4f, step = cell + g;
                 c.Stroke(m + 2 * u, 15 * u, Clock, 15 * u, 1.3f * u, ink);
-                c.Stroke(m + 2 * u, 35 * u, date, 4 * u, 0.7f * u, ink, 0.9f);
                 float y = 45 * u;
                 Photo(c, m, y, cell * 2 + g, cell * 2 + g, 2 * u, company);
                 Flat(c, m + step * 2, y, cell, cell, u, 0, Pads[5]); Flat(c, m + step * 3, y, cell, cell, u, 2, Pads[3]);
@@ -372,7 +400,6 @@ namespace DeviceForge.Client
                 // Voice: a thin clock, round marks, and a line that listens.
                 c.Stroke(8 * u, 24 * u, "10", 25 * u, 1.5f * u, ink);
                 c.Stroke(8 * u, 54 * u, "08", 25 * u, 1.5f * u, Mix(company, Color.white, 0.35f));
-                c.Stroke(8 * u, 86 * u, date, 4.4f * u, 0.75f * u, ink, 0.85f);
                 float y = h - foot - 24 * u;
                 c.RoundRect(6 * u, y, 88 * u, 17 * u, 8.5f * u, Color.black, null, 0.55f);
                 c.Circle(14.5f * u, y + 8.5f * u, 5.6f * u, company);
@@ -393,7 +420,6 @@ namespace DeviceForge.Client
             {
                 // Private Mode: calm cards, a ring for the day, and a keyhole that says whose phone it is.
                 c.StrokeCentered(w * 0.5f, 20 * u, Clock, 21 * u, 2.6f * u, ink);
-                c.StrokeCentered(w * 0.5f, 47 * u, date, 4.2f * u, 0.8f * u, ink, 0.85f);
                 float y = 62 * u, card = 42 * u;
                 for (int k = 0; k < 2; k++) c.RoundRect((6 + k * 46) * u, y, card, card, 8 * u, Color.black, null, 0.5f);
                 c.RingLine(27 * u, y + 21 * u, 13 * u, 3.4f * u, Color.white, 0.2f);
@@ -414,8 +440,6 @@ namespace DeviceForge.Client
                 var strong = light ? C(0xFFFFFF) : Mix(company, Color.white, 0.72f);
                 c.Stroke(9 * u, 22 * u, "10", 34 * u, 5.2f * u, strong);
                 c.Stroke(9 * u, 64 * u, "08", 34 * u, 5.2f * u, light ? C(0x5A1840) : company);
-                var day = date.Split(' ');
-                for (int k = 0; k < day.Length && k < 2; k++) c.Stroke(77 * u, (24 + k * 8) * u, day[k], 4.4f * u, 0.85f * u, ink, k == 0 ? 0.95f : 0.65f);
                 float y = h - foot - 66 * u;
                 c.RoundRect(5 * u, y, 90 * u, 38 * u, 10 * u, C(0x0A0C18), null, 0.62f);
                 for (int k = 3; k >= 0; k--) c.Circle(20 * u, y + 19 * u, (5.5f + k * 1.9f) * u, Mix(Mix(company, C(0x36F0B0), k * 0.3f), Color.white, 0.5f - k * 0.12f), k == 0 ? 1f : 0.4f);

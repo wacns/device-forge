@@ -171,7 +171,7 @@ namespace DeviceForge.Client
                 {
                     float d = (x + (n - 1 - y)) / (2f * (n - 1));       // 0 at the top left
                     float band = Mathf.Exp(-(d - 0.42f) * (d - 0.42f) * 70f);
-                    float v = Mathf.Lerp(0.98f, 0.62f, d) + band * 0.16f;
+                    float v = Mathf.Lerp(1f, 0.74f, d) + band * 0.16f;
                     px[y * n + x] = new Color(Mathf.Clamp01(v), Mathf.Clamp01(v), Mathf.Clamp01(v + 0.02f), 1);
                 }
             _sheen = new Texture2D(n, n, TextureFormat.RGBA32, true) { name = "GlassSheen", wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave };

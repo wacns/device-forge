@@ -94,7 +94,7 @@ namespace DeviceForge.Client
             Add("2026_helper", 2026, helper, 5, 8, "Tinted metal, flat sides, northern light, bold clock, helper card, face bar; sleeps to a dim clock after 10 s");
             Add("2026_helper_front", 2026, helper, 5, 8, "Even thin border all round", 0);
             Add("2026_helper_back", 2026, helper, 5, 8, "Bright bar right across, three big lenses and a small eye, magnet ring round the mark", 155);
-            var xr = Add("2026_xray", 2026, helper, 5, 8, "Board 4 by 10, battery fills the free cells, nothing sticks out of the shell", -20);
+            var xr = Add("2026_xray", 2026, helper, 5, 8, "Board 4 by 10, battery is the largest free rectangle, nothing sticks out of the shell", -20);
             xr.XRay = true;
             var fold = Phone(4, 9, 11, 6.6, 75, 160, 7.5f, 9, 9, 8, At(cam, 0, 0, 3, 1), At(front, 3, 0), At(radio, 2, 1, 2, 2), At(soc, 0, 1, 2, 2), At(2, 2, 9, 2, 1));
             fold.Flash = true;

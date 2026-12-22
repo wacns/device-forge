@@ -27,8 +27,8 @@ namespace DeviceForge.Client
 
         private void UpdatePose(float dt)
         {
-            if (_live.Layout == null || !(_live.Layout.Fold || _live.Layout.Slider)) return;
             if (Spin) _facing = false;
+            if (_live.Layout == null || !(_live.Layout.Fold || _live.Layout.Slider)) return;
             _pose = Mathf.MoveTowards(_pose, PoseTarget, dt / (Tween.ReduceMotion ? 0.05f : 0.7f));
             ApplyPose(false);
         }

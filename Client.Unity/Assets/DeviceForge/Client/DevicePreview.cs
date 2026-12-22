@@ -197,7 +197,7 @@ namespace DeviceForge.Client
             _tierOverride = false;
             Shown = d;
             _brand = BrandOf(d);
-            ShowSpec(DeviceSpec.From(d), RivalShell(d, shell), company, () => Evaluate(d));
+            ShowSpec(DeviceSpec.From(d), RivalShell(d, shell), company, () => BoardFor(d));
             _shown = shell;
         }
 
@@ -251,6 +251,20 @@ namespace DeviceForge.Client
             set { _screenPower = Mathf.Clamp01(value); if (_powerStart < 0) ApplyIdleScreen(); }
         }
 
+        /// <summary>
+        /// The board for the x-ray. When the bench cannot answer for this shape (its grid is not the one the phone draws),
+        /// the board is worked out from the placed parts, so the x-ray never shows a board wider than the body.
+        /// </summary>
+        private static BenchResult BoardFor(Design d)
+        {
+            var spec = DeviceSpec.From(d);
+            var plan = DeviceLayout.From(spec);
+            bool known = true;
+            foreach (var p in d.Parts) known &= p.Kind >= 0 && p.Kind < Defs.Parts.Length;
+            var br = known ? Evaluate(d) : null;
+            return br != null && br.Cols == plan.Cols && br.Rows == plan.Rows ? br : DeviceGallery.Board(spec);
+        }
+
         private static BenchResult Evaluate(Design d)
         {
             try
@@ -302,7 +316,7 @@ namespace DeviceForge.Client
         public float Yaw { get { return _yaw; } }
 
         /// <summary>Sets the turntable angle (degrees, 0 = facing the camera). Auto-spin pauses for a moment.</summary>
-        public void SetYaw(float yaw) { _yaw = Mathf.Repeat(yaw + 180f, 360f) - 180f; _faceStart = -1; _holdUntil = Time.unscaledTime + 1.5f; }
+        public void SetYaw(float yaw) { _yaw = Mathf.Repeat(yaw + 180f, 360f) - 180f; _faceStart = -1; _facing = false; _holdUntil = Time.unscaledTime + 1.5f; }
 
         /// <summary>Turns the device by a delta (mouse drag on the Bench). Auto-spin pauses for a moment.</summary>
         public void AddYaw(float delta) { SetYaw(_yaw + delta); }
@@ -515,7 +529,7 @@ namespace DeviceForge.Client
                 // A new game, or a new company name or colour, re-dresses the device (unless a caller chose the colour).
                 bool auto = !_explicitCompany && !_tierOverride;
                 if (BrandOf(Shown) != _brand || (auto && CompanyColor(Shown) != _company)) Show(Shown, _shown, auto ? CompanyColor(Shown) : _company, _explicitCompany);
-                else if (date != _date) { _date = date; ApplyIdleScreen(); }
+                else if (date != _date && (_cam.enabled || !_everViewed)) { _date = date; ApplyIdleScreen(); }   // nobody looking: no redraw
             }
         }
 
