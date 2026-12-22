@@ -95,21 +95,33 @@ namespace DeviceForge.Client.UI
             _musicLevel = Mathf.Clamp01(v);
         }
 
-        /// <summary>Sets the player's 4-note chime (indices 0..7 into <see cref="ChimeNoteNames"/>) and re-renders it.</summary>
+        /// <summary>
+        /// Sets the company's 4-note chime (indices 0..7 into <see cref="ChimeNoteNames"/>) and re-renders it.
+        /// Null or empty brings the standard tune back.
+        /// </summary>
         public static void SetChime(int[] steps)
         {
-            if (steps == null || steps.Length < 4) return;
+            if (steps == null || steps.Length < 4) steps = DefaultChime;
             var s = new int[4];
             for (int i = 0; i < 4; i++) s[i] = Mathf.Clamp(steps[i], 0, ChimeNoteCount - 1);
             bool same = true;
             for (int i = 0; i < 4; i++) if (s[i] != _chime[i]) same = false;
-            if (same && _clips.ContainsKey("chime")) return;
+            if (same) return;   // rendered already, or on its way from the worker
             _chime = s;
             _chimeVersion++; // a chime still rendering on the worker is now stale and will be dropped
             if (_attached) Store("chime", RenderChime(s));
         }
 
         public static void SetChime(int a, int b, int c, int d) { SetChime(new[] { a, b, c, d }); }
+
+        /// <summary>One key of the chime, rendered the first time it is asked for (the chime editor warms all eight).</summary>
+        public static string Note(int step)
+        {
+            step = Mathf.Clamp(step, 0, ChimeNoteCount - 1);
+            string name = "note" + step;
+            if (_attached && !_clips.ContainsKey(name)) Store(name, RenderNote(step));
+            return name;
+        }
 
         /// <summary>Renders one named sound to mono samples at <see cref="Rate"/> (pure: no Unity calls).</summary>
         public static float[] RenderSamples(string name)
@@ -675,6 +687,15 @@ namespace DeviceForge.Client.UI
             }
             AddVerb(b, 0.26f, 1f, 0.8f, 0.45f);
             return Finish(b, 0.5f, 200f);
+        }
+
+        /// <summary>One chime note on its own, the same bell.</summary>
+        static float[] RenderNote(int step)
+        {
+            var b = Buf(1.3f);
+            Fm(b, ChimeHz[step], 0f, 0.9f, 0.45f, 3.5f, 2.4f, 0.16f, 2.756f, 0.14f, 0.0015f);
+            AddVerb(b, 0.2f, 0.8f, 0.8f, 0.45f);
+            return Finish(b, 0.45f, 150f);
         }
 
         /// <summary>error: a low double buzz, the second a semitone lower.</summary>

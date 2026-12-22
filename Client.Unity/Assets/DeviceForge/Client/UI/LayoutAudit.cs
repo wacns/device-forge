@@ -136,7 +136,7 @@ namespace DeviceForge.Client.UI
                 || e.ClassListContains("df-btn") || e.ClassListContains("df-tab") || e.ClassListContains("df-rail-btn") || e.ClassListContains("df-card--hover");
         }
 
-        private static readonly HashSet<string> OverlayNames = new HashSet<string> { "pip-layer", "tip", "toast-layer", "wire-strip", "research-drawer", "shelf-callout" };
+        private static readonly HashSet<string> OverlayNames = new HashSet<string> { "pip-layer", "tip", "toast-layer", "wire-strip", "resume-line", "bench-note", "research-drawer", "shelf-callout" };
 
         /// <summary>The floating layer an element belongs to (Pip, a tip, toasts, the wire strip), or null: layers float over content by design.</summary>
         private static VisualElement Overlay(VisualElement e)

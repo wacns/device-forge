@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using DeviceForge.Client.App;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
 using UnityEngine;
@@ -567,7 +568,8 @@ namespace DeviceForge.Client.Screens
     /// <summary>Small builders shared by the Reviews view and the reveal.</summary>
     public static class ReviewKit
     {
-        public static VisualElement CounterfactualRow(ReviewFacts.Counterfactual c)
+        /// <summary>One suggestion: what, what it costs, the score this phone would have had. extra: a second line; action: a button at the end.</summary>
+        public static VisualElement CounterfactualRow(ReviewFacts.Counterfactual c, string extra = null, Button action = null)
         {
             var row = new VisualElement();
             ReadOnlyRow(row);
@@ -578,12 +580,104 @@ namespace DeviceForge.Client.Screens
             col.style.marginLeft = 12; col.style.flexGrow = 1; col.style.flexShrink = 1;
             col.Add(Kit.Strong(c.Label, Theme.FsSmall));
             col.Add(Kit.Dim(c.Detail, Theme.FsTiny));
+            if (extra != null)
+            {
+                col.Add(Kit.Text(extra, Theme.FsTiny));
+                row.style.paddingTop = row.style.paddingBottom = 6;
+            }
             row.Add(col);
             var r = Kit.Display(c.NewR.ToString("0.0"), Theme.FsBig, Theme.RatingColor(c.NewR), true);
             r.style.marginLeft = 10;
             row.Add(r);
-            Kit.Tip(row, () => c.Why + "\nRe-run of the rating formula with only this change, against the market at launch.");
+            if (action != null)
+            {
+                action.style.flexShrink = 0; action.style.marginLeft = 12;
+                row.Add(action);
+            }
+            // beside a button only the words carry the tip: a tap on the button must not open it too
+            Kit.Tip(action != null ? col : row, () => c.Why + "\nRe-run of the rating formula with only this change, against the market at launch.");
             return row;
+        }
+
+        /// <summary>
+        /// Under the first fix, when the player can make it today: what this phone would have scored, what the same change would
+        /// score as the next phone (now, and once the same-band markdown is over, with its date), and the button that starts it.
+        /// Only the tap creates a design. beside: the button sits to the right of the text instead of under it.
+        /// </summary>
+        public static VisualElement TryRow(ReviewFacts f, ReviewFacts.Counterfactual c, Action close, bool beside)
+        {
+            var p = f.P;
+            var box = new VisualElement();
+            box.name = "cf-try-box";
+            box.style.flexDirection = beside ? FlexDirection.Row : FlexDirection.Column;
+            box.style.alignItems = beside ? Align.Center : Align.Stretch;
+            box.style.paddingLeft = 42; box.style.paddingRight = 12;   // under the row's title, past its arrow
+            box.style.paddingBottom = Theme.T.GapS; box.style.marginBottom = Theme.T.GapS;
+            box.style.borderBottomWidth = 1; box.style.borderBottomColor = Theme.Hairline;
+
+            var draft = SuccessorFlow.Draft(f.G, p);
+            var text = Kit.Col(4);
+            text.style.flexGrow = beside ? 1 : 0; text.style.flexShrink = 1; text.style.minWidth = 0;
+            BenchScreen.DraftFix fit;
+            var est = SuccessorFlow.Estimate(f.G, p, c, out fit);
+            string price = Game.Money(draft != null ? draft.PlannedPrice : p.Design.PlannedPrice);
+            string now = est.Now.ToString("0.0");
+            string scores = est.Waits
+                ? "about " + now + " now, " + est.Later.ToString("0.0") + " from " + SuccessorFlow.Month(est.LaterWeek) + ", when buyers are ready for another " + Defs.BandNames[(int)est.Band] + " phone. Both against today's rivals."
+                : "about " + now + ", against today's rivals.";
+            bool same = draft == null && !est.Waits && now == c.NewR.ToString("0.0");
+            if (!same) text.Add(Kit.Text("This phone would have scored " + c.NewR.ToString("0.0") + ".", Theme.FsSmall));
+            string next = same ? "Your next phone at " + price + " would score about " + now + " too, against today's rivals."
+                : draft == null ? "As your next phone at " + price + ": " + scores
+                : fit == BenchScreen.DraftFix.Has ? "Your " + draft.Name + " at " + price + " has this already: " + scores
+                : fit == BenchScreen.DraftFix.NoGain ? "It would not lift your " + draft.Name + " at " + price + ": " + scores
+                : "Your " + draft.Name + " at " + price + " with this change: " + scores;
+            var nl = Kit.Text(next, Theme.FsSmall);
+            nl.name = "cf-next";
+            text.Add(nl);
+            if (draft != null && fit == BenchScreen.DraftFix.Marked) text.Add(Kit.Dim("It opens as you left it. The change is only marked.", Theme.FsSmall));
+            Kit.Tip(text, () => NextTip(est));
+            box.Add(text);
+
+            var b = TryButton(p, c, close, draft != null ? "Open " + draft.Name : "Try it on the bench", Kit.BtnKind.Primary);
+            b.name = "cf-try";
+            b.style.flexShrink = 0;
+            if (beside) b.style.marginLeft = Theme.T.Gap;
+            else { b.style.marginTop = Theme.T.GapS; b.style.alignSelf = Align.FlexStart; }
+            box.Add(b);
+            return box;
+        }
+
+        private static Button TryButton(Product p, ReviewFacts.Counterfactual c, Action close, string text, Kit.BtnKind kind)
+        {
+            int id = p.Id;
+            return Kit.Button(text, () => { close?.Invoke(); SuccessorFlow.Start(id, c); }, kind);
+        }
+
+        /// <summary>A later fix the player can also make today: the same way onto the bench, with its two scores in one line.</summary>
+        public static VisualElement TryRowShort(ReviewFacts f, ReviewFacts.Counterfactual c, Action close)
+        {
+            var draft = SuccessorFlow.Draft(f.G, f.P);
+            BenchScreen.DraftFix fit;
+            var est = SuccessorFlow.Estimate(f.G, f.P, c, out fit);
+            if (fit != BenchScreen.DraftFix.Marked) return CounterfactualRow(c, fit == BenchScreen.DraftFix.Has ? draft.Name + " has this already." : "It would not lift " + draft.Name + " as it is now.");
+            string line = (draft != null ? draft.Name + " with it" : "Your next phone") + ": about " + est.Now.ToString("0.0")
+                + (est.Waits ? " now, " + est.Later.ToString("0.0") + " from " + SuccessorFlow.Month(est.LaterWeek) : "");
+            var b = TryButton(f.P, c, close, draft != null ? "Open" : "Try it", Kit.BtnKind.Normal);
+            b.name = "cf-try-more";
+            return CounterfactualRow(c, line, b);
+        }
+
+        /// <summary>Why the next phone scores differently from the one already launched.</summary>
+        private static string NextTip(SuccessorEstimate e)
+        {
+            var sb = new System.Text.StringBuilder("An estimate for a new phone with this change, against the phones on sale today. Rivals will have moved by the time it launches.");
+            var r = e.NowReview;
+            sb.Append("\nNewcomer bonus left: ").Append(ReviewFacts.Sg(r.Newcomer));
+            if (r.NoUpgrade < 0) sb.Append("\nNo real upgrade, under 10% better than the last one: ").Append(ReviewFacts.Sg(r.NoUpgrade));
+            if (r.Cooldown < 0) sb.Append("\nSoon after your last phone in this band: ").Append(ReviewFacts.Sg(r.Cooldown)).Append(" now, gone by ").Append(Game.DateString(e.LaterWeek));
+            sb.Append("\nThe soonest it could be on sale is ").Append(Game.DateString(e.EarliestWeek)).Append('.');
+            return sb.ToString();
         }
 
         public static VisualElement AxisRow(ReviewFacts f, int k)

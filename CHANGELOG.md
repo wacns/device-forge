@@ -3,6 +3,19 @@
 Each `## vX.Y.Z` entry becomes the notes of that release (tools/release_notes.py). Add the entry for
 the version in `VERSION` before running `python tools/release.py`.
 
+## v0.1.1
+
+- Undo on the Bench, and a Before button: hold it to see the design as it was when you opened it.
+- Battery cells you win back light up one by one, with a sound.
+- Reviews show which change would help most today. "Try it" opens your next phone with that change
+  made, and says what it would score and when to launch it.
+- The lab reminds you to start a successor when your best seller fades.
+- When a rival copies your phone, you see the two side by side and choose what to do.
+- Tap four keys to make your company's own boot chime.
+- The game reopens exactly where you left it, and falls back to its last good save if one is damaged.
+- Kobbel no longer cuts prices until it goes bankrupt, so the cheap end of the market stays contested.
+- The Android app no longer asks for any permission, internet included.
+
 ## v0.1.0
 
 The first version made for phones.

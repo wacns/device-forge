@@ -1,0 +1,230 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using DeviceForge.Client.Screens;
+using DeviceForge.Core;
+using UnityEngine;
+
+namespace DeviceForge.Client.App
+{
+    /// <summary>The last thing the player did, for the one line shown on reopening. Stored as a number: append only.</summary>
+    public enum LastAction { None, EditedDesign, StartedPrototype, OrderedBatch, SetPrice, CommittedLaunch, SetMarketing, StartedResearch, AnsweredDilemma }
+
+    /// <summary>
+    /// Where the player was when the app was last left: the screen, design, product and bench tab, plus the last action.
+    /// Phones kill background apps, so this is written together with the suspend save, to resume.json beside the saves
+    /// folder (a .json inside it would be listed as a save). It is only used when it matches the save it was written with.
+    /// </summary>
+    [Serializable]
+    public sealed class ResumeState
+    {
+        public const int CurrentVersion = 1;
+
+        public int Version = CurrentVersion;
+        public ulong Seed;
+        public int Week = -1;
+        public int Screen;               // ScreenId
+        public int DesignId = -1;
+        public int ProductId = -1;
+        public int BenchTab;
+        public int LastAction;           // App.LastAction
+        public int LastActionId = -1;    // design, product, or track * 16 + tier
+        public int LastActionWeek = -1;
+
+        /// <summary>Scripted runs write somewhere else (null: persistentDataPath).</summary>
+        public static string OverrideDir;
+        private static string FilePath { get { return Path.Combine(OverrideDir ?? Application.persistentDataPath, "resume.json"); } }
+
+        // ---------------------------------------------------------------- write and read
+
+        /// <summary>Stores where the player is. Call it after the suspend save, so week and seed match that save.</summary>
+        public static void Write(Shell shell)
+        {
+            var g = Session.G;
+            if (g == null || shell == null) return;
+            try
+            {
+                Watch();
+                var bench = shell.ScreenOf(ScreenId.Bench) as BenchScreen;
+                var r = new ResumeState
+                {
+                    Seed = g.S.Seed, Week = g.S.Week, Screen = (int)shell.Current,
+                    DesignId = Session.SelectedDesignId, ProductId = Session.SelectedProductId,
+                    BenchTab = bench != null ? bench.ResumeTab : 0,
+                    LastAction = (int)_action, LastActionId = _actionId, LastActionWeek = _actionWeek,
+                };
+                string path = FilePath;
+                File.WriteAllText(path + ".tmp", JsonUtility.ToJson(r));
+                Session.Promote(path + ".tmp", path);
+            }
+            catch (Exception e) { Debug.LogWarning("Resume state not saved: " + e.Message); }
+        }
+
+        /// <summary>The stored state if it belongs to the running game (same version, seed and week), else null.</summary>
+        public static ResumeState Read()
+        {
+            var g = Session.G;
+            if (g == null) return null;
+            try
+            {
+                if (!File.Exists(FilePath)) return null;
+                var r = JsonUtility.FromJson<ResumeState>(File.ReadAllText(FilePath));
+                if (r == null || r.Version != CurrentVersion || r.Seed != g.S.Seed || r.Week != g.S.Week) return null;
+                return r;
+            }
+            catch (Exception e) { Debug.LogWarning("Resume state not read: " + e.Message); return null; }
+        }
+
+        /// <summary>
+        /// Opens the screen, design, product and bench tab the player left. False (and nothing changed) when there is no
+        /// matching state, or the design or product it names is gone. The game stays paused.
+        /// </summary>
+        public static bool Apply(Shell shell)
+        {
+            var g = Session.G;
+            var r = Read();
+            if (r == null || g.S.Bankrupt || !Enum.IsDefined(typeof(ScreenId), r.Screen)) return false;
+            if (r.DesignId >= 0 && g.DesignById(r.DesignId) == null) return false;
+            if (r.ProductId >= 0 && g.ProductById(r.ProductId) == null) return false;
+            Session.SelectedDesignId = r.DesignId;
+            Session.SelectedProductId = r.ProductId;
+            Rebase(g);
+            _action = Enum.IsDefined(typeof(LastAction), r.LastAction) ? (LastAction)r.LastAction : App.LastAction.None;
+            _actionId = r.LastActionId;
+            _actionWeek = r.LastActionWeek;
+            shell.Show((ScreenId)r.Screen);
+            var bench = shell.CurrentScreen as BenchScreen;
+            if (bench != null)
+            {
+                bench.ResumeTab = r.BenchTab;
+                // the first layout pass may rebuild the bench for its real size, on its first tab
+                shell.Root.schedule.Execute(() => { if (shell.CurrentScreen == bench && shell.ResumeLineOpen) bench.ResumeTab = r.BenchTab; }).StartingIn(250);
+            }
+            shell.ShowResumeLine(r.Line(g));
+            return true;
+        }
+
+        /// <summary>One line about the last action, or null. Only facts: never how long the player was away or what they meant to do.</summary>
+        public string Line(Game g)
+        {
+            bool fresh = LastActionWeek == g.S.Week;
+            string pre = fresh ? "You had just " : "Last thing you did: ";
+            var a = (LastAction)LastAction;
+            var d = a == App.LastAction.EditedDesign ? g.DesignById(LastActionId) : null;
+            var p = a != App.LastAction.EditedDesign && LastActionId >= 0 ? g.ProductById(LastActionId) : null;
+            switch (a)
+            {
+                case App.LastAction.EditedDesign:
+                    if (d != null) return fresh ? "You were working on " + d.Name + "." : pre + "changed " + d.Name + " on the bench.";
+                    break;
+                case App.LastAction.StartedPrototype: if (p != null) return pre + "started the " + p.Name + " prototype."; break;
+                case App.LastAction.OrderedBatch: if (p != null) return pre + "ordered a batch of " + p.Name + "."; break;
+                case App.LastAction.SetPrice: if (p != null) return pre + "set the price of " + p.Name + "."; break;
+                case App.LastAction.CommittedLaunch: if (p != null) return pre + "committed the launch of " + p.Name + "."; break;
+                case App.LastAction.SetMarketing: if (p != null) return pre + "set the marketing of " + p.Name + "."; break;
+                case App.LastAction.StartedResearch:
+                    int track = LastActionId / 16;
+                    if (LastActionId >= 0 && track < Defs.Tracks.Length) return pre + "started " + Defs.Tracks[track].Name + " research.";
+                    break;
+                case App.LastAction.AnsweredDilemma: return pre + "answered a dilemma.";
+            }
+            if (Screen == (int)ScreenId.Bench)
+            {
+                var open = g.DesignById(DesignId);
+                if (open != null) return "You had " + open.Name + " open on the bench.";
+            }
+            return null;
+        }
+
+        // ---------------------------------------------------------------- the last action
+        // Every verb ends in Session.Changed(), so the last action is read from what changed in the game since the call
+        // before it. The screens need no hooks, and an action that was refused never counts.
+
+        private static LastAction _action;
+        private static int _actionId = -1, _actionWeek = -1;
+        private static Game _seen;
+        private static int _seenWeek;
+        private static readonly Dictionary<int, long> Designs = new Dictionary<int, long>();
+        private static readonly Dictionary<int, ProductMark> Marks = new Dictionary<int, ProductMark>();
+        private static readonly List<int> Bays = new List<int>();
+        private static int _dilemmas;
+
+        private struct ProductMark { public double Price, Marketing; public int Batches; public bool Committed; }
+
+        [AppInit]
+        private static void Init(Shell shell) { Session.OnChanged += Watch; }
+
+        /// <summary>Compares the game with the last look and notes the newest player action.</summary>
+        public static void Watch()
+        {
+            var g = Session.G;
+            if (g == null) return;
+            if (g != _seen)
+            {
+                _action = App.LastAction.None; _actionId = -1; _actionWeek = -1;
+                Rebase(g);
+                return;
+            }
+            // bench edits do not announce themselves, and the simulation never touches a design: they count at any time
+            foreach (var d in g.S.Designs)
+            {
+                long was;
+                if (d.Owner < 0 && (!Designs.TryGetValue(d.Id, out was) || was != Hash(d))) Note(App.LastAction.EditedDesign, d.Id);
+            }
+            if (g.S.Week == _seenWeek)   // after a week has run, stock and prices also move without the player
+            {
+                foreach (var p in g.S.Products)
+                {
+                    if (p.Owner >= 0) continue;
+                    ProductMark m;
+                    if (!Marks.TryGetValue(p.Id, out m)) { Note(App.LastAction.StartedPrototype, p.Id); continue; }
+                    if (p.LaunchCommitted && !m.Committed) Note(App.LastAction.CommittedLaunch, p.Id);
+                    else if (p.Batches.Count > m.Batches) Note(App.LastAction.OrderedBatch, p.Id);
+                    else if (p.Price != m.Price) Note(App.LastAction.SetPrice, p.Id);
+                    else if (p.Marketing != m.Marketing) Note(App.LastAction.SetMarketing, p.Id);
+                }
+                for (int i = 0; i < g.S.Bays.Count; i++)
+                {
+                    int key = BayKey(g.S.Bays[i]);
+                    if (key >= 0 && (i >= Bays.Count || Bays[i] != key)) Note(App.LastAction.StartedResearch, key);
+                }
+                if (g.S.Dilemmas.Count < _dilemmas) Note(App.LastAction.AnsweredDilemma, -1);
+            }
+            Rebase(g);
+        }
+
+        private static void Note(LastAction a, int id) { _action = a; _actionId = id; _actionWeek = Session.G.S.Week; }
+
+        private static int BayKey(Bay b) { return b.Track < 0 ? -1 : b.Track * 16 + b.Tier; }
+
+        private static void Rebase(Game g)
+        {
+            _seen = g;
+            _seenWeek = g.S.Week;
+            _dilemmas = g.S.Dilemmas.Count;
+            Designs.Clear();
+            foreach (var d in g.S.Designs) if (d.Owner < 0) Designs[d.Id] = Hash(d);
+            Marks.Clear();
+            foreach (var p in g.S.Products)
+                if (p.Owner < 0) Marks[p.Id] = new ProductMark { Price = p.Price, Marketing = p.Marketing, Batches = p.Batches.Count, Committed = p.LaunchCommitted };
+            Bays.Clear();
+            foreach (var b in g.S.Bays) Bays.Add(BayKey(b));
+        }
+
+        private static long Hash(Design d)
+        {
+            unchecked
+            {
+                long h = 17;
+                h = h * 31 + (d.Name ?? "").GetHashCode();
+                h = h * 31 + d.W.GetHashCode(); h = h * 31 + d.H.GetHashCode(); h = h * 31 + d.T.GetHashCode();
+                h = h * 31 + d.Input; h = h * 31 + d.BatteryX; h = h * 31 + d.BatteryY;
+                h = h * 31 + d.Diagonal.GetHashCode(); h = h * 31 + d.Clock.GetHashCode(); h = h * 31 + d.PlannedPrice.GetHashCode();
+                h = h * 31 + d.SocTier; h = h * 31 + d.RadioTier; h = h * 31 + d.DisplayTier; h = h * 31 + d.CellsTier;
+                h = h * 31 + d.ShellColor;
+                foreach (var p in d.Parts) { h = h * 31 + p.Kind; h = h * 31 + p.X; h = h * 31 + p.Y; h = h * 31 + p.W; h = h * 31 + p.H; }
+                return h;
+            }
+        }
+    }
+}

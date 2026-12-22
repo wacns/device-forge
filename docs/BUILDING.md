@@ -14,6 +14,8 @@ Client.Unity/Assets/DeviceForge/
     App/Session.cs    the running Game, speeds, auto-pause, saves, cross-screen selection
     App/Shell.cs      rail, top bar, ticker, router, modals, toasts; base class Instrument (a screen)
     App/Flows.cs      events -> toasts; menu, new game, save/load, settings. Flows.Handlers[EventKind] overrides.
+                      Flows.WhenClear(shell, action) queues a card until no sheet or set piece is open
+    App/ResumeState.cs  the screen, design, product and bench tab to reopen (resume.json, beside saves/)
     App/AppInit.cs    [AppInit] static void X(Shell) methods run once at startup: register handlers from your own file
     UI/Theme.cs       design tokens (colours, sizes). Every colour comes from here.
     UI/Kit.cs         element builders (partial: add Kit.YourThing.cs files, never edit Kit.cs)
@@ -54,7 +56,7 @@ Client.Unity/Assets/DeviceForge/
   Elements with their own click use `Kit.Click(e, action)` or `Kit.Hit(e)` so a tap does not also open the tip; a tip on a
   container that holds buttons opens when those buttons are tapped, so attach tips to whole rows or cards instead.
   Bench widgets: `Kit.BenchTapTip`, `Kit.BenchTabs`. Every mouse or keyboard action (hover preview, right-click, Del,
-  hotkeys) needs an on-screen control; Android Back goes through `Shell.Back()` (LAYOUT §5.6).
+  hotkeys) needs an on-screen control; `Kit.Haptic(HapticKind)` is felt on Android only; Android Back goes through `Shell.Back()` (LAYOUT §5.6).
 - **Original**: no names, text, layouts or art from other games. Fictional brands only.
 - **Local only**: no network calls, no accounts.
 - Unity's C# is version 9: no file-scoped namespaces, no records with `init`-only quirks, no raw string literals.
@@ -69,4 +71,6 @@ Client.Unity/Assets/DeviceForge/
   for more, `-SkipBuild` to reuse the player). Look at every PNG and at `layout` / `layoutCounts` / `layoutViolations`
   in each `smoke_result.json` (R5 = something off screen fails the run). `-Args '-only','Bench'` limits the shots to one screen.
   The smoke also shoots the Compact tabs (Bench, Company, Finance, Market) and Bench states as `state_*`.
+- Saves and resume: `pwsh tools/kill-test.ps1` kills the built player at many points, also in the middle of saving, and checks
+  what the next normal start brings back (`Logs/kill`). Its files stay out of the player's own save folder.
 - Android: `pwsh tools/android.ps1` builds the APK and, with a device on adb, installs it and runs the same smoke.

@@ -43,6 +43,7 @@ namespace DeviceForge.Client
                 SmokeRunner.EnableHeadlessHudIfNoDisplay(Document.panelSettings);
                 Session.OverrideSaveDir = System.IO.Path.Combine(SmokeDir, "saves");
             }
+            string killTest = SmokeDir == null ? KillTest.Prepare(Document.panelSettings) : null;   // tools/kill-test.ps1 only
             var root = Document.rootVisualElement;
             Layout.Track(root);
             root.styleSheets.Add(Style);
@@ -71,10 +72,14 @@ namespace DeviceForge.Client
             Session.OnWeek += OnWeek;
             Session.Hold = () => Shell.ModalOpen;
 
-            if (SmokeDir == null && !Session.Load("auto_latest")) Flows.OpenNewGame(Shell, true);
-            else if (SmokeDir != null) Session.NewGame(42, "Pip & Co.", 0);
-            Shell.Show(ScreenId.Home);
+            if (SmokeDir != null) ResumeState.OverrideDir = SmokeDir;
+            bool loaded = SmokeDir == null && Session.LoadLatest();
+            if (SmokeDir != null) Session.NewGame(42, "Pip & Co.", 0);
+            else if (!loaded) Flows.OpenNewGame(Shell, true);
+            // back where the player left, or the Lab when nothing (or nothing that matches this save) was stored
+            if (!loaded || !ResumeState.Apply(Shell)) Shell.Show(ScreenId.Home);
             Shell.RefreshAll();
+            if (loaded && Session.LoadedFallback) Shell.Toast(Session.FallbackNote, Theme.Lime, IconKind.Save);
             if (SmokeDir == null && Session.G != null && Session.G.S.Bankrupt) Flows.OpenBankrupt(Shell);   // the app was closed on the post-mortem
 
             if (SmokeDir != null)
@@ -82,6 +87,7 @@ namespace DeviceForge.Client
                 var runner = gameObject.AddComponent<SmokeRunner>();
                 runner.OutputDir = SmokeDir;
             }
+            KillTest.Attach(gameObject, killTest);
         }
 
         /// <summary>Screens are found by name so a screen file can be added without touching this one.</summary>
@@ -106,6 +112,7 @@ namespace DeviceForge.Client
             Tween.Update();
             Session.Update(Time.unscaledDeltaTime);
             Shell?.CurrentScreen?.Update();
+            if (Shell != null) Flows.PumpCards(Shell);
             HandleKeys();
         }
 
@@ -113,6 +120,7 @@ namespace DeviceForge.Client
         {
             var kb = Keyboard.current;
             if (kb == null || Shell == null) return;
+            if (kb.anyKey.wasPressedThisFrame) Shell.HideResumeLine();
             if (Document.rootVisualElement.panel?.focusController?.focusedElement is TextField) return;
             if (kb.escapeKey.wasPressedThisFrame) Back();
             if (Shell.ModalOpen) return;
@@ -138,7 +146,7 @@ namespace DeviceForge.Client
 
         private void OnApplicationQuit()
         {
-            if (Session.G != null && SmokeDir == null) Session.Save("auto_latest");
+            if (Session.G != null && SmokeDir == null && Session.Save("auto_latest")) ResumeState.Write(Shell);
         }
 
         // Mobile OSes kill backgrounded apps without a quit message: save whenever the app is suspended or loses focus.
@@ -157,7 +165,7 @@ namespace DeviceForge.Client
             if (SmokeDir != null) return;
             PlayerPrefs.Save();
             if (Session.G == null) return;
-            Session.SaveOnSuspend("auto_latest");
+            if (Session.SaveOnSuspend("auto_latest")) ResumeState.Write(Shell);
         }
 
         public static string Arg(string name)

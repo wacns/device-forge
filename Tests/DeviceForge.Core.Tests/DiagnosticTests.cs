@@ -78,6 +78,47 @@ namespace DeviceForge.Core.Tests
             }
         }
 
+        /// <summary>Kobbel's price reactions (S2: is there room left above the floor?) and rival bankruptcies, per game, at HARNESS_SEEDS (default 200).</summary>
+        [Fact]
+        public void DiagnosticRivalReactions()
+        {
+            if (!On) return;
+            int n;
+            if (!int.TryParse(Environment.GetEnvironmentVariable("HARNESS_SEEDS"), out n) || n <= 0) n = 200;
+            Defs.TiersOf(TrackId.Silicon);
+            foreach (var kind in new[] { BotKind.Greedy, BotKind.Random })
+            {
+                int events = 0, cuts = 0, wars = 0, notCheaper = 0, games = 0; var gone = new int[3]; double cutShare = 0;
+                var gate = new object();
+                System.Threading.Tasks.Parallel.For(0, n, i =>
+                {
+                    ulong seed = 1000 + (ulong)i;
+                    var g = Game.NewGame(seed);
+                    var bot = new Bot(g, BotPolicy.For(kind), seed);
+                    int ev = 0, cu = 0, wa = 0, up = 0; double sh = 0;
+                    for (int w = 0; w < Runner.SliceWeeks && !g.S.Bankrupt; w++)
+                    {
+                        bot.Week();
+                        var before = g.S.Products.Where(p => p.Owner == 0).ToDictionary(p => p.Id, p => p.Price);
+                        g.Tick();
+                        foreach (var e in g.Events)
+                        {
+                            if (e.Kind != EventKind.RivalReaction || e.Rival != 0) continue;
+                            ev++;
+                            double was;
+                            if (e.ProductId < 0 || !before.TryGetValue(e.ProductId, out was)) continue;
+                            if (e.Text.Contains("price war")) wa++; else cu++;
+                            double now = g.ProductById(e.ProductId).Price;
+                            sh += 1 - now / was;
+                            if (now > was - 0.5) up++;
+                        }
+                    }
+                    lock (gate) { events += ev; cuts += cu; wars += wa; notCheaper += up; cutShare += sh; if (ev > 0) games++; for (int r = 0; r < 3; r++) if (g.S.Rivals[r].Bankrupt) gone[r]++; }
+                });
+                _out.WriteLine(kind + ", " + n + " seeds: Kobbel reactions " + (events / (double)n).ToString("0.00") + " a game in " + games + " games (cuts " + (cuts / (double)n).ToString("0.00") + ", price wars " + (wars / (double)n).ToString("0.00") + "), average cut " + (100 * cutShare / Math.Max(1, cuts + wars)).ToString("0.0") + "%, not cheaper " + notCheaper + "; bankrupt K / V / E " + gone[0] + " / " + gone[1] + " / " + gone[2]);
+            }
+        }
+
         /// <summary>The T3 ceiling: the best rating a quality-seeking design reaches at x = 1.1 and at ref, by year.</summary>
         [Fact]
         public void DiagnosticRatingCeiling()

@@ -34,7 +34,7 @@ namespace DeviceForge.Client.Screens
             bool sheet = shell.IsSheet(1760);
             bool tabs = ProductsUi.TabbedSheet(shell, 1760);
             if (f == null) root.Add(NotYet(g, p, close, sheet));
-            else if (sheet) root.Add(BuildSheet(g, f, tabs));
+            else if (sheet) root.Add(BuildSheet(g, f, tabs, close));
             else root.Add(Build(g, f, close));
             if (sheet)
             {
@@ -174,18 +174,12 @@ namespace DeviceForge.Client.Screens
             wfPanel.style.flexGrow = 1;
             var wf = new ReviewWaterfall(f, 330);
             wfPanel.Add(wf);
-            wfPanel.Add(Kit.Dim("Hover a bar for its cause lines. Teal raises the rating, red lowers it.", Theme.FsTiny));
+            wfPanel.Add(Kit.Dim((Layout.Touch ? "Tap a bar for its cause lines." : "Hover a bar for its cause lines.") + " Teal raises the rating, red lowers it.", Theme.FsTiny));
             mid.Add(wfPanel);
 
             var side = Kit.Col(Theme.Gap);
             side.style.width = 520;
-            var cfPanel = ReviewKit.Panel("What would have moved it");
-            var cfs = p.Owner < 0 ? f.Counterfactuals(3) : new System.Collections.Generic.List<ReviewFacts.Counterfactual>();
-            if (cfs.Count == 0)
-                cfPanel.Add(Kit.Dim(p.Owner < 0 ? "No single change found that lifts it by 0.05 or more. The design is near its best for this price." : "Counterfactuals are worked out for your own devices.", Theme.FsSmall));
-            foreach (var c in cfs) cfPanel.Add(ReviewKit.CounterfactualRow(c));
-            if (cfs.Count > 0) cfPanel.Add(Kit.Dim("Ranked by rating gained per dollar of unit cost (or revenue per unit for price cuts).", Theme.FsTiny));
-            side.Add(cfPanel);
+            side.Add(CounterfactualPanel(f, close, false));
             var axPanel = ReviewKit.Panel("Against the " + f.BandName + " median at launch");
             for (int k = 0; k < 5; k++) axPanel.Add(ReviewKit.AxisRow(f, k));
             side.Add(axPanel);
@@ -222,7 +216,7 @@ namespace DeviceForge.Client.Screens
         /// Shelf. Otherwise today's layout without the inner scroll (the sheet scrolls): ring 260 + 3 paper cards, then the
         /// waterfall beside the side lists, then the shelf.
         /// </summary>
-        private static VisualElement BuildSheet(Game g, ReviewFacts f, bool tabs)
+        private static VisualElement BuildSheet(Game g, ReviewFacts f, bool tabs, Action close)
         {
             var p = f.P;
             var rv = f.Rv;
@@ -267,7 +261,7 @@ namespace DeviceForge.Client.Screens
                 float h = Mathf.Clamp(Layout.Safe.height - 225, 130, 300);
                 var wfp = WaterfallPanel(f, h, out wf);
                 panes.Add(wfp);
-                panes.Add(CounterfactualPanel(f));
+                panes.Add(CounterfactualPanel(f, close, Layout.Safe.width >= 700));
                 panes.Add(AxisPanel(f));
                 panes.Add(ShelfPanel(g, f, Mathf.Clamp(Layout.Safe.height - 230, 160, 330)));
                 outer.Add(panes.Host);
@@ -285,7 +279,7 @@ namespace DeviceForge.Client.Screens
                 mid.Add(wfp);
                 var side = Kit.Col(gap);
                 side.style.width = 420; side.style.flexShrink = 0;
-                side.Add(CounterfactualPanel(f));
+                side.Add(CounterfactualPanel(f, close, false));
                 side.Add(AxisPanel(f));
                 mid.Add(side);
                 outer.Add(mid);
@@ -360,20 +354,24 @@ namespace DeviceForge.Client.Screens
             return wfPanel;
         }
 
-        private static VisualElement CounterfactualPanel(ReviewFacts f)
+        /// <summary>The suggestions. Each one the player can make today opens on the bench; the first of them explains its scores.</summary>
+        private static VisualElement CounterfactualPanel(ReviewFacts f, Action close, bool beside)
         {
             var p = f.P;
-            var cfPanel = ReviewKit.Panel("What would have moved it", 16);
+            var cfPanel = ReviewKit.Panel("What would have moved it", Layout.Wide ? 20 : 16);
+            cfPanel.name = "review-moves";
             var cfs = p.Owner < 0 ? f.Counterfactuals(3) : new System.Collections.Generic.List<ReviewFacts.Counterfactual>();
             if (cfs.Count == 0)
                 cfPanel.Add(Kit.Dim(p.Owner < 0 ? "No single change found that lifts it by 0.05 or more. The design is near its best for this price." : "Counterfactuals are worked out for your own devices.", Theme.FsSmall));
-            foreach (var c in cfs)
+            for (int i = 0; i < cfs.Count; i++)
             {
-                var row = ReviewKit.CounterfactualRow(c);
+                bool lead = i == 0 && cfs[i].Free;
+                var row = !lead && cfs[i].OnBench ? ReviewKit.TryRowShort(f, cfs[i], close) : ReviewKit.CounterfactualRow(cfs[i]);
                 row.style.minHeight = Layout.Wide ? 0 : 56;
                 cfPanel.Add(row);
+                if (lead) cfPanel.Add(ReviewKit.TryRow(f, cfs[i], close, beside));
             }
-            if (cfs.Count > 0) cfPanel.Add(Kit.Dim("Ranked by rating gained per dollar of unit cost (or revenue per unit for price cuts).", Theme.FsTiny));
+            if (cfs.Count > 0) cfPanel.Add(Kit.Dim(cfs[0].Free && !cfs[cfs.Count - 1].Free ? "What you can change today first, then best value for money." : "Best value for money first.", Theme.FsTiny));
             return cfPanel;
         }
 

@@ -380,12 +380,23 @@ namespace DeviceForge.Client.Screens
 
             var right = Kit.Col(6);
             right.style.alignItems = Align.FlexEnd;
+            right.style.flexShrink = 0;
             var price = Kit.Display(DealText.Price(o, o.LastCounter) + (DealText.PerUnit(o) ? "/u" : ""), Theme.Fs, Theme.Text, true);
             if (tipsHere) Kit.Tip(price, () => (o.Round > 0 ? "Their latest counter" : "Their opening") + ": " + DealText.Price(o, o.LastCounter) + (DealText.PerUnit(o) ? " a unit for " + Game.Units(DealText.DealUnits(o)) + " units (" + Game.Money(DealText.Total(o, o.LastCounter)) + ")." : " for " + o.Units + "% of the company."));
             right.Add(price);
             int left = DealText.WeeksLeft(o.Deadline, G.S.Week);
             var fr = Kit.Row(6);
             var fuse = new DealFuse(Narrow ? 56 : 96, 18);
+            // the pips stop before the fuse: beside a long tag they get narrower, and only go when that is not enough
+            // (the open offer shows the relationship too)
+            mid.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                float over = tags.worldBound.xMin + t.layout.width + 8 + pips.layout.width - mid.worldBound.xMax;
+                if (pips.style.display == DisplayStyle.None || pips.layout.width < 1 || over <= 0.5f) return;
+                float w = pips[0].layout.width - (over + 4) / 6;
+                if (w < 5) { pips.style.display = DisplayStyle.None; return; }
+                for (int i = 0; i < pips.childCount; i++) if (i != 3) pips[i].style.width = w;   // 3: the centre tick
+            });
             fuse.Set(DealText.FuseFraction(o.CreatedWeek, o.Deadline, G.S.Week), left <= 0);
             fr.Add(fuse);
             fr.Add(Kit.Display(DealText.ShortLeft(left), Theme.FsTiny, left <= 0 ? Theme.Red : Theme.TextDim));

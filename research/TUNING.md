@@ -1,5 +1,54 @@
 # SOLDERLINE balance tuning (M1 slice, 2000–2002)
 
+## Rival price floor 1.15 → 1.34 (after v0.1.0)
+
+Rivals keep 75% of the price, so they break even at cost / 0.75 = 1.333 × cost. The old floor of 1.15 × cost let a rival
+sell at a loss, and Kobbel went bankrupt in most games. `Defs.RivalPriceFloor` = 1.34 now applies to a rival's launch
+price, Kobbel's reaction cut and his price war. Prices already on sale in an old save stay until the next cut.
+
+"After" is 1,000 seeds per bot (seeds 1000–1999, 100 opening seeds). "Before" is the round 2 table below for T1–T13, and
+a 1,000-seed `DiagnosticRivalReactions` run on v0.1.0 for the Kobbel rows.
+
+| Target | Before (1.15) | After (1.34) | Status |
+|---|---|---|---|
+| Kobbel bankrupt by end 2002, greedy / random bot | 75% / 34% | **0% / 0%** | the aim of the change |
+| T1 rival launch median | V 5.68, M 5.62, F 5.64 | V 5.60, M 5.69, F 5.64 | pass |
+| T2 junk | 2.27 | 2.27 | pass |
+| T3 greedy median / p90 | 6.98 / 7.46 | 7.00 / 7.45 | median passes, p90 misses as before |
+| T4 Pip 1 | 5.90, $65.36 | 5.90, $65.36 | pass |
+| T5 bankrupt: careless / greedy / cautious / random | 23% / 0% / 0% / 25% | 27% / 0% / 0% / 23% | pass (95% CI: careless 24.0–29.4%, random 20.6–25.8%) |
+| T6 | 99% | 99% | pass |
+| T7 guided opening | $474k @ wk 9 / wk 22 / $3.63M (56% all ok) | $476k @ wk 9 / wk 21 / $3.66M (59%) | pass |
+| §12.2c careless opening | −$436k, 0% bankrupt | −$435k, 0% bankrupt | pass |
+| T9 | 0 / 0 / 0 | 0 / 0 / 0 | pass |
+| T10 peak week | 17 | 16 | pass |
+| T12a weeks per offer | 16.9 | 15.6 | misses as before |
+| T12b accept-all minus judge-each | −$3.45M, t −19.6 | −$3.58M, t −21.0 | pass |
+| T13 best bot / median | 1.28 × | 1.25 × | pass |
+
+Median net worth at the end of 2002: greedy $17.1M, cautious $9.7M, careless $20.1M, focused $21.5M, random $1.3M,
+accept-all $15.4M, judge-each $19.0M. The sensible bots end a little lower than before because Kobbel stays in the market.
+
+**Kobbel's price reactions still appear** (1,000 seeds, per game, bankruptcy notices not counted):
+
+| Bot | Cuts before → after | Average cut before → after |
+|---|---|---|
+| greedy | 0.19 → 0.26 | 12.0% → 12.0% |
+| random | 0.20 → 0.22 | 9.8% → 10.7% |
+
+They were rare before and are slightly more common now, because he lives to make them.
+
+**Two small corrections came with it.**
+
+- At the higher floor, a price war could "drop" a phone to the same or a higher price (3 times in 200 random-bot games).
+  Kobbel now starts one only when he can really go lower.
+- The ticker names the real size of his cut instead of always "12%".
+
+A 200-seed run gave the same Kobbel cuts and bankruptcies with and without these.
+
+Tests: `SuccessorTests.NoRivalPhoneIsEverSoldUnderBreakEven` (20 seeds, 156 weeks) and `KobbelCallsAPriceWarOnlyWhenHeCanCut`.
+GAME_DESIGN §7.5 still says 1.15 and needs the owner's edit.
+
 ## Round 2 (after the M1 slice build): summary
 
 Before and after, both at **1,000 seeds per bot** (seeds 1000–1999, 100 opening seeds). "Before" is commit 4e015a8.
@@ -104,7 +153,8 @@ Nothing reaches 10.
 - `DiagnosticTests.cs` holds print-only diagnostics, skipped unless `HARNESS_DIAG=1`:
   - offer triggers (T12a);
   - rating ceiling (T3);
-  - bankruptcy with confidence intervals (T5; honours `HARNESS_SEEDS`).
+  - bankruptcy with confidence intervals (T5; honours `HARNESS_SEEDS`);
+  - Kobbel's price reactions and rival bankruptcies (added with the price floor; honours `HARNESS_SEEDS`).
 
 ---
 

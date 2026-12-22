@@ -280,11 +280,23 @@ namespace DeviceForge.Client.Screens
             public string Why;        // hover text
             public double NewR, Delta, Dollars;
             public double Score;      // rank: rating gain per dollar
+            public bool NeedsResearch;        // a tier the company has not researched yet
+            /// <summary>Makes this change on a copy of the phone (null for price and timing rows, which are not bench changes).</summary>
+            public Action<Design> Apply;
+            internal string Family;           // rows of one family are steps of the same idea: only the best is listed
+            /// <summary>A change the player can make on the bench today, whatever it gains.</summary>
+            public bool OnBench { get { return Apply != null && !NeedsResearch; } }
+            /// <summary>A change the player can make on the bench today, big enough to show in the score.</summary>
+            public bool Free { get { return OnBench && Delta >= FreeGain; } }
         }
 
+        /// <summary>The least rating a free fix must gain to be listed first.</summary>
+        public const double FreeGain = 0.1;
+
         /// <summary>
-        /// The top counterfactuals: the pure rating function re-run with one change each, ranked by rating
-        /// gain per dollar (unit cost added, or revenue given up per unit for a price cut). The baseline is
+        /// The top counterfactuals: the pure rating function re-run with one change each. Fixes that need no research
+        /// and gain 0.1 or more come first; each group is ranked by rating gain per dollar (unit cost added, or
+        /// revenue given up per unit for a price cut). The baseline is
         /// re-run the same way, so each delta isolates its one change; the result is shown on the launch R.
         /// </summary>
         public List<Counterfactual> Counterfactuals(int max = 3)
@@ -306,17 +318,17 @@ namespace DeviceForge.Client.Screens
             if (reff < P.Price - 4 && !prices.Contains(Math.Round(reff))) prices.Add(Math.Round(reff));
             foreach (var np in prices)
             {
+                if (Market.BandOf(np, Year) != Band) continue;   // the score jumps at a band edge: never send the player over it
                 double r = RateRaw(P.Design, b0, np, null);
                 double gain = r - baseR;
                 if (gain < 0.05) continue;
                 double dollars = (P.Price - np) * (1 - Defs.ChannelCut);
-                var nb = Market.BandOf(np, Year);
                 list.Add(new Counterfactual
                 {
                     Label = "At " + Game.Money(np),
                     Delta = gain, NewR = Rating.Clamp(Rv.R + gain, 1, 10), Dollars = dollars,
                     Detail = Kit_Signed(gain) + ", giving up " + Money2(dollars) + " a unit",
-                    Why = "Same device priced at " + Game.Money(np) + (nb != Band ? " (that moves it into " + Defs.BandNames[(int)nb] + ")" : "") + ". Value rises; you keep " + Money2(dollars) + " less per unit after the shop's cut.",
+                    Why = "Same device priced at " + Game.Money(np) + ". Value rises; you keep " + Money2(dollars) + " less per unit after the shop's cut.",
                 });
             }
 
@@ -327,17 +339,37 @@ namespace DeviceForge.Client.Screens
             AddTier(list, b0, baseR, TrackId.Cells, d => d.CellsTier, (d, v) => d.CellsTier = v, "battery");
 
             // 3. full clock speed
-            if (P.Design.Clock < Defs.MaxClock - 0.01) AddDesign(list, b0, baseR, d => d.Clock = Defs.MaxClock, "Clock at 100%", "The chip run at full clock: more PERF, more heat and draw.");
+            if (P.Design.Clock < Defs.MaxClock - 0.01) AddDesign(list, b0, baseR, d => d.Clock = Defs.MaxClock, "Clock at 100%", "The chip run at full clock: more PERF, more heat and draw.", "clock");
 
             // 4. the largest screen that fits
             double maxDiag = DeviceForge.Core.Bench.MaxDiagonal(P.Design, P.Design.DisplayTier);
-            if (maxDiag > P.Design.Diagonal + 0.09)
+            double nd = Math.Floor(maxDiag * 10) / 10.0;
+            bool bigger = maxDiag > P.Design.Diagonal + 0.09;
+            if (bigger)
             {
-                double nd = Math.Floor(maxDiag * 10) / 10.0;
-                AddDesign(list, b0, baseR, d => d.Diagonal = nd, "Screen " + nd.ToString("0.0") + "\"", "The largest display that fits this shell at this tier, up from " + P.Design.Diagonal.ToString("0.0") + "\".");
+                AddDesign(list, b0, baseR, d => d.Diagonal = nd, "Screen " + nd.ToString("0.0") + "\"", "The largest display that fits this shell at this tier, up from " + P.Design.Diagonal.ToString("0.0") + "\".", "screen");
             }
 
-            // 5. timing: launched once the cooldown has run out
+            // 5. a slightly bigger body: small steps only, so it never teaches "stretch to the maximum"
+            string from = P.Design.T.ToString("0.#") + " mm";
+            foreach (double step in new[] { 2.0, 4.0 })
+            {
+                double nt = P.Design.T + step;
+                AddDesign(list, b0, baseR, d => d.T = nt, nt.ToString("0.#") + " mm thick", "A deeper battery behind the same board, up from " + from + ". More battery life; it feels less slim.", "thick");
+            }
+            if (bigger)
+            {
+                double nt = P.Design.T + 4;
+                AddDesign(list, b0, baseR, d => { d.Diagonal = nd; d.T = nt; }, "Screen " + nd.ToString("0.0") + "\" and " + nt.ToString("0.#") + " mm thick",
+                    "The largest display that fits (up from " + P.Design.Diagonal.ToString("0.0") + "\"), with a deeper battery to feed it (up from " + from + ").", "thick");
+            }
+            {
+                double nw = P.Design.W + 4;
+                AddDesign(list, b0, baseR, d => { d.W = nw; DeviceForge.Core.Bench.AutoArrange(d, G.Tech()); }, nw.ToString("0.#") + " mm wide, auto-arranged",
+                    "A wider board with the parts packed again, up from " + P.Design.W.ToString("0.#") + " mm. The room goes to the battery.", "wide");
+            }
+
+            // 6. timing: launched once the cooldown has run out
             if (Rv.Cooldown < -0.01)
             {
                 double gain = -Rv.Cooldown;
@@ -352,7 +384,10 @@ namespace DeviceForge.Client.Screens
             }
 
             foreach (var c in list) c.Score = c.Delta / Math.Max(1.0, c.Dollars);
-            list.Sort((a, b) => b.Score.CompareTo(a.Score));
+            list.Sort((a, b) => a.Free != b.Free ? (a.Free ? -1 : 1) : b.Score.CompareTo(a.Score));
+            for (int i = 0; i < list.Count; i++)
+                if (list[i].Family != null)
+                    for (int k = list.Count - 1; k > i; k--) if (list[k].Family == list[i].Family) list.RemoveAt(k);
             if (list.Count > max) list.RemoveRange(max, list.Count - max);
             return list;
         }
@@ -364,13 +399,14 @@ namespace DeviceForge.Client.Screens
             if (td == null || td.Year > G.Year) return;
             bool researched = G.S.Tiers[(int)track] >= cur + 1;
             string label = td.Name + " " + word + (researched ? "" : " (needs research)");
-            AddDesign(list, b0, baseR, d => set(d, cur + 1), label, "One " + Defs.Track(track).Name + " tier up: " + td.Effect + "." + (researched ? "" : " Not researched yet."));
+            AddDesign(list, b0, baseR, d => set(d, cur + 1), label, "One " + Defs.Track(track).Name + " tier up: " + td.Effect + "." + (researched ? "" : " Not researched yet."), null, !researched);
         }
 
-        private void AddDesign(List<Counterfactual> list, BenchResult b0, double baseR, Action<Design> change, string label, string why)
+        private void AddDesign(List<Counterfactual> list, BenchResult b0, double baseR, Action<Design> change, string label, string why, string family = null, bool needsResearch = false)
         {
             var d = P.Design.Clone();
             change(d);
+            if (d.Parts.Count != P.Design.Parts.Count) return;   // auto-arrange had to leave a part off
             BenchResult b;
             try { b = G.Evaluate(d); } catch { return; }
             if (b == null || !b.Legal) return;
@@ -383,6 +419,7 @@ namespace DeviceForge.Client.Screens
                 Label = label, Delta = gain, NewR = Rating.Clamp(Rv.R + gain, 1, 10), Dollars = dollars,
                 Detail = Kit_Signed(gain) + (dollars >= 0.01 ? " for +" + Money2(dollars) + " a unit" : " at no extra cost"),
                 Why = why + " Unit cost " + Money2(b0.UnitCost) + " \u2192 " + Money2(b.UnitCost) + ".",
+                Apply = change, Family = family, NeedsResearch = needsResearch,
             });
         }
 

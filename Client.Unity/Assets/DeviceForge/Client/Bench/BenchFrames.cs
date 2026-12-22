@@ -211,7 +211,13 @@ namespace DeviceForge.Client.Screens
             boardCard.style.flexGrow = 1;
             boardCard.style.minWidth = 0;
             boardCard.style.marginRight = t.Gap;
-            boardCard.Add(BuildIssueStrip());
+            var strip = Kit.Row(6);
+            strip.style.flexShrink = 0;
+            strip.Add(BuildHistoryButtons(cs.x >= 1100));
+            var issueStrip = BuildIssueStrip();
+            issueStrip.style.flexGrow = 1; issueStrip.style.flexShrink = 1; issueStrip.style.flexBasis = 0; issueStrip.style.minWidth = 0;
+            strip.Add(issueStrip);
+            boardCard.Add(strip);
             var hostWrap = new VisualElement();
             hostWrap.style.flexGrow = 1;
             hostWrap.style.minHeight = 0;
@@ -416,15 +422,22 @@ namespace DeviceForge.Client.Screens
 
             // gauge chips (44): always visible, so every edit shows its effect; a tap opens Specs (or Issues)
             _gauges = new BenchGauges(BenchGauges.Look.Stack);
-            var chips = _gauges.BuildChips(i =>
+            var chips = _gauges.BuildChips(narrow, i =>
             {
                 if (i >= 5) { SelectTab(TabIssues); return; }
                 SelectTab(TabSpecs);
                 var target = _gauges.CardAt(i);
                 _specsScroll?.schedule.Execute(() => _specsScroll.ScrollTo(target)).StartingIn(30);
             });
-            chips.style.marginTop = gap;
-            root.Add(chips);
+            // Undo and Before sit with the gauges, not in the header: they stay in reach while a part is selected
+            chips.style.flexGrow = 1; chips.style.flexShrink = 1; chips.style.flexBasis = 0; chips.style.minWidth = 0;
+            var gaugeRow = Kit.Row(6);
+            gaugeRow.style.height = t.MinTarget;
+            gaugeRow.style.flexShrink = 0;
+            gaugeRow.style.marginTop = gap;
+            gaugeRow.Add(BuildHistoryButtons(!narrow));
+            gaugeRow.Add(chips);
+            root.Add(gaugeRow);
 
             // stage (board) + panel (tabs)
             var main = new VisualElement();
@@ -508,11 +521,15 @@ namespace DeviceForge.Client.Screens
                 p.style.minHeight = 0;
                 pages.Add(p);
             }
-            ShowPage(TabParts);
+            _compactTabs.Select(_tab, false);
+            ShowPage(_tab);
         }
+
+        private int _tab;   // the open Compact tab; a rebuild (rotation, resize) comes back to it
 
         private void ShowPage(int i)
         {
+            _tab = i;
             if (_pages == null) return;
             for (int k = 0; k < _pages.Length; k++) _pages[k].style.display = k == i ? DisplayStyle.Flex : DisplayStyle.None;
             if (i == TabDesigns) RebuildList();

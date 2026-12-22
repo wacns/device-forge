@@ -44,6 +44,8 @@ namespace DeviceForge.Client.UI
         public static void Coin() { Play("coin", 0.6f); }
         public static void Fanfare() { Play("fanfare", 0.8f); }
         public static void Chime() { Play("chime", 0.8f); }
+        /// <summary>One key of the boot chime (0..7).</summary>
+        public static void Note(int step) { Play(Synth.Note(step), 0.7f); }
         public static void Error() { Play("error", 0.6f); }
         public static void Whoosh() { Play("whoosh", 0.4f); }
         public static void Toast() { Play("toast", 0.4f); }

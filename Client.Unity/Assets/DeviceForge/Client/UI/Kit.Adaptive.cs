@@ -5,6 +5,9 @@ using UnityEngine.UIElements;
 
 namespace DeviceForge.Client.UI
 {
+    /// <summary>What a haptic tap means: a stepper detent, a part snapping in, a refusal, power-on, a rubber stamp.</summary>
+    public enum HapticKind { Detent, Snap, Refuse, Power, Stamp }
+
     /// <summary>
     /// Touch-first helpers (docs/LAYOUT.md §1.5, §5): hit targets, tap and long-press tips, steppers, switches,
     /// icon buttons and haptics. Everything here sizes itself from <see cref="Theme.T"/>.
@@ -265,26 +268,57 @@ namespace DeviceForge.Client.UI
             set { PlayerPrefs.SetInt("df_haptics", value ? 1 : 0); PlayerPrefs.Save(); }
         }
 
-        /// <summary>A 10 ms tick on Android (part snap, stepper detents, long-press). No-op elsewhere.</summary>
-        public static void Haptic(long ms = 10)
+        /// <summary>
+        /// A short tap in the hand, in the phone maker's own feel (View.performHapticFeedback: no permission, and it follows
+        /// the system's touch-feedback setting). Android only: iPhones, tablets without a motor and desktops stay silent.
+        /// </summary>
+        public static void Haptic(HapticKind kind = HapticKind.Snap)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            // never runs (ms is never negative): referencing Handheld.Vibrate makes Unity add the VIBRATE permission to
-            // the manifest, without which the vibrator call below throws a SecurityException (swallowed) and does nothing
-            if (ms < 0) Handheld.Vibrate();
             if (!HapticsOn) return;
             try
             {
+                if (_sdk == 0) using (var v = new AndroidJavaClass("android.os.Build$VERSION")) _sdk = v.GetStatic<int>("SDK_INT");
+                int constant = HapticConstant(kind, _sdk);
                 using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
-                using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
-                using (var vib = activity.Call<AndroidJavaObject>("getSystemService", "vibrator"))
                 {
-                    if (vib != null) vib.Call("vibrate", ms);
+                    var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
+                    if (activity == null) return;
+                    // views belong to the UI thread; the activity object is released there, after the call
+                    activity.Call("runOnUiThread", new AndroidJavaRunnable(() =>
+                    {
+                        try
+                        {
+                            using (activity)
+                            using (var window = activity.Call<AndroidJavaObject>("getWindow"))
+                            using (var decor = window.Call<AndroidJavaObject>("getDecorView"))
+                                decor.Call<bool>("performHapticFeedback", constant);
+                        }
+                        catch (Exception) { }
+                    }));
                 }
             }
             catch (Exception) { }
 #endif
         }
+
+        /// <summary>android.view.HapticFeedbackConstants for a kind; CONFIRM and REJECT need Android 11 (API 30).</summary>
+        public static int HapticConstant(HapticKind kind, int sdk)
+        {
+            const int longPress = 0, virtualKey = 1, clockTick = 4, confirm = 16, reject = 17;
+            switch (kind)
+            {
+                case HapticKind.Detent: return clockTick;
+                case HapticKind.Refuse: return sdk >= 30 ? reject : longPress;
+                case HapticKind.Power: return longPress;
+                case HapticKind.Stamp: return sdk >= 30 ? confirm : virtualKey;
+                default: return virtualKey;
+            }
+        }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private static int _sdk;
+#endif
 
         // ---------------------------------------------------------------- stepper (§5.5)
 
@@ -354,7 +388,7 @@ namespace DeviceForge.Client.UI
             {
                 float old = _value;
                 SetValueWithoutNotify(v);
-                if (!Mathf.Approximately(old, _value)) { Haptic(); _onChange?.Invoke(_value); }
+                if (!Mathf.Approximately(old, _value)) { Haptic(HapticKind.Detent); _onChange?.Invoke(_value); }
             }
 
             private VisualElement Btn(string text, float delta)

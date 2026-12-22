@@ -170,7 +170,7 @@ namespace DeviceForge.Client.SetPieces
                 cfRow = Kit.Card(10);
                 cfRow.style.backgroundColor = Theme.Hex(0x161A20);
                 cfRow.style.borderLeftWidth = 3; cfRow.style.borderLeftColor = Theme.Teal;
-                var cap = Kit.Caps("What would have moved it most", Theme.Teal);
+                var cap = Kit.Caps("What would have moved it", Theme.Teal);
                 cap.style.marginLeft = Theme.Sp(12); cap.style.marginTop = 4;
                 cfRow.Add(cap);
                 cfRow.Add(ReviewKit.CounterfactualRow(cfs[0]));
@@ -368,7 +368,7 @@ namespace DeviceForge.Client.SetPieces
                     });
                     Sfx.Whoosh();
                 });
-                st.At(t + 0.45f, () => { Sfx.Stamp(); Tween.PopIn(c.Stamp, 0.25f); });
+                st.At(t + 0.45f, () => { Sfx.Stamp(); Kit.Haptic(HapticKind.Stamp); Tween.PopIn(c.Stamp, 0.25f); });
                 t += 1.0f;
             }
             float tr = t + 0.1f;                    // ~3.9 s

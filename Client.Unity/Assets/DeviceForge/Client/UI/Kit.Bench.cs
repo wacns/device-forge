@@ -320,7 +320,7 @@ namespace DeviceForge.Client.UI
 
         // ---------------------------------------------------------------- tool glyphs and buttons
 
-        public enum BenchGlyph { Rotate, Remove, Info, Minus, Plus, Caret, More, Front, Done }
+        public enum BenchGlyph { Rotate, Remove, Info, Minus, Plus, Caret, More, Front, Done, Undo, Before }
 
         /// <summary>A small drawn glyph (rotate arrow, cross, info, minus, plus, caret, three dots, front, tick).</summary>
         public sealed class BenchGlyphIcon : Drawn
@@ -373,6 +373,16 @@ namespace DeviceForge.Client.UI
                         StrokeRoundRect(p, new Rect(P(8, 4), new Vector2(8 * s, 16 * s)), 2 * s, Color, 2 * s);
                         Line(p, P(10, 7), P(14, 7), Color, 1.6f * s);
                         break;
+                    case BenchGlyph.Undo:
+                        // a hook back to the left
+                        p.BeginPath(); p.MoveTo(P(6, 9)); p.LineTo(P(14, 9)); p.Arc(P(14, 13.5f), 4.5f * s, -90, 90); p.LineTo(P(9, 18)); p.Stroke();
+                        p.BeginPath(); p.MoveTo(P(9.5f, 5.5f)); p.LineTo(P(6, 9)); p.LineTo(P(9.5f, 12.5f)); p.Stroke();
+                        break;
+                    case BenchGlyph.Before:
+                        // one phone, half filled: the earlier half and today's
+                        StrokeRoundRect(p, new Rect(P(6, 4), new Vector2(12 * s, 16 * s)), 2.5f * s, Color, 2 * s);
+                        FillRoundRect(p, new Rect(P(6, 4), new Vector2(6 * s, 16 * s)), 2 * s, Color);
+                        break;
                     case BenchGlyph.Done:
                         p.BeginPath(); p.MoveTo(P(6, 12.5f)); p.LineTo(P(10.5f, 17)); p.LineTo(P(18, 7.5f)); p.Stroke();
                         break;
@@ -409,6 +419,46 @@ namespace DeviceForge.Client.UI
                 b.style.justifyContent = Justify.Center;
             }
             return b;
+        }
+
+        // ---------------------------------------------------------------- one glow
+
+        /// <summary>
+        /// Lights a control up once (a suggestion changed it): an amber outline that swells and fades in 1.6 s. Reduce
+        /// motion: a still outline for the same time. It never takes a tap.
+        /// </summary>
+        public static void BenchGlow(VisualElement e)
+        {
+            if (e == null) return;
+            // a button measures its own text only while it has no children: its outline goes beside it instead
+            var host = e is TextElement ? e.parent : e;
+            if (host == null) return;
+            VisualElement old = null;
+            foreach (var c in host.Children()) if (c.name == "bench-glow" && c.userData == e) old = c;
+            old?.RemoveFromHierarchy();
+            var g = new VisualElement { name = "bench-glow", pickingMode = PickingMode.Ignore, userData = e };
+            g.style.position = Position.Absolute;
+            if (host == e) g.style.left = g.style.right = g.style.top = g.style.bottom = -2;
+            else
+            {
+                void Fit()
+                {
+                    var r = e.layout;
+                    g.style.left = r.x - host.resolvedStyle.borderLeftWidth - 2; g.style.top = r.y - host.resolvedStyle.borderTopWidth - 2;
+                    g.style.width = r.width + 4; g.style.height = r.height + 4;
+                }
+                Fit();
+                EventCallback<GeometryChangedEvent> moved = _ => Fit();
+                e.RegisterCallback(moved);
+                g.RegisterCallback<DetachFromPanelEvent>(_ => e.UnregisterCallback(moved));
+            }
+            g.style.backgroundColor = new Color(Theme.Amber.r, Theme.Amber.g, Theme.Amber.b, 0.2f);
+            Border(g, Theme.Amber, 2);
+            Radius(g, Theme.T.RadiusCtl + 2);
+            host.Add(g);
+            if (Tween.ReduceMotion) { g.schedule.Execute(() => g.RemoveFromHierarchy()).StartingIn(1600); return; }
+            g.style.opacity = 0;
+            Tween.To(1.6f, k => g.style.opacity = Mathf.Sin(k * Mathf.PI), Tween.Linear, () => g.RemoveFromHierarchy(), 0, g);
         }
 
         // ---------------------------------------------------------------- explanations

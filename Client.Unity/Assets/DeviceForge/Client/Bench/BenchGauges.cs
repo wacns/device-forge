@@ -52,6 +52,13 @@ namespace DeviceForge.Client.Screens
         private Label[] _chipValue;
         private VisualElement[] _chip;
 
+        // marks: where the design was when it was opened, and where a suggestion would land
+        private BenchMarks _open, _target;
+        private readonly BenchTicks[] _ticks = new BenchTicks[5];
+        private BenchTicks[] _chipTicks;
+        private bool _chipsTight;
+        private const float ChipScale = 7;
+
         private static readonly string[] AxisShort = { "PERF", "SCRN", "STAM", "BUILD", "FEAT" };
         private bool _first = true;
         private int _lastHeatZone = -1;
@@ -165,6 +172,7 @@ namespace DeviceForge.Client.Screens
             _costBar.style.height = Dense ? 10 : 14;
             _costBar.style.marginTop = Dense ? 4 : 8;
             b.Add(_costBar);
+            _ticks[0] = Ticks(_costBar);
             _costSub = Small();
             _costSub.style.marginTop = 8;
             b.Add(_costSub);
@@ -199,6 +207,14 @@ namespace DeviceForge.Client.Screens
             mark.style.backgroundColor = Theme.Text;
             mark.pickingMode = PickingMode.Ignore;
             stackHost.Add(mark);
+            if (!Layout.Wide && _look == Look.Strip)
+            {
+                // no stack bar in this look: a slim scale at the card's foot, only while there is something to mark
+                _ticks[1] = new BenchTicks(true);
+                _ticks[1].style.left = _ticks[1].style.right = 12; _ticks[1].style.bottom = 1; _ticks[1].style.height = 9;
+                card.Add(_ticks[1]);
+            }
+            else _ticks[1] = Ticks(stackHost);
             if (!Kit.BenchBig) Kit.BenchTip(stackHost, () => "Each axis adds weight × (your points ÷ median). The white tick is 100: the band median on what it values.");
             b.Add(stackHost);
             if (Stacked)
@@ -286,6 +302,7 @@ namespace DeviceForge.Client.Screens
             _heatBar.style.height = Dense ? 18 : Layout.Wide ? 30 : 24;
             _heatBar.style.marginTop = 4;
             b.Add(_heatBar);
+            _ticks[2] = Ticks(_heatBar, 2, 10);
             _heatStatus = Small(Theme.TextDim);
             _heatStatus.style.marginTop = 4;
             b.Add(_heatStatus);
@@ -305,9 +322,13 @@ namespace DeviceForge.Client.Screens
             row.Add(_powerStatus);
             b.Add(row);
             _hoursBar = new Kit.Bar(Theme.Blue, 8);
-            _hoursBar.style.marginTop = Dense ? 6 : 10;
             _hoursBar.SetMarker(0.5f);
-            b.Add(_hoursBar);
+            var hoursHost = new VisualElement();   // the bar clips its children, the marks stand out of it
+            hoursHost.style.marginTop = Dense ? 6 : 10;
+            hoursHost.style.flexShrink = 0;
+            hoursHost.Add(_hoursBar);
+            b.Add(hoursHost);
+            _ticks[3] = Ticks(hoursHost);
             _powerSub = Small();
             _powerSub.style.marginTop = 10;
             b.Add(_powerSub);
@@ -330,6 +351,7 @@ namespace DeviceForge.Client.Screens
             _spaceBar.style.height = Dense ? 10 : 14;
             _spaceBar.style.marginTop = Dense ? 4 : 8;
             b.Add(_spaceBar);
+            _ticks[4] = Ticks(_spaceBar);
             _massLine = Small();
             _massLine.style.marginTop = 8;
             b.Add(_massLine);
@@ -339,10 +361,11 @@ namespace DeviceForge.Client.Screens
 
         /// <summary>
         /// The Compact gauge chips (LAYOUT §4.2): COST, SCORE, HEAT, STAMINA, SPACE and the issue count, 44 u tall,
-        /// coloured as their gauges. onTap gets 0..4 for a gauge and 5 for issues. They scroll sideways when they do not fit.
+        /// coloured as their gauges. tight (the smallest phones): shorter figures, so all six fit. onTap gets 0..4 for a gauge and 5 for issues. They scroll sideways when they do not fit.
         /// </summary>
-        public VisualElement BuildChips(Action<int> onTap)
+        public VisualElement BuildChips(bool tight, Action<int> onTap)
         {
+            _chipsTight = tight;
             var sv = new ScrollView(ScrollViewMode.Horizontal);
             sv.AddToClassList("df-scroll");
             sv.verticalScrollerVisibility = ScrollerVisibility.Hidden;
@@ -353,6 +376,7 @@ namespace DeviceForge.Client.Screens
             string[] names = { "Cost", "Score", "Heat", "Stamina", "Space", "Issues" };
             _chipValue = new Label[names.Length];
             _chip = new VisualElement[names.Length];
+            _chipTicks = new BenchTicks[5];
             for (int i = 0; i < names.Length; i++)
             {
                 int idx = i;
@@ -360,23 +384,33 @@ namespace DeviceForge.Client.Screens
                 c.style.flexDirection = FlexDirection.Column;
                 c.style.justifyContent = Justify.Center;
                 c.style.height = Theme.T.MinTarget;
-                c.style.minWidth = 84;
+                c.style.minWidth = tight ? 0 : 76;
                 c.style.flexGrow = 1;
                 c.style.flexShrink = 0;
-                c.style.paddingLeft = c.style.paddingRight = 10;
+                c.style.paddingLeft = c.style.paddingRight = tight ? 6 : 8;
+                c.style.paddingBottom = ChipScale;   // the scale's place, also while it is hidden and on Issues: nothing moves on the first edit
                 c.style.backgroundColor = Theme.Panel;
                 Kit.Radius(c, Theme.T.RadiusCtl);
                 Kit.Border(c, Theme.Hairline);
-                if (i > 0) c.style.marginLeft = 6;
+                if (i > 0) c.style.marginLeft = tight ? 4 : 6;
                 var cap = Kit.Caps(names[i]);
+                cap.style.height = 15; cap.style.unityTextAlign = TextAnchor.MiddleLeft;
                 cap.pickingMode = PickingMode.Ignore;
                 c.Add(cap);
                 var v = Kit.Display("", Theme.FsSmall, Theme.Text, true);
                 v.style.fontSize = Theme.T.FsFigure;
+                v.style.height = 18; v.style.unityTextAlign = TextAnchor.MiddleLeft;
                 v.style.whiteSpace = WhiteSpace.NoWrap;
                 v.pickingMode = PickingMode.Ignore;
                 c.Add(v);
                 _chipValue[i] = v;
+                if (i < 5)
+                {
+                    var tk = new BenchTicks(true);
+                    tk.style.left = tk.style.right = tight ? 5 : 7; tk.style.bottom = 0; tk.style.height = ChipScale;
+                    c.Add(tk);
+                    _chipTicks[i] = tk;
+                }
                 _chip[i] = c;
                 Kit.Click(c, () => onTap?.Invoke(idx));
                 sv.Add(c);
@@ -446,6 +480,71 @@ namespace DeviceForge.Client.Screens
             Paint();
         }
 
+        // ---------------------------------------------------------------- marks
+
+        /// <summary>
+        /// Marks on every gauge: a light tick where the design was when it was opened (open) and an amber notch where a
+        /// suggestion lands (target). Null = none.
+        /// </summary>
+        public void SetMarks(BenchMarks open, BenchMarks target)
+        {
+            if (open == null && target == null && _open == null && _target == null) return;
+            _open = open;
+            _target = target;
+            Paint();
+        }
+
+        private static double MarkOf(BenchMarks m, int gauge)
+        {
+            if (m == null) return double.NaN;
+            switch (gauge) { case 0: return m.Cost; case 1: return m.Score; case 2: return m.Heat; case 3: return m.Hours; default: return m.Cells; }
+        }
+
+        private static BenchTicks Ticks(VisualElement host, float top = 0, float height = -1)
+        {
+            var t = new BenchTicks(false);
+            t.style.left = 0; t.style.right = 0; t.style.top = top - 5;
+            if (height > 0) t.style.height = height + 10; else t.style.bottom = -5;
+            host.Add(t);
+            return t;
+        }
+
+        private static float Biggest(params double[] v)
+        {
+            double m = 1e-6;
+            foreach (var x in v) if (!double.IsNaN(x)) m = Math.Max(m, x);
+            return (float)m;
+        }
+
+        /// <summary>Puts the marks on each gauge's own scale, next to the moving value.</summary>
+        private void PaintMarks()
+        {
+            bool any = _open != null || _target != null;
+            float costMax = any ? Biggest(_cost.Value, MarkOf(_open, 0), MarkOf(_target, 0)) : Mathf.Max(1e-6f, _cost.Value);
+            _costBar.SetFill(_cost.Value / costMax);
+            for (int i = 0; i < 5; i++)
+            {
+                double max = i == 0 ? costMax : i == 1 ? 150 : i == 2 ? 1.6 : i == 3 ? Math.Max(0.1, 2 * _s.MedianHours) : Math.Max(1, _s.B.Cols * _s.B.Rows);
+                double v = i == 0 ? _cost.Value : i == 1 ? _score.Value : i == 2 ? _ratio.Value : i == 3 ? _hours.Value : _bat.Value;
+                double o = MarkOf(_open, i), t = MarkOf(_target, i);
+                _ticks[i]?.Set((float)(v / max), (float)(o / max), (float)(t / max));
+                _chipTicks?[i].Set((float)(v / max), (float)(o / max), (float)(t / max));
+            }
+        }
+
+        private string MarkNote(int gauge)
+        {
+            string F(double v)
+            {
+                switch (gauge) { case 0: return Kit.BenchMoney(v); case 1: return v.ToString("0"); case 2: return (v * 100).ToString("0") + "% of cooling"; case 3: return v.ToString("0.0") + " h"; default: return v.ToString("0") + " cells"; }
+            }
+            double o = MarkOf(_open, gauge), t = MarkOf(_target, gauge);
+            string s = "";
+            if (!double.IsNaN(o)) s += "\n\nLight tick: where it was when you opened this design, " + F(o) + ".";
+            if (!double.IsNaN(t)) s += (s.Length > 0 ? "\n" : "\n\n") + "Amber notch: where the suggestion lands, " + F(t) + ".";
+            return s;
+        }
+
         /// <summary>Per frame: advances every spring and repaints the moving figures.</summary>
         public void Step(float dt)
         {
@@ -494,12 +593,13 @@ namespace DeviceForge.Client.Screens
             var spaceC = b.BatteryCells < Defs.MinBatteryCells ? Theme.Red : Theme.Blue;
             _spaceValue.style.color = spaceC;
 
+            PaintMarks();
             if (_chipValue != null)
             {
                 _chipValue[0].text = Kit.BenchMoney(_cost.Value);
                 _chipValue[1].text = Mathf.RoundToInt(score).ToString();
                 _chipValue[1].style.color = scoreC;
-                _chipValue[2].text = _heat.Value.ToString("0.00") + "/" + b.Cooling.ToString("0.00") + " W";
+                _chipValue[2].text = _chipsTight ? (100 * _ratio.Value).ToString("0") + "%" : _heat.Value.ToString("0.00") + "/" + b.Cooling.ToString("0.00") + " W";
                 _chipValue[2].style.color = heatC;
                 _chipValue[3].text = _hours.Value.ToString("0.0") + " h";
                 _chipValue[3].style.color = hoursC;
@@ -525,6 +625,7 @@ namespace DeviceForge.Client.Screens
             sb.Append("\nAssembly is $3 + $0.60 for each of ").Append(b.PartCount).Append(" parts.\n");
             sb.Append("Subtotal ").Append(Kit.BenchMoney(b.PartsCost)).Append(" × ").Append((b.PartsCost > 0 ? b.UnitCost / b.PartsCost : 1).ToString("0.00")).Append(" = ").Append(Kit.BenchMoney(b.UnitCost)).Append('\n');
             sb.Append("Parts get 14% cheaper each year after their tier's launch (floor 35%). Shipping volume on a track (mastery) cuts 2% a level.");
+            sb.Append(MarkNote(0));
             return sb.ToString();
         }
 
@@ -540,6 +641,7 @@ namespace DeviceForge.Client.Screens
                   .Append(" = ").Append(_s.R[k].ToString("0.00")).Append(" × ").Append((_s.Omega[k] * 100).ToString("0")).Append("% = ").Append((_s.R[k] * _s.Omega[k] * 100).ToString("0.0")).Append('\n');
             }
             sb.Append("\nTotal ").Append(_s.Score.ToString("0")).Append(". 100 means the band median on what it values. Medians come from devices launched in this band over the last year.");
+            sb.Append(MarkNote(1));
             return sb.ToString();
         }
 
@@ -571,6 +673,7 @@ namespace DeviceForge.Client.Screens
             sb.Append("Total ").Append(b.Heat.ToString("0.00")).Append(" W\n\n");
             sb.Append("Cooling = 0.010 W/cm² × ").Append(b.Surface.ToString("0")).Append(" cm² of surface × 0.8 (ABS) = ").Append(b.Cooling.ToString("0.00")).Append(" W\n");
             sb.Append("Under 80% of cooling: cool and quiet (×1.03). Over 100%: PERF throttles. Over 140%: fails certification. A thicker or bigger body cools better.");
+            sb.Append(MarkNote(2));
             return sb.ToString();
         }
 
@@ -598,6 +701,7 @@ namespace DeviceForge.Client.Screens
             sb.Append("Total ").Append(b.Draw.ToString("0.000")).Append(" W\n\n");
             sb.Append("Stamina = ").Append(b.Wh.ToString("0.00")).Append(" Wh ÷ ").Append(b.Draw.ToString("0.000")).Append(" W = ").Append(b.Hours.ToString("0.0")).Append(" h, worth 4 STAMINA points an hour.");
             if (b.BatteryHotSpot) sb.Append("\nThe SoC touches the battery: −5% STAMINA.");
+            sb.Append(MarkNote(3));
             return sb.ToString();
         }
 
@@ -609,15 +713,88 @@ namespace DeviceForge.Client.Screens
             return "Board = floor((W − 6) ÷ 8) × floor((H − 10 − keypad) ÷ 8) = " + b.Cols + " × " + b.Rows + " = " + (b.Cols * b.Rows) + " cells of 8 mm.\n\n" +
                    "The battery fills the largest free rectangle around its anchor: " + b.BatteryCells + " cells (" + b.BatW + " × " + b.BatH + "), at least " + Defs.MinBatteryCells + " needed.\n" +
                    "Parts take " + b.PartCells + " cells. " + b.DeadCells + " free cells sit outside the battery and are wasted.\n\n" +
-                   "Mass " + b.Mass.ToString("0") + " g: shell, parts and battery. BUILD loses 1% for every 5 g over the " + Defs.BandNames[(int)_s.Band] + " comfort of " + _s.Comfort.ToString("0") + " g.";
+                   "Mass " + b.Mass.ToString("0") + " g: shell, parts and battery. BUILD loses 1% for every 5 g over the " + Defs.BandNames[(int)_s.Band] + " comfort of " + _s.Comfort.ToString("0") + " g." + MarkNote(4);
         }
 
         // ---------------------------------------------------------------- drawn bars
+
+        /// <summary>
+        /// Marks over a gauge bar: a light tick from below (the opening value) and an amber notch from above (a suggestion).
+        /// Slim: its own thin scale with the value, for the Compact chips. Hidden while there is nothing to mark.
+        /// </summary>
+        private sealed class BenchTicks : Drawn
+        {
+            private readonly bool _slim;
+            private float _v, _o = float.NaN, _t = float.NaN;
+
+            public BenchTicks(bool slim)
+            {
+                _slim = slim;
+                pickingMode = PickingMode.Ignore;
+                style.position = Position.Absolute;
+                style.display = DisplayStyle.None;
+            }
+
+            public void Set(float value, float open, float target)
+            {
+                bool on = !float.IsNaN(open) || !float.IsNaN(target);
+                style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
+                if (!on) return;
+                _v = Mathf.Clamp01(value); _o = open; _t = target;
+                Redraw();
+            }
+
+            protected override void Draw(Painter2D p, Rect r)
+            {
+                float X(float k) { return Mathf.Lerp(r.xMin + 2, r.xMax - 2, Mathf.Clamp01(k)); }
+                if (_slim)
+                {
+                    var tr = new Rect(r.xMin, r.center.y - 1, r.width, 2);
+                    BenchArt.Rect(p, tr, Theme.Hairline);
+                    BenchArt.Rect(p, new Rect(tr.x, tr.y, X(_v) - tr.x, 2), Theme.TextDim);
+                    if (!float.IsNaN(_o)) Line(p, new Vector2(X(_o), r.yMin + 1), new Vector2(X(_o), r.yMax - 1), Theme.Text, 2);
+                    if (!float.IsNaN(_t)) Notch(p, new Vector2(X(_t), r.center.y + 1), -1, 4, Theme.Amber);
+                    return;
+                }
+                if (!float.IsNaN(_o))
+                {
+                    Line(p, new Vector2(X(_o), r.yMin + 5), new Vector2(X(_o), r.yMax - 4), Theme.Ink, 4);
+                    Line(p, new Vector2(X(_o), r.yMin + 5), new Vector2(X(_o), r.yMax - 4), Theme.Text, 1.5f);
+                    Notch(p, new Vector2(X(_o), r.yMax - 5), 1, 4, Theme.Text);
+                }
+                if (!float.IsNaN(_t))
+                {
+                    Line(p, new Vector2(X(_t), r.yMin + 4), new Vector2(X(_t), r.yMax - 5), Theme.Ink, 4);
+                    Line(p, new Vector2(X(_t), r.yMin + 4), new Vector2(X(_t), r.yMax - 5), Theme.Amber, 2);
+                    Notch(p, new Vector2(X(_t), r.yMin + 5), -1, 5, Theme.Amber);
+                }
+            }
+
+            /// <summary>A small triangle whose point is at tip; dir 1 = its base is below, -1 = above.</summary>
+            private static void Notch(Painter2D p, Vector2 tip, int dir, float size, Color c)
+            {
+                p.fillColor = c;
+                p.BeginPath();
+                p.MoveTo(tip); p.LineTo(tip + new Vector2(size, dir * size)); p.LineTo(tip + new Vector2(-size, dir * size));
+                p.ClosePath(); p.Fill();
+            }
+        }
 
         /// <summary>The cost composition, each part in the colour of the axis it feeds.</summary>
         private sealed class CostBar : Drawn
         {
             private readonly List<KeyValuePair<string, double>> _lines = new List<KeyValuePair<string, double>>();
+
+            private float _fill = 1;
+
+            /// <summary>The share of the bar the cost fills (under 1 while a mark is higher than the cost).</summary>
+            public void SetFill(float k)
+            {
+                k = Mathf.Clamp01(k);
+                if (Mathf.Abs(k - _fill) < 0.0005f) return;
+                _fill = k;
+                Redraw();
+            }
 
             public void Set(List<KeyValuePair<string, double>> lines)
             {
@@ -648,7 +825,7 @@ namespace DeviceForge.Client.Screens
                 float x = r.xMin;
                 foreach (var kv in _lines)
                 {
-                    float w = (float)(r.width * kv.Value / total);
+                    float w = (float)(r.width * _fill * kv.Value / total);
                     if (w < 0.5f) continue;
                     var seg = new Rect(x + 0.5f, r.yMin, Mathf.Max(1, w - 1), r.height);
                     var c = ColorOf(kv.Key);

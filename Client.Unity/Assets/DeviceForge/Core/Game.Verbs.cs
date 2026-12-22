@@ -64,8 +64,17 @@ namespace DeviceForge.Core
 
         public Design NewDesign(Design template = null)
         {
-            var d = template != null ? template.Clone() : Bench.Pip1();
+            var d = FreshCopy(template ?? Bench.Pip1());
             d.Id = S.NextId++;
+            S.Designs.Add(d);
+            return d;
+        }
+
+        /// <summary>An unlocked player copy of a design with the parts the company has today; not added to the game (Id 0).</summary>
+        private Design FreshCopy(Design template)
+        {
+            var d = template.Clone();
+            d.Id = 0;
             d.Owner = -1;
             d.Locked = false;
             d.Name = NextModelName();
@@ -75,7 +84,6 @@ namespace DeviceForge.Core
             d.DisplayTier = Math.Min(d.DisplayTier, S.Tiers[(int)TrackId.Display]);
             d.CellsTier = Math.Min(d.CellsTier, S.Tiers[(int)TrackId.Cells]);
             foreach (var k in S.MiniPicks) Bench.Miniaturise(d, (PartKind)k);   // an old board takes the smaller parts it now can
-            S.Designs.Add(d);
             return d;
         }
 

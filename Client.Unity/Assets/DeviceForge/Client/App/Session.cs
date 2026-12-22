@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using DeviceForge.Client.UI;
 using DeviceForge.Core;
 using UnityEngine;
 
@@ -35,6 +36,8 @@ namespace DeviceForge.Client.App
             G = Game.NewGame(seed, name, color);
             Speed = 0;
             _acc = 0;
+            _suspendSavedAt = -999f;
+            Synth.SetChime(G.S.Chime);
             Changed();
         }
 
@@ -84,6 +87,8 @@ namespace DeviceForge.Client.App
                     case EventKind.LowStock: pause |= PauseOnLowStock; break;
                     case EventKind.YearEnd: pause |= PauseOnYearEnd; break;
                     case EventKind.ExpoInvite: case EventKind.Insolvency: case EventKind.Bankrupt: case EventKind.ResearchDone: case EventKind.OverdraftWarning: case EventKind.FacilityUnlocked: pause = true; break;
+                    // the clone card: with another card already open it waits its turn, and that card holds the clock anyway
+                    case EventKind.RivalClone: pause |= Hold == null || !Hold(); break;
                 }
             }
             if (Speed == 4 && evs.Count > 0) pause = true;
@@ -105,11 +110,25 @@ namespace DeviceForge.Client.App
                 string path = Path.Combine(Dir, slot + ".json");
                 string tmp = path + ".tmp";
                 File.WriteAllText(tmp, JsonUtility.ToJson(G.S));
-                if (File.Exists(path)) { File.Copy(path, path + ".bak", true); File.Delete(path); }
-                File.Move(tmp, path);
+                Promote(tmp, path);
                 return true;
             }
             catch (Exception e) { Debug.LogWarning("Save failed: " + e.Message); return false; }
+        }
+
+        /// <summary>
+        /// Puts a finished temp file in place and keeps the old file as .bak. File.Replace does it in one step; where the
+        /// system refuses it, the files are moved one by one (a kill in between leaves .tmp and .bak, which Load can read).
+        /// </summary>
+        internal static void Promote(string tmp, string path)
+        {
+            if (File.Exists(path))
+            {
+                try { File.Replace(tmp, path, path + ".bak"); return; }
+                catch (Exception) { if (!File.Exists(tmp)) throw; }
+                if (File.Exists(path)) { File.Copy(path, path + ".bak", true); File.Delete(path); }
+            }
+            File.Move(tmp, path);
         }
 
         private static float _suspendSavedAt = -999f;
@@ -117,7 +136,8 @@ namespace DeviceForge.Client.App
 
         /// <summary>
         /// Save when the app is suspended (Android/iOS background, Windows focus loss). Android sends both focus-lost and
-        /// pause for one switch, so a second call within a few seconds for the same week is skipped.
+        /// pause for one switch, so a second call within a few seconds is skipped, but only until the player is back
+        /// (<see cref="Resumed"/>): after that there may be a new edit to save.
         /// </summary>
         public static bool SaveOnSuspend(string slot)
         {
@@ -131,7 +151,7 @@ namespace DeviceForge.Client.App
         }
 
         /// <summary>Back from the background: drop the time that piled up meanwhile so the clock does not race to catch up.</summary>
-        public static void Resumed() { _acc = 0; }
+        public static void Resumed() { _acc = 0; _suspendSavedAt = -999f; }
 
         private static void Autosave(string kind)
         {
@@ -140,20 +160,68 @@ namespace DeviceForge.Client.App
             Save("auto_" + kind + "_" + idx);
         }
 
+        /// <summary>True when the last successful Load could not use the save itself and read an older or unfinished copy of it.</summary>
+        public static bool LoadedFallback { get; private set; }
+        public const string FallbackNote = "Restored your last good save.";
+
+        // slot.json, then a finished .tmp (the app was killed before the swap), then the save before it
+        private static readonly string[] Copies = { ".json", ".json.tmp", ".json.bak" };
+
+        /// <summary>The newest readable copy of a save, or null. A file that is missing, cut short or not a save is passed over.</summary>
+        private static GameState Read(string slot, out string file)
+        {
+            foreach (var ext in Copies)
+            {
+                file = Path.Combine(Dir, slot + ext);
+                try
+                {
+                    if (!File.Exists(file)) continue;
+                    string json = File.ReadAllText(file);
+                    // SaveVersion has a default, so a file without the field would otherwise pass for a save
+                    if (json.IndexOf("\"SaveVersion\"", StringComparison.Ordinal) < 0) continue;
+                    var s = JsonUtility.FromJson<GameState>(json);
+                    if (s != null && s.SaveVersion >= 1) return s;
+                }
+                catch (Exception e) { Debug.LogWarning("Could not read " + Path.GetFileName(file) + ": " + e.Message); }
+            }
+            file = null;
+            return null;
+        }
+
         public static bool Load(string slot)
         {
             try
             {
-                string path = Path.Combine(Dir, slot + ".json");
-                if (!File.Exists(path)) return false;
-                var s = JsonUtility.FromJson<GameState>(File.ReadAllText(path));
-                if (s == null || s.SaveVersion < 1) return false;
+                string file;
+                var s = Read(slot, out file);
+                if (s == null) return false;
                 G = Game.FromState(s);
+                LoadedFallback = !file.EndsWith(".json", StringComparison.Ordinal);
                 Speed = 0;
+                _acc = 0;
+                _suspendSavedAt = -999f;
+                Synth.SetChime(G.S.Chime);
                 Changed();
                 return true;
             }
             catch (Exception e) { Debug.LogWarning("Load failed: " + e.Message); return false; }
+        }
+
+        /// <summary>Start-up: the save made when the app was last left, or (when no copy of it can be read) the newest autosave that can.</summary>
+        public static bool LoadLatest()
+        {
+            if (Load("auto_latest")) return true;
+            foreach (var s in Slots())
+                if (s.Slot != "auto_latest" && s.Slot.StartsWith("auto_", StringComparison.Ordinal) && Load(s.Slot)) { LoadedFallback = true; return true; }
+            return false;
+        }
+
+        /// <summary>The company's boot chime: four notes 0..7, or null / empty for the standard tune. Saved with the game.</summary>
+        public static void SetChime(int[] notes)
+        {
+            if (G == null) return;
+            G.S.Chime = notes != null && notes.Length == 4 ? (int[])notes.Clone() : new int[0];
+            Synth.SetChime(G.S.Chime);
         }
 
         public sealed class SlotInfo
@@ -167,14 +235,19 @@ namespace DeviceForge.Client.App
         {
             var list = new List<SlotInfo>();
             if (!Directory.Exists(Dir)) return list;
-            foreach (var f in Directory.GetFiles(Dir, "*.json"))
+            var slots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in Directory.GetFiles(Dir))
+                foreach (var ext in Copies)   // a save whose main file is gone still has a copy to load
+                    if (f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) { string n = Path.GetFileName(f); slots.Add(n.Substring(0, n.Length - ext.Length)); break; }
+            foreach (var slot in slots)
             {
                 try
                 {
-                    var s = JsonUtility.FromJson<GameState>(File.ReadAllText(f));
-                    list.Add(new SlotInfo { Slot = Path.GetFileNameWithoutExtension(f), Company = s.CompanyName, Date = Game.DateString(s.Week), Cash = s.Cash, Written = File.GetLastWriteTime(f) });
+                    string file;
+                    var s = Read(slot, out file);
+                    if (s != null) list.Add(new SlotInfo { Slot = slot, Company = s.CompanyName, Date = Game.DateString(s.Week), Cash = s.Cash, Written = File.GetLastWriteTime(file) });
                 }
-                catch { }
+                catch (Exception) { }
             }
             list.Sort((a, b) => b.Written.CompareTo(a.Written));
             return list;

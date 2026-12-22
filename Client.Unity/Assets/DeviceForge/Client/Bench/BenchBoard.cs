@@ -50,9 +50,11 @@ namespace DeviceForge.Client.Screens
         public float Pitch { get { return _cell; } }
         /// <summary>The pitch that fits the view without zoom.</summary>
         public float FitPitch { get { return _fitCell; } }
-        /// <summary>The last part taken off the board (for Undo).</summary>
+        /// <summary>The last part taken off the board.</summary>
         public Placement LastRemoved { get; private set; }
 
+        /// <summary>Raised just before the board writes to the design (the owner keeps the state for Undo).</summary>
+        public event Action BeforeEdit;
         /// <summary>Raised after any change to the design: "place", "move", "rotate", "remove", "battery".</summary>
         public event Action<string> Edited;
         /// <summary>Raised when the selection, the armed part or a tool changes (no re-evaluation needed).</summary>
@@ -106,7 +108,12 @@ namespace DeviceForge.Client.Screens
         private float _msgUntil;
 
         // labels and children
-        private readonly Label _wDim, _hDim, _keypadLabel, _batteryLabel, _displayLabel, _caption, _cellsLabel;
+        private readonly Label _wDim, _hDim, _keypadLabel, _batteryLabel, _displayLabel, _caption, _cellsLabel, _floodLabel;
+        private readonly List<Rect> _labelsAt = new List<Rect>();   // where the battery, part and display labels sit
+        private Rect _batteryAt;            // the battery label, empty when it is off
+        private readonly VisualElement _noteBox;
+        private readonly Label _noteLabel;
+        private float _noteUntil;
         private readonly List<Label> _partLabels = new List<Label>();
         private readonly List<Vector4> _traces = new List<Vector4>();
         private readonly List<Vector2> _vias = new List<Vector2>();
@@ -124,7 +131,9 @@ namespace DeviceForge.Client.Screens
             _batteryLabel = MakeLabel(Theme.FsTiny, Theme.Hex(0xCFE2FF));
             _displayLabel = MakeLabel(Theme.FsTiny, Theme.Teal);
             // both sit on busy artwork: a dark plate keeps them readable
-            foreach (var l in new[] { _batteryLabel, _displayLabel })
+            _floodLabel = MakeLabel(Theme.FsSmall, Theme.Lime);
+            _floodLabel.style.display = DisplayStyle.None;
+            foreach (var l in new[] { _batteryLabel, _displayLabel, _floodLabel })
             {
                 l.style.backgroundColor = new Color(0.05f, 0.08f, 0.12f, 0.82f);
                 Kit.Radius(l, 5);
@@ -140,11 +149,12 @@ namespace DeviceForge.Client.Screens
             _caption.style.textOverflow = TextOverflow.Ellipsis;
             _caption.AddToClassList("df-ellipsis");
             Add(_caption);
+            _floodLabel.BringToFront();
 
             // zoom mode: [+] [−] and the minimap
             _zoomBox = new VisualElement();
             _zoomBox.style.position = Position.Absolute;
-            _zoomBox.style.right = 6; _zoomBox.style.top = 24;
+            _zoomBox.style.right = 6; _zoomBox.style.top = ZoomTop;
             _zoomBox.AddToClassList("df-seg");
             var zin = Kit.BenchToolButton(Kit.BenchGlyph.Plus, "", () => ZoomBy(1.25f), Kit.BtnKind.Normal, true);
             var zout = Kit.BenchToolButton(Kit.BenchGlyph.Minus, "", () => ZoomBy(0.8f), Kit.BtnKind.Normal, true);
@@ -159,6 +169,25 @@ namespace DeviceForge.Client.Screens
             _mini.style.width = 64; _mini.style.height = 64;
             _mini.style.display = DisplayStyle.None;
             Add(_mini);
+
+            // a longer note in the lower part of the board (what a suggestion did): the header and the gauges stay readable
+            _noteBox = new VisualElement { name = "bench-note", pickingMode = PickingMode.Ignore };
+            _noteBox.style.position = Position.Absolute;
+            _noteBox.style.left = 6; _noteBox.style.alignItems = Align.Center;
+            _noteBox.style.display = DisplayStyle.None;
+            _noteLabel = Kit.Text("", Theme.FsSmall, Theme.Text);
+            _noteLabel.pickingMode = PickingMode.Ignore;
+            _noteLabel.style.whiteSpace = WhiteSpace.Normal;
+            _noteLabel.style.maxWidth = 460;
+            _noteLabel.style.paddingLeft = 10; _noteLabel.style.paddingRight = 8;
+            _noteLabel.style.paddingTop = _noteLabel.style.paddingBottom = 6;
+            _noteLabel.style.backgroundColor = new Color(Theme.Raised.r, Theme.Raised.g, Theme.Raised.b, 1f);
+            Kit.Radius(_noteLabel, 6);
+            Kit.Border(_noteLabel, Theme.Hairline);
+            _noteLabel.style.borderLeftWidth = 3; _noteLabel.style.borderLeftColor = Theme.Amber;
+            _noteBox.Add(_noteLabel);
+            Add(_noteBox);
+            _noteBox.RegisterCallback<GeometryChangedEvent>(_ => Relayout());   // the battery label makes room
 
             RegisterCallback<GeometryChangedEvent>(_ => Relayout());
             RegisterCallback<PointerDownEvent>(OnDown);
@@ -193,7 +222,7 @@ namespace DeviceForge.Client.Screens
         {
             bool newDesign = D != d;
             D = d; B = b; ReadOnly = readOnly;
-            if (newDesign) { Selection = -1; BatteryTool = false; ArmedKind = -1; _zoom = 1; _pan = Vector2.zero; ZoomMode = false; if (_drag != DragKind.None) CancelDrag(); }
+            if (newDesign) { Selection = -1; BatteryTool = false; ArmedKind = -1; _zoom = 1; _pan = Vector2.zero; ZoomMode = false; if (_drag != DragKind.None) CancelDrag(); EndFlood(); }
             if (readOnly) { ArmedKind = -1; BatteryTool = false; }
             if (Selection >= (D != null ? D.Parts.Count : 0)) Selection = -1;
             Relayout();
@@ -205,7 +234,7 @@ namespace DeviceForge.Client.Screens
         /// <summary>Briefly pulses a part (an issue row was tapped) and selects it.</summary>
         public void FlashPart(int index)
         {
-            if (D == null || index < 0 || index >= D.Parts.Count) return;
+            if (_peeking || D == null || index < 0 || index >= D.Parts.Count) return;
             _flash = index;
             _flashUntil = _time + 1.2f;
             Selection = index;
@@ -222,7 +251,9 @@ namespace DeviceForge.Client.Screens
             _time += dt;
             if (_msg != null && _time > _msgUntil) { _msg = null; UpdateCaption(); }
             if (_drag != DragKind.None && _moved && ZoomMode) AutoPan(dt);
-            bool animate = _flash >= 0 || BatteryTool || ArmedKind >= 0 || _drag != DragKind.None || (B != null && (B.HotSpots > 0 || MissingRequired()));
+            StepFlood();
+            if (_noteUntil > 0 && _time > _noteUntil) Note(null, 0);
+            bool animate = _flash >= 0 || _flood != null || BatteryTool || ArmedKind >= 0 || _drag != DragKind.None || (B != null && (B.HotSpots > 0 || MissingRequired()));
             if (_flash >= 0 && _time > _flashUntil) _flash = -1;
             if (animate) Redraw();
         }
@@ -341,16 +372,35 @@ namespace DeviceForge.Client.Screens
             }
 
             var taken = new List<Rect>();
+            _labelsAt.Clear();
+
+            // zoomed, the buttons, the minimap and the board's edge hide what is under them: labels look for a clear spot in view
+            var view = new Rect(r.x + 2, r.y + 2, r.width - 4, r.height - 4);
+            bool noteOn = _noteUntil > 0 && _noteBox.layout.height > 1;
+            if (ZoomMode) { taken.Add(new Rect(r.xMax - 54, r.y + ZoomTop - 4, 54, 100)); taken.Add(new Rect(r.xMax - 74, r.yMax - 74, 74, 74)); }
+            if (Schematic) taken.Add(new Rect(r.x, Mathf.Max(0, _content.y), r.width, SLabel));   // the message strip
+            if (noteOn) taken.Add(_noteBox.layout);
 
             // battery label
+            _batteryAt = Rect.zero;
             if (B != null && B.BatW > 0)
             {
                 var br = CellRect(B.BatX, B.BatY, B.BatW, B.BatH);
-                float lw2 = Mathf.Min(br.width - 8, 116);
-                Place(_batteryLabel, br.center, lw2 >= 96 ? B.Wh.ToString("0.0") + " Wh · " + Defs.ChemistryName(D.CellsTier) : B.Wh.ToString("0.0") + " Wh", lw2);
-                bool on = br.height >= 18 && lw2 >= 40;
+                var room = new Rect(br.x + 4, br.y + 1, br.width - 8, br.height - 2);
+                if (ZoomMode || noteOn) room = Overlap(room, view);
+                // the long label, or only the figure where that fits and the long one does not
+                bool on = false;
+                foreach (float lw2 in new[] { Mathf.Min(room.width, 116), Mathf.Min(room.width, 58) })
+                {
+                    Vector2 at;
+                    if (lw2 < 40 || !ClearSpot(room, lw2, 16, taken, out at)) continue;
+                    Place(_batteryLabel, at, lw2 >= 96 ? B.Wh.ToString("0.0") + " Wh · " + Defs.ChemistryName(D.CellsTier) : B.Wh.ToString("0.0") + " Wh", lw2);
+                    _batteryAt = new Rect(at.x - lw2 / 2, at.y - 8, lw2, 16);
+                    on = true;
+                    break;
+                }
                 _batteryLabel.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
-                if (on) taken.Add(new Rect(br.center.x - lw2 / 2, br.center.y - 8, lw2, 16));
+                if (on) { taken.Add(_batteryAt); _labelsAt.Add(_batteryAt); }
                 if (D.BatteryX >= 0)
                 {
                     var ac = CellRect(D.BatteryX, D.BatteryY, 1, 1).center;
@@ -370,12 +420,14 @@ namespace DeviceForge.Client.Screens
                 bool big = p.W * p.H >= 2 && pr.width >= 44;
                 l.style.display = big ? DisplayStyle.Flex : DisplayStyle.None;
                 Place(l, new Vector2(pr.center.x, pr.yMax - 13), BenchModel.PartShort[p.Kind], pr.width);
+                if (big) _labelsAt.Add(new Rect(pr.x, pr.yMax - 21, pr.width, 16));
                 l.style.opacity = _drag == DragKind.MovePart && i == _dragIndex ? 0.3f : 1f;
                 taken.Add(Shrink(pr, 3));   // the display label never covers a part
             }
 
             // display outline on the front face: its label only where it covers no other label
             var dr = DisplayRect();
+            if (ZoomMode) dr = Overlap(dr, view);
             float dw = Schematic ? 82 : 92;
             bool free = false;
             if (dr.width >= dw && dr.height > 20)
@@ -392,6 +444,7 @@ namespace DeviceForge.Client.Screens
                         foreach (var t in taken) if (t.Overlaps(dl)) { hit = true; break; }
                         if (hit) continue;
                         free = true;
+                        _labelsAt.Add(dl);
                         Place(_displayLabel, new Vector2(cx, cy), D.Diagonal.ToString("0.0") + "\" DISPLAY", dw);
                     }
                 }
@@ -402,6 +455,30 @@ namespace DeviceForge.Client.Screens
             _mini.style.display = ZoomMode ? DisplayStyle.Flex : DisplayStyle.None;
             if (ZoomMode) _mini.Redraw();
             UpdateCaption();
+        }
+
+        private const float ZoomTop = 26;   // just under the message strip
+
+        private static Rect Overlap(Rect a, Rect b)
+        {
+            float x = Mathf.Max(a.xMin, b.xMin), y = Mathf.Max(a.yMin, b.yMin);
+            return new Rect(x, y, Mathf.Max(0, Mathf.Min(a.xMax, b.xMax) - x), Mathf.Max(0, Mathf.Min(a.yMax, b.yMax) - y));
+        }
+
+        /// <summary>The centre of a w × h box inside an area, clear of the taken rects and as near the area's middle as it gets.</summary>
+        private static bool ClearSpot(Rect area, float w, float h, List<Rect> taken, out Vector2 centre)
+        {
+            centre = area.center;
+            if (area.width < w || area.height < h) return false;
+            foreach (float ky in new[] { 0.5f, 0.3f, 0.7f, 0.1f, 0.9f, 0f, 1f })
+                foreach (float kx in new[] { 0.5f, 0.25f, 0.75f, 0f, 1f })
+                {
+                    var box = new Rect(area.x + kx * (area.width - w), area.y + ky * (area.height - h), w, h);
+                    if (taken.Exists(t => t.Overlaps(box))) continue;
+                    centre = box.center;
+                    return true;
+                }
+            return false;
         }
 
         private void LayoutTrueScale(Rect r, double zone)
@@ -599,6 +676,7 @@ namespace DeviceForge.Client.Screens
                     p.BeginPath(); p.Arc(ac, 8, 0, 360); p.Stroke();
                 }
             }
+            DrawFlood(p);
             DrawParts(p);
             DrawHotSpots(p);
             DrawDisplayOutline(p);
@@ -663,10 +741,11 @@ namespace DeviceForge.Client.Screens
 
         private void DrawTraces(Painter2D p)
         {
-            var c = BenchArt.A(Theme.Copper, 0.30f);
+            float glow = TraceGlow();
+            var c = BenchArt.A(Color.Lerp(Theme.Copper, Theme.Amber, glow), 0.30f + 0.65f * glow);
             p.lineCap = LineCap.Round; p.lineJoin = LineJoin.Round;
             foreach (var t in _traces)
-                Drawn.Line(p, CellPt(t.x, t.y), CellPt(t.z, t.w), c, Mathf.Max(1.2f, _cell * 0.045f));
+                Drawn.Line(p, CellPt(t.x, t.y), CellPt(t.z, t.w), c, Mathf.Max(1.2f, _cell * 0.045f) * (1 + 0.8f * glow));
             foreach (var v in _vias)
             {
                 var pos = CellPt(v.x, v.y);
@@ -1015,8 +1094,9 @@ namespace DeviceForge.Client.Screens
 
         private void OnDown(PointerDownEvent e)
         {
-            if (D == null) return;
+            if (D == null || _peeking) return;
             if (e.target != this) return;   // zoom buttons
+            Note(null, 0);
             var local = (Vector2)this.WorldToLocal(e.position);
             _pointer = e.position;
             // a second finger while dragging a part: rotate it
@@ -1317,6 +1397,7 @@ namespace DeviceForge.Client.Screens
             {
                 // dragged off the board, onto the panel: take it off (the screen offers Undo)
                 var pl = D.Parts[_dragIndex];
+                BeforeEdit?.Invoke();
                 LastRemoved = pl.Clone();
                 D.Parts.RemoveAt(_dragIndex);
                 Selection = -1;
@@ -1337,6 +1418,7 @@ namespace DeviceForge.Client.Screens
                 Redraw();
                 return;
             }
+            BeforeEdit?.Invoke();
             if (kind == DragKind.Battery) { D.BatteryX = _gx; D.BatteryY = _gy; }
             else if (kind == DragKind.MovePart)
             {
@@ -1464,6 +1546,7 @@ namespace DeviceForge.Client.Screens
                 Message("No legal spot for the " + Defs.Part(k).Name + ". Make room or a bigger body.", Theme.Red);
                 return;
             }
+            BeforeEdit?.Invoke();
             D.Parts.Add(new Placement { Kind = (int)k, X = bx, Y = by, W = bw, H = bh });
             Selection = D.Parts.Count - 1;
             BenchModel.KeepBattery(D);
@@ -1489,6 +1572,7 @@ namespace DeviceForge.Client.Screens
                     if (d < best) { best = d; bx = x; by = y; }
                 }
             if (bx < 0) { Sfx.Error(); Message("No free cell for the battery. Take a part off or grow the body.", Theme.Red); return; }
+            BeforeEdit?.Invoke();
             D.BatteryX = bx; D.BatteryY = by;
             BatteryTool = false;
             Sfx.Place();
@@ -1534,6 +1618,7 @@ namespace DeviceForge.Client.Screens
                 nx = Mathf.Clamp(pl.X + pl.W - nw, 0, Mathf.Max(0, _cols - nw)); ny = Mathf.Clamp(pl.Y + pl.H - nh, 0, Mathf.Max(0, _rows - nh));
                 if (!BenchModel.Fits(grid, _cols, _rows, nx, ny, nw, nh, out why)) { Sfx.Error(); Message("No room to turn the " + Defs.Part((PartKind)pl.Kind).Name + " here", Theme.Red); return; }
             }
+            BeforeEdit?.Invoke();
             pl.X = nx; pl.Y = ny; pl.W = nw; pl.H = nh;
             BenchModel.KeepBattery(D);
             Sfx.Place();
@@ -1543,10 +1628,11 @@ namespace DeviceForge.Client.Screens
         /// <summary>Rotates the selected part (the selection toolbar's [Rotate]).</summary>
         public void RotateSelected() { if (Selection >= 0) RotatePart(Selection); }
 
-        /// <summary>Delete / [Remove]: takes the selected part off the board (LastRemoved keeps it for Undo).</summary>
+        /// <summary>Delete / [Remove]: takes the selected part off the board (LastRemoved keeps it for the toast).</summary>
         public void RemoveSelected()
         {
             if (ReadOnly || D == null || Selection < 0 || Selection >= D.Parts.Count) return;
+            BeforeEdit?.Invoke();
             LastRemoved = D.Parts[Selection].Clone();
             D.Parts.RemoveAt(Selection);
             Selection = -1;
@@ -1554,26 +1640,6 @@ namespace DeviceForge.Client.Screens
             Sfx.Whoosh();
             Edited?.Invoke("remove");
             SelectionChanged?.Invoke();
-        }
-
-        /// <summary>Puts LastRemoved back if its cells are still free. False if they are not.</summary>
-        public bool UndoRemove()
-        {
-            if (ReadOnly || D == null || LastRemoved == null) return false;
-            var pl = LastRemoved;
-            foreach (var p in D.Parts) if (p.Kind == pl.Kind) { LastRemoved = null; return false; }
-            int cols = Bench.Cols(D), rows = Bench.Rows(D);
-            var grid = BenchModel.PartGrid(D, cols, rows);
-            string why;
-            if (!BenchModel.Fits(grid, cols, rows, pl.X, pl.Y, pl.W, pl.H, out why)) return false;
-            D.Parts.Add(pl.Clone());
-            LastRemoved = null;
-            Selection = D.Parts.Count - 1;
-            BenchModel.KeepBattery(D);
-            Sfx.Place();
-            Edited?.Invoke("place");
-            SelectionChanged?.Invoke();
-            return true;
         }
 
         public void ToggleBatteryTool()
@@ -1600,6 +1666,31 @@ namespace DeviceForge.Client.Screens
         /// <summary>Shows a one-line note in the caption / rule strip for a few seconds.</summary>
         public void Say(string text, Color c, float seconds = 2.5f) { Message(text, c, seconds); }
 
+        /// <summary>
+        /// Shows a note of one or two sentences in the lower part of the board. It takes no taps and goes after its time, with
+        /// the next press on the board, or with null.
+        /// </summary>
+        public void Note(string text, float seconds)
+        {
+            bool on = !string.IsNullOrEmpty(text) && seconds > 0;
+            bool was = _noteUntil > 0;
+            _noteUntil = on ? _time + seconds : 0;
+            if (!on && !was) return;
+            _noteLabel.text = text ?? "";
+            if (on) _noteBox.BringToFront();   // part labels are added as parts come
+            _noteBox.style.right = ZoomMode ? 78 : 6;   // left of the minimap
+            _noteBox.style.bottom = Schematic ? 6 : 30;
+            _noteBox.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
+            if (on && !was) Tween.FadeIn(_noteBox, 0.2f);
+            if (!on) Relayout();
+        }
+
+        /// <summary>Before was only tapped: the strip says how to keep it up.</summary>
+        public void PeekTapped() { if (_peeking) { _peekTapped = true; UpdateCaption(); } }
+
+        /// <summary>Takes a note back early, if it is still the one showing.</summary>
+        public void Unsay(string text) { if (text != null && _msg == text) { _msg = null; UpdateCaption(); } }
+
         private void UpdateCaption()
         {
             if (D == null) return;
@@ -1622,7 +1713,7 @@ namespace DeviceForge.Client.Screens
             _caption.style.top = Mathf.Max(0, _content.y);
             _caption.style.bottom = StyleKeyword.Auto;
             _caption.style.height = SLabel - 1;   // never over the body's top edge
-            _caption.style.left = 4; _caption.style.right = ZoomMode ? 56 : 4;
+            _caption.style.left = 4; _caption.style.right = 4;   // the zoom buttons start under it
             _caption.style.backgroundColor = new Color(0.08f, 0.094f, 0.114f, 0.94f);
             Kit.Radius(_caption, 6);
             _wDim.style.visibility = show ? Visibility.Hidden : Visibility.Visible;
@@ -1650,6 +1741,7 @@ namespace DeviceForge.Client.Screens
                 return "Drop to place";
             }
             if (_drag == DragKind.MovePart && _moved && !_ghostOn) { color = Theme.Warn; return "Let go off the board to take the " + Defs.Part(_dragKind).Name + " off"; }
+            if (_peeking) { color = Theme.Amber; return _peekTapped ? "Before: hold to keep looking" : "Before: as you opened it"; }
             if (_msg != null) { color = _msgColor; return _msg; }
             if (ReadOnly)
             {
@@ -1666,7 +1758,7 @@ namespace DeviceForge.Client.Screens
                     color = Theme.Red;
                     return "No legal spot for the " + Defs.Part((PartKind)ArmedKind).Name + ": make room or grow the body";
                 }
-                if (touch) return "Tap a glowing cell to place the " + Defs.Part((PartKind)ArmedKind).Name;
+                if (touch) return "Tap a glowing cell for the " + Defs.Part((PartKind)ArmedKind).Name;
                 return "Click the board to place the " + Defs.Part((PartKind)ArmedKind).Name + ". " + BenchModel.PartRule[ArmedKind] + ".";
             }
             important = false;
@@ -1682,6 +1774,191 @@ namespace DeviceForge.Client.Screens
                 if (B != null && _hy * _cols + _hx < B.Grid.Length && B.Grid[_hy * _cols + _hx] == -1) return "Dead cell: free, but outside the battery rectangle";
             }
             return _cols + " × " + _rows + " cells of 8 mm   ·   drag parts in from the bin, or click one to arm it";
+        }
+
+        // ---------------------------------------------------------------- Before (a read-only look at an earlier state)
+
+        private bool _peeking, _peekTapped;
+        private Design _peekD;
+        private BenchResult _peekB;
+        private bool _peekRead, _peekZoomOn;
+        private int _peekSel, _peekArmed;
+        private bool _peekTool;
+        private float _peekZoom;
+        private Vector2 _peekPan;
+
+        /// <summary>Shows another state of the design until <see cref="Unpeek"/>; selection, tools, zoom and pan wait.</summary>
+        public void Peek(Design d, BenchResult b)
+        {
+            if (_peeking || D == null || d == null) return;
+            CancelDrag();
+            _peekD = D; _peekB = B; _peekRead = ReadOnly;
+            _peekSel = Selection; _peekArmed = ArmedKind; _peekTool = BatteryTool;
+            _peekZoom = _zoom; _peekPan = _pan; _peekZoomOn = ZoomMode;
+            _peeking = true;
+            _peekTapped = false;
+            D = d; B = b; ReadOnly = true;
+            Selection = -1; ArmedKind = -1; BatteryTool = false; _armCells = null;
+            _hx = _hy = -1;
+            Relayout();
+            Redraw();
+        }
+
+        public void Unpeek()
+        {
+            if (!_peeking) return;
+            _peeking = false;
+            D = _peekD; B = _peekB; ReadOnly = _peekRead;
+            Selection = _peekSel; ArmedKind = _peekArmed; BatteryTool = _peekTool;
+            _zoom = _peekZoom; _pan = _peekPan; ZoomMode = _peekZoomOn;
+            _peekD = null; _peekB = null;
+            Relayout();
+            ComputeArmCells();
+            Redraw();
+        }
+
+        // ---------------------------------------------------------------- battery flood
+
+        private sealed class FloodRun
+        {
+            public readonly List<Vector2Int> Cells = new List<Vector2Int>();
+            public bool Gain, Clean, Told;
+            public float Start, Delay;
+            public int Lit;              // cells already started
+            public string Text;
+        }
+
+        private const float FloodFade = 0.07f, FloodSpan = 0.32f, FloodStep = 0.04f;
+        private const int FloodSounds = 8;
+        private FloodRun _flood;
+        private float _floodLabelUntil;
+
+        /// <summary>
+        /// Plays the battery's change since an earlier result, once an edit is finished: gained cells light in order with a
+        /// rising tick, lost cells dim together with one low note, and the traces glow when no cell is dead any more. Under
+        /// 400 ms in all; nothing plays when the cell count is the same. Reduce motion: only the figure and one tick.
+        /// </summary>
+        public void Flood(BenchResult from)
+        {
+            EndFlood();
+            if (from == null || B == null || _peeking || from.BatteryCells == B.BatteryCells) return;
+            bool gain = B.BatteryCells > from.BatteryCells;
+            var f = new FloodRun { Gain = gain, Clean = B.DeadCells == 0 && from.DeadCells > 0, Start = _time };
+            var has = gain ? B : from;
+            var other = gain ? from : B;
+            for (int y = has.BatY; y < has.BatY + has.BatH; y++)
+                for (int x = has.BatX; x < has.BatX + has.BatW; x++)
+                {
+                    if (x < 0 || y < 0 || x >= _cols || y >= _rows) continue;
+                    if (other.BatW > 0 && x >= other.BatX && x < other.BatX + other.BatW && y >= other.BatY && y < other.BatY + other.BatH) continue;
+                    f.Cells.Add(new Vector2Int(x, y));
+                }
+            // outward from the battery that was there (or from the anchor of a new one)
+            var o = other.BatW > 0 ? new RectInt(other.BatX, other.BatY, other.BatW, other.BatH) : new RectInt(Mathf.Max(0, D.BatteryX), Mathf.Max(0, D.BatteryY), 1, 1);
+            int Far(Vector2Int c)
+            {
+                int dx = c.x < o.xMin ? o.xMin - c.x : c.x >= o.xMax ? c.x - o.xMax + 1 : 0;
+                int dy = c.y < o.yMin ? o.yMin - c.y : c.y >= o.yMax ? c.y - o.yMax + 1 : 0;
+                return (dx + dy) * 10000 + c.y * 100 + c.x;
+            }
+            f.Cells.Sort((a, b) => Far(a).CompareTo(Far(b)));
+            int n = Mathf.Max(1, f.Cells.Count);
+            f.Delay = gain ? Mathf.Min(FloodStep, FloodSpan / n) : 0;
+            int cells = B.BatteryCells - from.BatteryCells;
+            double hours = B.Hours - from.Hours;
+            f.Text = Signed(cells, "0") + (Math.Abs(cells) == 1 ? " cell, " : " cells, ") + Signed(hours, "0.0") + " h";
+            if (Tween.ReduceMotion)
+            {
+                Sfx.Tick(gain ? 1.3f : 0.5f);
+                TellFlood(f);
+                return;
+            }
+            _flood = f;
+            if (!gain) { Sfx.Tick(0.5f); TellFlood(f); }
+            StepFlood();
+            Redraw();
+        }
+
+        private static string Signed(double v, string fmt) { return (v < 0 ? "−" : "+") + Math.Abs(v).ToString(fmt); }
+
+        /// <summary>Jumps to the end state (a new touch, another edit).</summary>
+        public void EndFlood()
+        {
+            bool was = _flood != null || _floodLabelUntil > 0;
+            _flood = null;
+            _floodLabelUntil = 0;
+            if (!was) return;
+            _floodLabel.style.display = DisplayStyle.None;
+            Redraw();
+        }
+
+        private void StepFlood()
+        {
+            if (_floodLabelUntil > 0 && _time > _floodLabelUntil) { _floodLabelUntil = 0; _floodLabel.style.display = DisplayStyle.None; }
+            var f = _flood;
+            if (f == null) return;
+            float t = _time - f.Start;
+            int n = f.Cells.Count;
+            if (f.Gain && f.Lit < n)
+            {
+                int lit = Mathf.Min(n, 1 + Mathf.FloorToInt(t / Mathf.Max(0.0001f, f.Delay)));
+                // at most 8 ticks for the whole flood, and one a frame
+                int before = f.Lit == 0 ? -1 : FloodSlot(f.Lit - 1, n), now = FloodSlot(lit - 1, n);
+                if (now > before) Sfx.Tick(1f + 0.08f * now);
+                f.Lit = lit;
+                if (lit == n) TellFlood(f);
+            }
+            if (t > (n > 0 ? (n - 1) * f.Delay : 0) + FloodFade && t > (f.Clean ? FloodSpan + FloodFade : f.Gain ? 0 : 0.2f)) _flood = null;
+            Redraw();
+        }
+
+        private static int FloodSlot(int i, int n) { return n <= FloodSounds ? i : i * FloodSounds / n; }
+
+        private void TellFlood(FloodRun f)
+        {
+            if (f.Told) return;
+            f.Told = true;
+            Kit.Haptic(HapticKind.Detent);
+            var at = _batteryAt.width > 0 ? _batteryAt : B.BatW > 0 ? CellRect(B.BatX, B.BatY, B.BatW, B.BatH) : _grid;
+            const float w = 112, h = 20;
+            var r = contentRect;
+            float right = r.xMax - (ZoomMode ? 74 : 4);   // zoomed, the buttons and the minimap hold the right edge
+            float x = Mathf.Clamp(at.center.x, r.xMin + w / 2 + 4, Mathf.Max(r.xMin + w / 2 + 4, right - w / 2));
+            // above the Wh label in the middle, or the nearest row that is clear of the other labels too
+            float y = 0;
+            foreach (float dy in new[] { -21f, 21f, -42f, 42f })
+            {
+                y = Mathf.Clamp(at.center.y + dy, r.yMin + h / 2 + 2, Mathf.Max(r.yMin + h / 2 + 2, r.yMax - h / 2 - 2));
+                var at2 = new Rect(x - w / 2, y - h / 2, w, h);
+                if (!_labelsAt.Exists(l => l.Overlaps(at2))) break;
+            }
+            Place(_floodLabel, new Vector2(x, y), f.Text, w);
+            _floodLabel.style.height = h;
+            _floodLabel.style.top = y - h / 2;
+            _floodLabel.style.color = f.Gain ? Theme.Lime : Theme.Warn;
+            _floodLabel.style.display = DisplayStyle.Flex;
+            _floodLabelUntil = _time + 1.6f;
+        }
+
+        private float TraceGlow()
+        {
+            if (_flood == null || !_flood.Clean) return 0;
+            float k = (_time - _flood.Start) / (FloodSpan + FloodFade);
+            return k <= 0 || k >= 1 ? 0 : Mathf.Sin(k * Mathf.PI);
+        }
+
+        private void DrawFlood(Painter2D p)
+        {
+            var f = _flood;
+            if (f == null) return;
+            float t = _time - f.Start;
+            for (int i = 0; i < f.Cells.Count; i++)
+            {
+                var c = f.Cells[i];
+                if (c.x >= _cols || c.y >= _rows) continue;
+                if (f.Gain) BenchArt.FloodCell(p, Shrink(CellRect(c.x, c.y, 1, 1), 4), Mathf.Clamp01((t - i * f.Delay) / FloodFade));
+                else Drawn.FillRoundRect(p, Shrink(CellRect(c.x, c.y, 1, 1), 4), 4, BenchArt.A(Theme.Blue, 0.5f * (1 - Mathf.Clamp01(t / 0.2f))));
+            }
         }
 
         // ---------------------------------------------------------------- minimap (zoom mode)

@@ -148,7 +148,7 @@ namespace DeviceForge.Core
             else if (x > def.ValueCeiling && band != Band.Flagship) price = Math.Min(hi, qxBand / (def.ValueCeiling * vmed));   // no rival leaves that much margin on the table
             if (cloneOf != null) price = Math.Min(price, cloneOf.Price * 0.9);
             price = Math.Max(lo, price);                       // the value floor never pushes it out of the band it was built for
-            price = Math.Max(price, bestB.UnitCost * 1.15);
+            price = Math.Max(price, bestB.UnitCost * Defs.RivalPriceFloor);
             double shelf = Math.Round(price) - 0.01;           // a shelf price ($249.99), unless that drops it a band
             price = shelf >= lo ? shelf : Math.Ceiling(lo);
             if (price < 9) price = 9.99;
@@ -161,6 +161,7 @@ namespace DeviceForge.Core
             {
                 Id = S.NextId++, Owner = rival, Name = bestD.Name, Design = bestD, Price = price, UnitCost = bestB.UnitCost,
                 Stage = (int)ProductStage.OnSale, CreatedWeek = week, ReadyWeek = week, LaunchWeek = week, Venue = starting ? 1 : 1, Stock = int.MaxValue,
+                CloneOf = cloneOf != null ? cloneOf.Id : 0,
             };
             prod.Band = (int)Market.BandOf(price, y);
             Array.Copy(bestB.Axis, prod.Axis, 5);
@@ -185,7 +186,8 @@ namespace DeviceForge.Core
             if (!starting)
             {
                 Ticker(def.Name + " launches the " + prod.Name + " at " + Money(price) + " (" + Defs.BandNames[prod.Band] + ", rated " + prod.Review.R.ToString("0.0") + ")" + (cloneOf != null ? ": a copy of your " + cloneOf.Name : ""), 1, rival);
-                Emit(EventKind.RivalLaunched, def.Name + " launched the " + prod.Name, prod.Id, -1, rival);
+                if (cloneOf != null) Emit(EventKind.RivalClone, def.Name + " launched the " + prod.Name + ", a copy of your " + cloneOf.Name, prod.Id, cloneOf.Id, rival);
+                else Emit(EventKind.RivalLaunched, def.Name + " launched the " + prod.Name, prod.Id, -1, rival);
             }
             return prod;
         }
@@ -290,11 +292,11 @@ namespace DeviceForge.Core
                     {
                         if (i == 0)
                         {
-                            double np = Math.Max(p.UnitCost * 1.15, Math.Round(p.Price * 0.88) - 0.01);
+                            double np = Math.Max(p.UnitCost * Defs.RivalPriceFloor, Math.Round(p.Price * 0.88) - 0.01);
                             if (np < p.Price - 0.5)
                             {
                                 double lostShare = p.LastForecast > 0 ? 1 - p.LastUnits / p.LastForecast : 0;
-                                Ticker("Kobbel cuts the " + p.Name + " by 12% to " + Money(np) + " after losing " + (lostShare * 100).ToString("0") + "% of its expected sales to you", 1, i);
+                                Ticker("Kobbel cuts the " + p.Name + " by " + ((1 - np / p.Price) * 100).ToString("0") + "% to " + Money(np) + " after losing " + (lostShare * 100).ToString("0") + "% of its expected sales to you", 1, i);
                                 Emit(EventKind.RivalReaction, "Kobbel cut the price of the " + p.Name, p.Id, -1, i);
                                 p.Price = np;
                                 rs.LastReaction = S.Week; cooled = false;
@@ -321,7 +323,8 @@ namespace DeviceForge.Core
                         foreach (var p in S.Products)
                             if (p.Owner < 0 && OnSale(p) && p.Band == 0 && p.Price < cheapest.Price * 0.85 && rs.Cash > 8 * RivalBurn(i))
                             {
-                                double np = Math.Max(cheapest.UnitCost * 1.15, Math.Round(p.Price * 0.97) - 0.01);
+                                double np = Math.Max(cheapest.UnitCost * Defs.RivalPriceFloor, Math.Round(p.Price * 0.97) - 0.01);
+                                if (np > cheapest.Price - 0.5) break;   // already at his floor: no price war to announce
                                 Ticker("Price war: Kobbel drops the " + cheapest.Name + " to " + Money(np) + " to match your " + p.Name, 1, 0);
                                 Emit(EventKind.RivalReaction, "Kobbel started a price war", cheapest.Id, -1, 0);
                                 cheapest.Price = np;

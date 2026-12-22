@@ -19,7 +19,7 @@ namespace DeviceForge.Client
     /// smoke_result.json ("layoutCounts", "layoutViolations") and layout_report.json. They are warnings, except R5
     /// (something drawn outside the screen), which fails the run.
     /// </summary>
-    public sealed class SmokeRunner : MonoBehaviour
+    public sealed partial class SmokeRunner : MonoBehaviour
     {
         public string OutputDir;
         private readonly List<string> _errors = new List<string>();
@@ -164,7 +164,7 @@ namespace DeviceForge.Client
                 if (p.Stage == (int)ProductStage.Ready && !p.LaunchCommitted)
                 {
                     if (extras && !_done.Contains("poweron"))
-                        yield return Piece(shell, "poweron", "setpiece_poweron", () => SetPieces.PowerOn.Play(shell, p.Id), 4.0f, false);
+                        yield return Piece(shell, "poweron", "setpiece_poweron", () => SetPieces.PowerOn.Play(shell, p.Id), 4.0f, false, 0, 0, () => ChimePart(shell));
                     g.CommitLaunch(p.Id, 149, 1, 4000, out err);
                 }
                 Restock(g, p);
@@ -211,6 +211,8 @@ namespace DeviceForge.Client
                 foreach (var need in new[] { "modal_launch", "modal_order", "poweron", "launch", "reviewreveal", "reviews", "dilemma", "offer" })
                     if (!_done.Contains(need)) _checks.Add("FAIL never reached: " + need);
             }
+
+            if (extras) yield return Round2(shell, p.Id);
 
             // save and load round trip
             bool saved = Session.Save("smoke");
@@ -449,6 +451,7 @@ namespace DeviceForge.Client
         private static void CloseAll(Shell shell)
         {
             int guard = 0;
+            Flows.ClearCards();   // a card still waiting its turn would open over the next shot
             while (shell.ModalOpen && guard++ < 20) shell.CloseTopModal();
         }
 

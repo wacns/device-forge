@@ -183,6 +183,14 @@ namespace DeviceForge.Client.Screens
             Drawn.FillRoundRect(p, new Rect(r.center.x - nw / 2, r.yMin - 4, nw, 5), 2, A(blue, 0.9f * alpha));
         }
 
+        /// <summary>A battery cell coming alive over the drawn battery: 0 = still dark, flashing as it lights, 1 = as drawn.</summary>
+        public static void FloodCell(Painter2D p, Rect r, float k)
+        {
+            if (k >= 1) return;
+            if (k <= 0) { Drawn.FillRoundRect(p, r, 4, Theme.Hex(0x14243A)); return; }
+            Drawn.FillRoundRect(p, r, 4, A(Theme.Hex(0xCFE2FF), 0.85f * (1 - k)));
+        }
+
         /// <summary>Pip the multimeter, a tiny mascot glyph for guidance captions (§12.3).</summary>
         public sealed class PipGlyph : Drawn
         {

@@ -24,6 +24,7 @@ namespace DeviceForge.Client.Screens
     /// - Compact (Stage+Panel): a 44 u header (the selection toolbar swaps into it), always-visible gauge chips, the board
     ///   on its side as the hero, and a tabbed panel: Parts, Shell, Specs, Issues, Designs.
     /// Builders live in this file (shared pieces) and in Bench/BenchFrames.cs (the three frames).
+    /// Undo, Before and the battery flood: Bench/BenchUndo.cs. Ways in from other screens (Open, OpenSuccessor, TryOnBench): Bench/BenchOpen.cs.
     /// </summary>
     public sealed partial class BenchScreen : Instrument
     {
@@ -112,6 +113,9 @@ namespace DeviceForge.Client.Screens
         {
             // re-entrant: a resize may flip the frame (Regular vs its Compact frame) and rebuild into the same root
             _swatches.Clear();
+            StopPeek();
+            DropFlood();
+            _btnUndo = _btnBefore = null; _histRow = null;
             _float?.RemoveFromHierarchy();
             _board?.CancelDrag();
             _sW = _sH = _sT = _sDiag = _sClock = null;
@@ -138,6 +142,7 @@ namespace DeviceForge.Client.Screens
             {
                 _hookedRoot = root;
                 root.RegisterCallback<GeometryChangedEvent>(_ => CheckFrame());
+                root.RegisterCallback<PointerDownEvent>(OnRootDown, TrickleDown.TrickleDown);
             }
         }
 
@@ -263,6 +268,7 @@ namespace DeviceForge.Client.Screens
             _board.Orient = _frame == Frame.Compact ? 1 : _frame == Frame.Regular ? 2 : 0;
             _board.MiniPicks = new List<int>();
             _board.Eval = d => G.Evaluate(d);
+            _board.BeforeEdit += () => _boardPre = _d != null ? _d.Clone() : null;
             _board.Edited += OnBoardEdited;
             _board.SelectionChanged += OnSelectionChanged;
             _board.Float = ShowFloat;
@@ -276,6 +282,11 @@ namespace DeviceForge.Client.Screens
                 boardHead.Add(Kit.Caps("Board"));
                 boardHead.Add(Kit.Text("true scale", 12, Theme.TextFaint));
                 _boardHost.Add(boardHead);
+                // the free corner over the board: always there, whatever the header has room for
+                var hist = BuildHistoryButtons(true);
+                hist.style.position = Position.Absolute;
+                hist.style.right = 8; hist.style.top = 6;
+                _boardHost.Add(hist);
             }
 
             _empty = Kit.Col(10);
@@ -327,7 +338,7 @@ namespace DeviceForge.Client.Screens
             _btnRotate = Kit.BenchToolButton(Kit.BenchGlyph.Rotate, iconsOnly ? "" : "Rotate", () => _board.RotateSelected());
             Kit.BenchTip(_btnRotate, () => Layout.Touch ? "Turns the part a quarter. While dragging, a tap with a second finger turns it too." : "R or right-click: turns the part a quarter.");
             _btnRemove = Kit.BenchToolButton(Kit.BenchGlyph.Remove, iconsOnly ? "" : "Remove", () => _board.RemoveSelected(), Kit.BtnKind.Danger, true, Theme.Hex(0xFF786C));
-            Kit.BenchTip(_btnRemove, () => (Layout.Touch ? "" : "Del: ") + "takes the part off the board. You can also drag it off the board. Undo from the toast.");
+            Kit.BenchTip(_btnRemove, () => (Layout.Touch ? "" : "Del: ") + "takes the part off the board. You can also drag it off the board. Undo brings it back.");
             _btnInfo = Kit.BenchToolButton(Kit.BenchGlyph.Info, "", () => Kit.OpenTip(_btnInfo));
             Kit.Tip(_btnInfo, SelectedWhy);
             _btnDone = Kit.BenchToolButton(Kit.BenchGlyph.Done, header || _frame == Frame.Regular ? "" : "Done", () => _board.Deselect());
@@ -467,7 +478,7 @@ namespace DeviceForge.Client.Screens
             var pr = Kit.Row(8);
             pr.style.marginTop = Kit.BenchBig ? 0 : 6;
             pr.style.flexWrap = Wrap.Wrap;
-            _stPrice = new Kit.Stepper(149, 19, 2999, 1, v => "$" + v.ToString("0"), v => Edit(() => _d.PlannedPrice = Math.Round(v)), 10, wide ? 72 : -1);
+            _stPrice = new Kit.Stepper(149, 19, 2999, 1, v => "$" + v.ToString("0"), v => Edit("price", () => _d.PlannedPrice = Math.Round(v)), 10, wide ? 72 : -1);
             if (Kit.BenchBig) { Kit.BenchTapTip(priceCap, PriceWhy); priceCap.style.unityTextAlign = TextAnchor.MiddleLeft; priceCap.style.alignSelf = Align.FlexStart; }
             else Kit.BenchTip(_stPrice, PriceWhy);
             pr.Add(_stPrice);
@@ -478,16 +489,16 @@ namespace DeviceForge.Client.Screens
             c.Add(pr);
             c.Add(Kit.Fixed(-1, 12));
             c.Add(Kit.Caps("Chassis"));
-            _stW = ValueRow(c, "Width", out _sW, out _aW, 1, v => v.ToString("0") + " mm", v => Chassis(() => _d.W = Math.Round(v)), () => "Width " + _d.W.ToString("0") + " mm. Board columns = floor((W − 6) ÷ 8) = " + Bench.Cols(_d) + ". Wider means more cells and more cooling surface, but more mass and shell cost. Assembly research lowers the minimum by 2 mm a tier.");
-            _stH = ValueRow(c, "Height", out _sH, out _aH, 1, v => v.ToString("0") + " mm", v => Chassis(() => _d.H = Math.Round(v)), () => "Height " + _d.H.ToString("0") + " mm. Board rows = floor((H − 10 − keypad) ÷ 8) = " + Bench.Rows(_d) + ". Assembly research raises the maximum by 5 mm a tier.");
-            _stT = ValueRow(c, "Thick", out _sT, out _aT, 0.5f, v => v.ToString("0.0") + " mm", v => Chassis(() => _d.T = Math.Round(v * 2) / 2.0), () => "Thickness " + _d.T.ToString("0.0") + " mm. The battery is T − 5 mm deep, and a thicker body cools better, but BUILD drops 4% per mm over the " + Defs.TRef(G.Year).ToString("0") + " mm reference.");
+            _stW = ValueRow(c, "Width", out _sW, out _aW, 1, v => v.ToString("0") + " mm", v => Chassis("width", () => _d.W = Math.Round(v)), () => "Width " + _d.W.ToString("0") + " mm. Board columns = floor((W − 6) ÷ 8) = " + Bench.Cols(_d) + ". Wider means more cells and more cooling surface, but more mass and shell cost. Assembly research lowers the minimum by 2 mm a tier.");
+            _stH = ValueRow(c, "Height", out _sH, out _aH, 1, v => v.ToString("0") + " mm", v => Chassis("height", () => _d.H = Math.Round(v)), () => "Height " + _d.H.ToString("0") + " mm. Board rows = floor((H − 10 − keypad) ÷ 8) = " + Bench.Rows(_d) + ". Assembly research raises the maximum by 5 mm a tier.");
+            _stT = ValueRow(c, "Thick", out _sT, out _aT, 0.5f, v => v.ToString("0.0") + " mm", v => Chassis("thickness", () => _d.T = Math.Round(v * 2) / 2.0), () => "Thickness " + _d.T.ToString("0.0") + " mm. The battery is T − 5 mm deep, and a thicker body cools better, but BUILD drops 4% per mm over the " + Defs.TRef(G.Year).ToString("0") + " mm reference.");
             var inputRow = Kit.Row(10);
             inputRow.style.marginTop = 8;
             var il = Kit.Caps("Input");
             il.style.width = 56;
             il.style.flexShrink = 0;
             inputRow.Add(il);
-            _input = new Kit.BenchSeg(wide ? Defs.InputNames : new[] { "Full", "Compact", "Slider" }, i => Chassis(() => _d.Input = i));
+            _input = new Kit.BenchSeg(wide ? Defs.InputNames : new[] { "Full", "Compact", "Slider" }, i => Chassis("input", () => _d.Input = i));
             _input.style.flexGrow = 1;
             _input.style.flexShrink = 1;
             for (int i = 0; i < Defs.InputNames.Length; i++)
@@ -501,8 +512,8 @@ namespace DeviceForge.Client.Screens
 
             c.Add(Kit.Fixed(-1, 12));
             c.Add(Kit.Caps("Screen and silicon"));
-            _stDiag = ValueRow(c, "Screen", out _sDiag, out _aDiag, 0.1f, v => v.ToString("0.0") + "\"", v => Chassis(() => _d.Diagonal = Math.Round(v * 10) / 10.0), DiagWhy);
-            _stClock = ValueRow(c, "Clock", out _sClock, out _aClock, 5, v => v.ToString("0") + "%", v => Edit(() => _d.Clock = Math.Round(v) / 100.0), () => "SoC clock " + (_d.Clock * 100).ToString("0") + "% of its rating. Core PERF scales with the clock, heat with its square and draw with its power 1.5. Cost does not change.");
+            _stDiag = ValueRow(c, "Screen", out _sDiag, out _aDiag, 0.1f, v => v.ToString("0.0") + "\"", v => Chassis("screen size", () => _d.Diagonal = Math.Round(v * 10) / 10.0), DiagWhy);
+            _stClock = ValueRow(c, "Clock", out _sClock, out _aClock, 5, v => v.ToString("0") + "%", v => Edit("clock", () => _d.Clock = Math.Round(v) / 100.0), () => "SoC clock " + (_d.Clock * 100).ToString("0") + "% of its rating. Core PERF scales with the clock, heat with its square and draw with its power 1.5. Cost does not change.");
 
             c.Add(Kit.Fixed(-1, 12));
             c.Add(Kit.Caps("Part tiers"));
@@ -703,12 +714,14 @@ namespace DeviceForge.Client.Screens
             if (_frame == Frame.Compact && !_saidSideways && _board != null)
             {
                 _saidSideways = true;
-                _board.Say("The board is lying on its side: the top is on the left.", Theme.Amber, 5f);
+                _board.Say("On its side: the top is on the left.", Theme.Amber, 5f);
             }
         }
 
         public override void OnHide()
         {
+            StopPeek();
+            DropFlood();
             _board?.CancelDrag();
             ShowFloat(Vector2.zero, "", true, false);
             var pv = GameApp.I != null ? GameApp.I.Preview : null;
@@ -718,6 +731,7 @@ namespace DeviceForge.Client.Screens
         public override void Refresh()
         {
             if (G == null) return;
+            bool held = StopPeek() && _g == G;   // a week can pass while Before is held
             if (_g != G) { _g = G; _d = null; }
             ResolveDesign();
             RebuildList();
@@ -726,6 +740,9 @@ namespace DeviceForge.Client.Screens
             _board.style.display = has ? DisplayStyle.Flex : DisplayStyle.None;
             if (!has) { SetEnabledAll(false); return; }
             Reevaluate();
+            if (held) BeginPeek();
+            ShowHint();
+            if (_note != null) ShowNote();
         }
 
         private void ResolveDesign()
@@ -736,9 +753,10 @@ namespace DeviceForge.Client.Screens
                 d = null;
                 foreach (var x in G.S.Designs) if (x.Owner < 0) { d = x; break; }
             }
-            if (d != _d) { _d = d; _previewDirty = true; }
+            if (d != _d) { _d = d; _previewDirty = true; DropFlood(); }
             Session.SelectedDesignId = d != null ? d.Id : -1;
             _locked = d != null && d.Locked;
+            SyncHistory();
         }
 
         private void SetEnabledAll(bool on)
@@ -747,6 +765,7 @@ namespace DeviceForge.Client.Screens
             _btnAuto.SetEnabled(on); _btnUpgrade.SetEnabled(on); _btnDup.SetEnabled(on); _btnPrimary.SetEnabled(on);
             _name.SetEnabled(on);
             _moreBtn?.SetEnabled(on);
+            if (!on) { _btnUndo?.SetEnabled(false); _btnBefore?.SetEnabled(false); }
         }
 
         /// <summary>Evaluates the design and pushes the result to every panel, timed (the budget is 16 ms).</summary>
@@ -767,6 +786,7 @@ namespace DeviceForge.Client.Screens
             RefreshBottom();
             UpdateListRow();
             RefreshSelection();
+            RefreshHistory();
             _previewDirty = true;
             Watch.Stop();
             LastEditMs = Watch.Elapsed.TotalMilliseconds;
@@ -844,12 +864,15 @@ namespace DeviceForge.Client.Screens
                 _toolingLine.text = _frame == Frame.Compact ? "Tooling " + Game.Money(_s.Tooling) + " · " + _s.ProtoWeeks + " wk" : "Tooling " + Game.Money(_s.Tooling) + "  ·  " + _s.ProtoWeeks + " weeks";
                 _toolingLine.style.color = _s.CanAffordTooling ? Theme.TextDim : Theme.Red;
             }
-            if (_estChip != null)
-            {
-                _estChip.text = "est " + _s.EstMid.ToString("0.0") + " ±" + _s.EstWidth.ToString("0.0");
-                _estChip.style.color = Theme.RatingColor(_s.EstMid);
-            }
+            RefreshEstChip();
             _btnXray?.EnableInClassList("df-btn--selected", _xray);
+        }
+
+        private void RefreshEstChip()
+        {
+            if (_estChip == null) return;
+            _estChip.text = "est " + _s.EstMid.ToString("0.0") + " ±" + _s.EstWidth.ToString("0.0");
+            _estChip.style.color = Theme.RatingColor(_s.EstMid);
         }
 
         private static bool Focused(VisualElement e)
@@ -1174,36 +1197,44 @@ namespace DeviceForge.Client.Screens
 
         private void OnBoardEdited(string reason)
         {
-            Reevaluate();
-            if (reason == "remove" && _board.LastRemoved != null)
+            var pre = _boardPre;
+            _boardPre = null;
+            bool removed = reason == "remove" && _board.LastRemoved != null;
+            string part = removed ? Defs.Part((PartKind)_board.LastRemoved.Kind).Name
+                : _board.Selection >= 0 && _board.Selection < _d.Parts.Count ? Defs.Part((PartKind)_d.Parts[_board.Selection].Kind).Name : "part";
+            string label = reason == "battery" ? "battery spot" : removed ? "took the " + part + " off" : reason == "place" ? "placed the " + part : reason == "rotate" ? "turned the " + part : "moved the " + part;
+            Finish(pre ?? _d.Clone(), label);
+            if (!removed) return;
+            int id = _d.Id;
+            var step = _hist.Newest;   // the toast takes back this change or none
+            Shell.Toast("Took the " + part + " off. " + (Layout.Touch ? "Tap" : "Click") + " here to undo.", Theme.TextDim, IconKind.Close, () =>
             {
-                var name = Defs.Part((PartKind)_board.LastRemoved.Kind).Name;
-                Shell.Toast("Took the " + name + " off. " + (Layout.Touch ? "Tap" : "Click") + " here to undo.", Theme.TextDim, IconKind.Close, () =>
-                {
-                    if (_board.UndoRemove()) return;
-                    Shell.Toast("The " + name + " no longer fits where it was.", Theme.Warn, IconKind.Warn);
-                });
-            }
+                if (Shell.Current == ScreenId.Bench && _d != null && _d.Id == id && step != null && _hist.Newest == step && !_locked) Undo();
+                else Shell.Toast("That change can no longer be undone here.", Theme.Warn, IconKind.Warn);
+            });
         }
 
-        private void Edit(Action change)
+        /// <summary>One edit: the change, an Undo step, every gauge.</summary>
+        private void Edit(string label, Action change)
         {
             if (_d == null || _locked) return;
+            var before = _d.Clone();
             change();
-            Reevaluate();
+            Finish(before, label);
         }
 
         /// <summary>A chassis change: parts that now hang off the board slide back where they fit, and the screen shrinks to fit.</summary>
-        private void Chassis(Action change)
+        private void Chassis(string label, Action change)
         {
             if (_d == null || _locked) return;
             double oldMax = Bench.MaxDiagonal(_d, _d.DisplayTier);
             bool fitted = _d.Diagonal <= oldMax + 1e-9;
+            var before = _d.Clone();
             change();
             BenchModel.ClampIntoBoard(_d);
             double max = Bench.MaxDiagonal(_d, _d.DisplayTier);
             if (fitted && _d.Diagonal > max) _d.Diagonal = Math.Max(Defs.MinDiagonal, Math.Floor(max * 10) / 10.0);
-            Reevaluate();
+            Finish(before, label);
         }
 
         private void StepTier(int i, int dir)
@@ -1211,7 +1242,7 @@ namespace DeviceForge.Client.Screens
             if (_d == null || _locked) return;
             var t = TierTracks[i];
             int v = Mathf.Clamp(TierOf(i) + dir, 1, G.S.Tiers[(int)t]);
-            Chassis(() =>
+            Chassis(TierLabels[i] + " tier", () =>
             {
                 switch (i) { case 0: _d.SocTier = v; break; case 1: _d.RadioTier = v; break; case 2: _d.DisplayTier = v; break; default: _d.CellsTier = v; break; }
             });
@@ -1221,8 +1252,7 @@ namespace DeviceForge.Client.Screens
         private void SetColour(int i)
         {
             if (_d == null || _locked) return;
-            _d.ShellColor = i;
-            Reevaluate();
+            Edit("colour", () => _d.ShellColor = i);
             RebuildList();
         }
 
@@ -1230,10 +1260,11 @@ namespace DeviceForge.Client.Screens
         {
             if (_d == null || _locked) return;
             int before = _s != null ? _s.B.BatteryCells : 0;
+            var was = _d.Clone();
             bool ok = Bench.AutoArrange(_d, G.Tech());
             _board.Selection = -1;
             _board.Disarm();
-            Reevaluate();
+            Finish(was, "auto-arrange");
             Sfx.Place();
             int after = _s.B.BatteryCells;
             if (!ok) Shell.Toast("Auto-arrange could not fit every part on this board. Make the body bigger or take a part off.", Theme.Warn, IconKind.Warn);
@@ -1244,9 +1275,10 @@ namespace DeviceForge.Client.Screens
         {
             if (_d == null || _locked) return;
             if (!CanUpgrade()) { Shell.Toast("Already on the best parts you have researched.", Theme.TextDim, IconKind.Check); return; }
+            var was = _d.Clone();
             var notes = G.UpgradeToCurrent(_d);
             BenchModel.ClampIntoBoard(_d);
-            Reevaluate();
+            Finish(was, "upgrade");
             Sfx.Place();
             if (notes.Count == 0) Shell.Toast("Every part is now at its best researched tier. Nothing broke.", Theme.Lime, IconKind.Check);
             else Shell.Toast("Upgraded, but check the bench: " + string.Join("; ", notes) + ".", Theme.Warn, IconKind.Warn);
@@ -1384,6 +1416,7 @@ namespace DeviceForge.Client.Screens
             float dt = Time.unscaledDeltaTime;
             _gauges?.Step(dt);
             _board?.Tick(dt);
+            StepHistory();
             if (_previewDirty && _d != null)
             {
                 var pv = GameApp.I != null ? GameApp.I.Preview : null;
@@ -1403,7 +1436,9 @@ namespace DeviceForge.Client.Screens
             if (kb == null || Root == null || Root.panel == null || Shell == null || Shell.ModalOpen) return;
             if (Focused(_name) || Root.panel.focusController?.focusedElement is TextField) return;
             bool ctrl = kb.ctrlKey.isPressed;
+            if (_peeking) return;
             if (ctrl && kb.dKey.wasPressedThisFrame) { Duplicate(); return; }
+            if (ctrl && kb.zKey.wasPressedThisFrame) { Undo(); return; }
             if (ctrl) return;
             if (kb.xKey.wasPressedThisFrame) { Sfx.Click(); ToggleXray(); }
             if (_d == null || _locked) return;
@@ -1432,7 +1467,8 @@ namespace DeviceForge.Client.Screens
 
         /// <summary>
         /// Puts the Bench in a state for a screenshot: "tab:parts|shell|specs|issues|designs", "select" (the first part),
-        /// "arm" (the first part kind not on the board), "battery" (battery tool), "clear". Returns false if not applicable.
+        /// "arm" (the first part kind not on the board), "battery" (battery tool), "edited" (Undo on, marks at the old values),
+        /// "undo", "before" (Before held), "flood" (the battery grows), "suggest" (a suggestion's glow and notches), "clear". Returns false if not applicable.
         /// </summary>
         public bool DevState(string state)
         {
@@ -1449,6 +1485,8 @@ namespace DeviceForge.Client.Screens
             }
             switch (state)
             {
+                case "edited": case "undo": case "before": case "flood": case "suggest": case "remove":
+                    return DevHistoryState(state);
                 case "select":
                     if (_d.Parts.Count == 0) return false;
                     _board.FlashPart(0);
@@ -1472,6 +1510,7 @@ namespace DeviceForge.Client.Screens
                     if (!_board.BatteryTool) _board.ToggleBatteryTool();
                     return true;
                 case "clear":
+                    DevClearHistory();
                     _board.Disarm();
                     _board.Deselect();
                     if (_compactTabs != null) SelectTab(TabParts);
@@ -1494,8 +1533,11 @@ namespace DeviceForge.Client.Screens
         private string PipLine()
         {
             if (_d == null) return "";
+            if (_peeking) return "This is how it was when you opened it.";
             var b = _s.B;
             bool touch = Layout.Touch;
+            var hint = LiveHint();
+            if (hint != null && !string.IsNullOrEmpty(hint.Label)) return "Suggested: " + hint.Label + (hint.Before != null ? ". The white tick on each gauge is the old value." : ". The amber notch on each gauge is where it would land.");
             if (_locked)
             {
                 Color lc; string ls = BenchModel.Status(G, _d, out lc);

@@ -410,17 +410,20 @@ namespace DeviceForge.Core.Tests
             g.S.Offers.Add(new Offer { Id = g.S.NextId++, Type = (int)OfferType.Liquidator, Counterparty = "Clearline Surplus", ProductId = -1, Opening = 10, Reservation = 11, LastCounter = 10, Units = 100, Deadline = g.S.Week + 2, CreatedWeek = g.S.Week });
             var node = JsonNode.Parse(JsonSerializer.Serialize(g.S, Json)).AsObject();
             node["SaveVersion"] = 1;
-            foreach (var f in new[] { "ShelvedRp", "AwardLog", "ShareWeeks", "Deals" })
+            foreach (var f in new[] { "ShelvedRp", "AwardLog", "ShareWeeks", "Deals", "Chime" })
                 if (asNull) node[f] = null; else node.Remove(f);
             foreach (var o in node["Offers"].AsArray())
             {
                 if (asNull) { o["History"] = null; o["ClosedWeek"] = 0; } else { o.AsObject().Remove("History"); o.AsObject().Remove("ClosedWeek"); }
             }
             foreach (var p in node["Products"].AsArray()) if (asNull) p["FocusLevel"] = 0; else p.AsObject().Remove("FocusLevel");
+            foreach (var p in node["Products"].AsArray()) if (asNull) p["CloneOf"] = 0; else p.AsObject().Remove("CloneOf");
             foreach (var r in node["Rivals"].AsArray()) if (asNull) r["Telegraphed"] = 0; else r.AsObject().Remove("Telegraphed");
             var s = JsonSerializer.Deserialize<GameState>(node.ToJsonString(), Json);
             var g2 = Game.FromState(s);
-            Assert.Equal(2, g2.S.SaveVersion);
+            Assert.Equal(3, g2.S.SaveVersion);
+            Assert.NotNull(g2.S.Chime); Assert.Empty(g2.S.Chime);
+            Assert.All(g2.S.Products, p => Assert.Equal(0, p.CloneOf));
             Assert.NotNull(g2.S.ShelvedRp); Assert.NotNull(g2.S.AwardLog); Assert.NotNull(g2.S.ShareWeeks); Assert.NotNull(g2.S.Deals);
             Assert.All(g2.S.Offers, o => { Assert.NotNull(o.History); Assert.Equal(o.Accepted ? o.CreatedWeek : -1, o.ClosedWeek); });
             for (int w = 0; w < 60; w++)

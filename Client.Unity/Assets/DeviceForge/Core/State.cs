@@ -125,6 +125,7 @@ namespace DeviceForge.Core
         public double PromoFromPrice;        // the price before the discount
         public double PromoPrice;            // the discounted price (a manual reprice cancels the revert)
         public int FocusLevel;               // focus group bought for this product: 0 free, 1 panel, 2 study, 3 full trial (§8.5)
+        public int CloneOf;                  // rival copy: the player product it was cloned from (0 = not a clone; ids start at 1)
     }
 
     [Serializable]
@@ -332,7 +333,7 @@ namespace DeviceForge.Core
     [Serializable]
     public sealed class GameState
     {
-        public int SaveVersion = 2;                   // 2: focus level, offer history, shelved RP, award log, share weeks, deals
+        public int SaveVersion = 3;                   // 2: focus level, offer history, shelved RP, award log, share weeks, deals. 3: clone source, boot chime
         public ulong Seed;
         public ulong RngState, RngInc;
         public int Week;                       // 0 = week 1 of 2000
@@ -397,6 +398,7 @@ namespace DeviceForge.Core
         public List<AwardRecord> AwardLog = new List<AwardRecord>();   // every Expo award ever given
         public List<ShareWeek> ShareWeeks = new List<ShareWeek>();      // last ShareWeeksKept weeks of sales by band and owner
         public List<DealRecord> Deals = new List<DealRecord>();        // closed or failed deals, newest last
+        public int[] Chime = new int[0];                               // the player's boot chime as note indexes; empty = the standard tune
 
         public int NextId = 1;
     }

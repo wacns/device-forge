@@ -338,6 +338,8 @@ namespace DeviceForge.Core
         public const double HandsetD0 = 36000, HandsetG = 6.0, HandsetK = 0.45, HandsetYMid = 2008;
         public const double SpilloverHandicap = 1.2;
         public const double ChannelCut = 0.25;
+        /// <summary>The lowest a rival prices a phone, × its unit cost. Rivals keep 75% of the price, so they break even at 1 / 0.75 = 1.333.</summary>
+        public const double RivalPriceFloor = 1.34;
         public static readonly double U0Mature = Math.Log(2);
 
         // Rating (§8.1).

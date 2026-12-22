@@ -8,6 +8,8 @@ namespace DeviceForge.Core
         PrototypeReady, BatchDelivered, Launched, RivalLaunched, RivalReaction, OfferNew, OfferClosed,
         DilemmaNew, ResearchDone, TierUnlocked, YearEnd, ExpoInvite, ExpoAwards, LowStock, SoldOut,
         OverdraftWarning, Insolvency, Bankrupt, FacilityUnlocked, CandidatesRefreshed, Info,
+        /// <summary>A rival's copy of a player product went on sale (sent instead of RivalLaunched). ProductId is the copy, Id the player product it copies.</summary>
+        RivalClone,
     }
 
     /// <summary>Transient notification for the client (not saved). The client turns these into toasts, set pieces and auto-pauses.</summary>
@@ -65,6 +67,8 @@ namespace DeviceForge.Core
             }
             if (S.Products != null) foreach (var p in S.Products) p.FocusLevel = Math.Max(0, Math.Min(3, p.FocusLevel));
             if (old) S.SaveVersion = 2;
+            if (S.Chime == null) S.Chime = new int[0];
+            if (S.SaveVersion < 3) S.SaveVersion = 3;   // clone source and boot chime: zero and empty already mean "none"
         }
 
         public static Game FromState(GameState s) { return new Game(s); }

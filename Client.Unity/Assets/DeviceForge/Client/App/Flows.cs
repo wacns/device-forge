@@ -25,7 +25,40 @@ namespace DeviceForge.Client.App
         public static Action<Shell, int> OpenProduct;   // product id: product detail (Screens/Products*.cs)
         public static Action<Shell, int> OpenDilemma;   // dilemma id (Screens/DilemmaModal.cs)
         public static Action<Shell> OpenMiniPick;       // the Assembly miniaturise pick (Screens/Research*.cs)
+        public static Action<Shell, int> OpenClone;     // the copy's product id: your phone and a rival's copy side by side (Screens/CloneCard.cs)
         public static Action<Shell> OpenYearEnd;        // last year's report (SetPieces/YearEnd.cs)
+
+        // ---------------------------------------------------------------- cards that wait their turn
+
+        private static readonly Queue<KeyValuePair<Game, Action>> Cards = new Queue<KeyValuePair<Game, Action>>();
+
+        /// <summary>
+        /// Opens a card now, or, while another card, sheet or set piece is open, as soon as the last one closes (in order).
+        /// A card still waiting when another game is loaded is dropped.
+        /// </summary>
+        public static void WhenClear(Shell shell, Action open)
+        {
+            if (Cards.Count == 0 && !shell.ModalOpen) { open(); return; }
+            Cards.Enqueue(new KeyValuePair<Game, Action>(Session.G, open));
+        }
+
+        private static float _clearSince = -1;
+
+        /// <summary>Called every frame: opens the next waiting card once nothing covers the game.</summary>
+        public static void PumpCards(Shell shell)
+        {
+            if (Cards.Count == 0 || shell.ModalOpen) { _clearSince = -1; return; }
+            if (_clearSince < 0) _clearSince = Time.unscaledTime;
+            if (Time.unscaledTime - _clearSince < 0.4f) return;   // a set piece queued behind the last one opens first
+            var c = Cards.Dequeue();
+            _clearSince = -1;
+            if (c.Key == Session.G) c.Value();
+        }
+
+        /// <summary>Drops the waiting cards (scripted runs).</summary>
+        public static void ClearCards() { Cards.Clear(); }
+
+        public static int CardsWaiting { get { return Cards.Count; } }
 
         public static void HandleEvents(Shell shell, List<GameEvent> evs)
         {
@@ -40,6 +73,11 @@ namespace DeviceForge.Client.App
                     case EventKind.PrototypeReady: shell.Toast(e.Text + ". Commit its launch.", Theme.Lime, IconKind.Bench, () => shell.Show(ScreenId.Products)); break;
                     case EventKind.Launched: shell.Toast(e.Text, Theme.Lime, IconKind.Products, () => shell.Show(ScreenId.Products)); break;
                     case EventKind.RivalLaunched: case EventKind.RivalReaction: shell.Toast(e.Text, Theme.OwnerColor(e.Rival, 0), IconKind.Market, () => shell.Show(ScreenId.Market)); break;
+                    case EventKind.RivalClone:
+                        if (OpenClone == null) goto case EventKind.RivalLaunched;
+                        int copy = e.ProductId;
+                        WhenClear(shell, () => OpenClone(shell, copy));
+                        break;
                     case EventKind.LowStock: shell.Toast(e.Text, Theme.Warn, IconKind.Warn, () => shell.Show(ScreenId.Products)); break;
                     case EventKind.SoldOut: shell.Toast(e.Text, Theme.Amber, IconKind.Products); break;
                     case EventKind.Insolvency: case EventKind.OverdraftWarning: shell.Toast(e.Text, Theme.Red, IconKind.Warn, () => shell.Show(ScreenId.Finance)); break;
@@ -221,7 +259,7 @@ namespace DeviceForge.Client.App
                         loaded?.Invoke();
                         shell.Show(ScreenId.Home);
                         if (Session.G.S.Bankrupt) OpenBankrupt(shell);
-                        else shell.Toast("Loaded " + SlotTitle(slot), Theme.Lime, IconKind.Save);
+                        else shell.Toast(Session.LoadedFallback ? Session.FallbackNote : "Loaded " + SlotTitle(slot), Theme.Lime, IconKind.Save);
                     }
                     else shell.Toast("That save could not be read", Theme.Red, IconKind.Warn);
                 }, Kit.BtnKind.Normal, true);
@@ -283,6 +321,7 @@ namespace DeviceForge.Client.App
                 var c = Kit.Col(4);
                 c.Add(SliderRow("Sound volume", Sfx.Volume, v => { Sfx.Volume = v; Prefs.Store(); }));
                 c.Add(SliderRow("Music", Synth.MusicVolume, v => { Synth.SetMusicVolume(v); Prefs.Store(); }));
+                if (Session.G != null) c.Add(ChimeRow(shell));
                 return c;
             };
 
@@ -305,6 +344,36 @@ namespace DeviceForge.Client.App
                 body.Add(sound());
             }
             card = shell.OpenSheet("Settings", body, 560, true, new SheetAction("Done", () => shell.CloseModal(card), Kit.BtnKind.Primary));
+        }
+
+        /// <summary>The company's boot chime: its four notes, and the keys to change them.</summary>
+        private static VisualElement ChimeRow(Shell shell)
+        {
+            var row = new VisualElement();
+            row.AddToClassList("df-row");
+            row.style.minHeight = Theme.T.RowH;
+            var words = Kit.Col(2);
+            words.style.flexShrink = 1;
+            words.Add(Kit.Text("Boot chime"));
+            var notes = Kit.Dim(ChimeKeys.Names(Synth.Chime), Theme.FsSmall);
+            words.Add(notes);
+            row.Add(words);
+            row.Add(Kit.Spacer());
+            var b = Kit.Button("Change", () => OpenChime(shell, () => notes.text = ChimeKeys.Names(Synth.Chime)), Kit.BtnKind.Normal, true);
+            b.name = "chime-change";
+            b.style.flexShrink = 0;
+            row.Add(b);
+            return row;
+        }
+
+        /// <summary>The boot chime sheet (Settings): opens on the current tune; any four of the eight keys. Leaving it keeps the tune as it was.</summary>
+        public static void OpenChime(Shell shell, Action changed = null)
+        {
+            VisualElement card = null;
+            var draft = new ChimeDraft();
+            draft.Steps.AddRange(Synth.Chime);
+            var keys = new ChimeKeys(draft, steps => { Session.SetChime(ChimeKeys.IsStandard(steps) ? null : steps); shell.CloseModal(card); changed?.Invoke(); shell.Toast("Boot chime saved", Theme.Lime, IconKind.Check); }, null);
+            card = shell.OpenSheet("Boot chime", keys, 520, true);
         }
 
         private static VisualElement SliderRow(string label, float value, Action<float> set)

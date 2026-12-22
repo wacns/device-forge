@@ -512,7 +512,8 @@ namespace DeviceForge.Client.App
                 speeds.Add(b);
             }
             bar.Add(speeds);
-            bar.Add(Kit.Spacer());
+            _topGap = Kit.Spacer();
+            bar.Add(_topGap);
 
             _rp = Kit.Display("", 18, Theme.Teal);
             _rp.style.fontSize = wide ? 18 : 16;
@@ -678,7 +679,7 @@ namespace DeviceForge.Client.App
         /// </summary>
         private VisualElement BuildWireLine()
         {
-            _wireLine = new VisualElement();
+            _topGap = _wireLine = new VisualElement();
             _wireLine.name = "topbar-news";
             _wireLine.style.flexGrow = 1; _wireLine.style.flexShrink = 1; _wireLine.style.flexBasis = 0; _wireLine.style.minWidth = 0;
             _wireLine.style.height = Theme.T.MinTarget;
@@ -1032,6 +1033,76 @@ namespace DeviceForge.Client.App
             s.Refresh();
             if (Layout.Compact) Tween.FadeIn(s.Root, 0.16f);
             else Tween.SlideIn(s.Root, 40, 0.32f);
+        }
+
+        /// <summary>A registered screen, open or not.</summary>
+        public Instrument ScreenOf(ScreenId id) { Instrument s; _screens.TryGetValue(id, out s); return s; }
+
+        private VisualElement _topGap;        // the free middle of the top bar
+        private VisualElement _resumeLine;
+
+        /// <summary>
+        /// The one line shown when the app reopens where it was left: in the free middle of the top bar, so it covers no
+        /// control, or right under the bar when it is too long for that. It takes no taps itself and goes away with the
+        /// first touch or key anywhere, or after five seconds. Null or empty shows nothing.
+        /// </summary>
+        public void ShowResumeLine(string text)
+        {
+            HideResumeLine();
+            if (string.IsNullOrEmpty(text)) return;
+            var t = Theme.T;
+            var line = new VisualElement();
+            line.name = "resume-line";
+            line.pickingMode = PickingMode.Ignore;
+            line.style.position = Position.Absolute;
+            line.style.left = t.RailW; line.style.right = 0; line.style.top = t.TopBar + 6;
+            line.style.alignItems = Align.Center;
+            line.style.justifyContent = Justify.Center;
+            var pill = new VisualElement();
+            pill.pickingMode = PickingMode.Ignore;
+            pill.style.flexDirection = FlexDirection.Row;
+            pill.style.alignItems = Align.Center;
+            pill.style.maxWidth = Length.Percent(100);
+            pill.style.minHeight = 36;
+            pill.style.paddingLeft = pill.style.paddingRight = 10;
+            pill.style.paddingTop = pill.style.paddingBottom = 1;
+            pill.style.backgroundColor = Theme.Raised;
+            Kit.Radius(pill, 12);
+            Kit.Border(pill, Theme.Amber);
+            var l = Kit.Text(text, Layout.Compact ? Theme.FsTiny : Theme.FsSmall, Theme.Text);
+            float fs = Layout.Compact ? t.FsTiny : t.FsSmall;
+            line.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                if (_topGap == null || _topGap.panel == null) return;
+                var gap = SafeRoot.WorldToLocal(_topGap.worldBound);
+                int perLine = Mathf.FloorToInt((gap.width - 30) / (fs * 0.53f));
+                if (perLine < 12 || text.Length > 2 * perLine - 4) return;   // stays under the bar
+                line.style.left = gap.x + 4; line.style.right = StyleKeyword.Auto; line.style.width = gap.width - 8;
+                line.style.top = 2; line.style.height = t.TopBar - 4;
+                line.style.backgroundColor = Theme.Hex(0x13161B);   // the bar's own colour, over the wire text
+            });
+            l.style.flexShrink = 1;
+            l.pickingMode = PickingMode.Ignore;
+            pill.Add(l);
+            line.Add(pill);
+            _resumeLine = line;
+            SafeRoot.Insert(SafeRoot.IndexOf(ModalLayer), line);   // over the screen, under any sheet
+            Tween.FadeIn(line, 0.25f);
+            line.schedule.Execute(() => Tween.To(0.25f, k => line.style.opacity = 1 - k, Tween.Linear, () => { if (_resumeLine == line) HideResumeLine(); }, 0, line)).StartingIn(5000);
+            Root.RegisterCallback<PointerDownEvent>(OnResumeTouch, TrickleDown.TrickleDown);
+        }
+
+        private void OnResumeTouch(PointerDownEvent e) { HideResumeLine(); }
+
+        public bool ResumeLineOpen { get { return _resumeLine != null; } }
+
+        public void HideResumeLine()
+        {
+            if (_resumeLine == null) return;
+            Tween.Cancel(_resumeLine);
+            _resumeLine.RemoveFromHierarchy();
+            _resumeLine = null;
+            Root.UnregisterCallback<PointerDownEvent>(OnResumeTouch, TrickleDown.TrickleDown);
         }
 
         public void RefreshAll()

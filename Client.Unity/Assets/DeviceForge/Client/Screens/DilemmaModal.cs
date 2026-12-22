@@ -204,13 +204,16 @@ namespace DeviceForge.Client.Screens
                 rc.style.alignItems = Align.FlexEnd;
                 rc.style.marginLeft = sheet ? 8 : 16;
                 rc.style.minWidth = sheet ? 0 : 120;
+                rc.style.flexShrink = 0;   // the words give way, never the price or the risk
                 var cost = Kit.Display(o.Cost > 0 ? Game.Money(o.Cost) : "Free", 22, o.Cost > 0 ? Theme.Amber : Theme.TextDim, true);
                 if (!Layout.Touch) Kit.Tip(cost, () => o.Cost > 0 ? CostTip(d, p, o) : "No cash changes hands.");
+                cost.style.whiteSpace = WhiteSpace.NoWrap;
                 rc.Add(cost);
                 if (o.Odds < 1)
                 {
                     var risk = Kit.Chip((o.Odds * 100).ToString("0") + "% risk", Theme.Warn);
                     Kit.Tip(risk, () => "The chance that the bad outcome in this line happens. It is rolled once, when you choose.");
+                    risk[0].style.whiteSpace = WhiteSpace.NoWrap;
                     rc.Add(risk);
                 }
                 oc.Add(rc);

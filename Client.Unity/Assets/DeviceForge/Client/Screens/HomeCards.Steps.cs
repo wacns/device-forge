@@ -146,9 +146,26 @@ namespace DeviceForge.Client.Screens
                     Tip = "Upkeep is " + Game.Money(next.WeeklyCost) + " a week. Expo booth launches unlock there." });
             }
 
+            // the best seller is ageing and nothing follows it (one line at most; g.SuccessorDue is a pure query)
+            var due = g.SuccessorDue();
+            if (due != null)
+            {
+                int pid = due.Product.Id;
+                string name = due.Product.Name;
+                bool drafted = due.OnBench != null;
+                var band = (Band)Mathf.Clamp(due.Product.Band, 0, 2);
+                int clear = g.CooldownEnds(due.Product.Price);
+                list.Add(new HomeStep { Id = (drafted ? "successor_draft" : "successor") + pid, Priority = 35, Screen = ScreenId.Bench, Icon = IconKind.Bench,
+                    Text = drafted ? due.OnBench.Name + " is on the bench. Finish it."
+                         : (due.PastPeak ? "The " + name + " is past its peak." : "The " + name + " has been on sale for " + Plural(due.WeeksOnSale, "week") + ".") + " Start its successor.",
+                    Tip = "A second phone in the same band within " + Game.SameBandWeeks + " weeks of the last is marked down."
+                        + (clear > s.Week ? " In " + Defs.BandNames[(int)band] + " that ends " + Game.DateString(clear) + "." : " That time is already over for " + Defs.BandNames[(int)band] + "."),
+                    Action = sh => SuccessorFlow.Start(pid) });
+            }
+
             if (list.Count == 0)
                 list.Add(new HomeStep { Id = "quiet", Priority = 0, Screen = ScreenId.Home, Icon = IconKind.Play, Color = Theme.TextDim,
-                    Text = "All quiet. Press 2 or 3 to let the weeks run.", Action = sh => Session.SetSpeed(2) });
+                    Text = Layout.Touch ? "All quiet. Tap to let the weeks run." : "All quiet. Press 2 or 3 to let the weeks run.", Action = sh => Session.SetSpeed(2) });
 
             list.Sort((a, b) => b.Priority.CompareTo(a.Priority));
             if (list.Count > max) list.RemoveRange(max, list.Count - max);

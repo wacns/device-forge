@@ -31,14 +31,23 @@ namespace DeviceForge.Client.SetPieces
             var g = Session.G;
             var p = g != null ? g.ProductById(productId) : null;
             if (p == null || p.Owner >= 0 || p.Design == null) return false;
-            return SetPiece.Run(shell, st => Build(st, g, p));
+            var chime = new ChimeDraft();
+            return SetPiece.Run(shell, st => Build(st, g, p, chime));
         }
 
-        private static void Build(SetPieceStage st, Game g, Product p)
+        /// <summary>The company's first phone to power on, and its chime is still the standard one: the only time the offer is made.</summary>
+        private static bool OffersChime(Game g, Product p)
+        {
+            if (g.S.Chime != null && g.S.Chime.Length > 0) return false;
+            foreach (var q in g.S.Products) if (q.Owner < 0 && q.Id < p.Id) return false;
+            return true;
+        }
+
+        private static void Build(SetPieceStage st, Game g, Product p, ChimeDraft chime)
         {
             bool relay = st.Relaying;
             st.BeginPhase("poweron", 3);
-            st.Relayout = () => Build(st, g, p);
+            st.Relayout = () => Build(st, g, p, chime);
             var d = p.Design;
             var b = g.Evaluate(d);
             var company = Theme.Company(g.S.CompanyColor);
@@ -159,6 +168,69 @@ namespace DeviceForge.Client.SetPieces
             right.Add(actions);
             safe.Add(right);
             var hint = st.SkipControl();
+
+            // the first Power-on only: a small button beside the phone, after the reveal. It opens eight keys in the right
+            // column; whatever way the player leaves, the tune stays as it was unless they tap Keep.
+            VisualElement offer = null, panel = null;
+            Action<bool> showKeys = null;
+            if (OffersChime(g, p))
+            {
+                offer = Kit.Col(4);
+                offer.name = "chime-offer";
+                offer.style.position = Position.Absolute;
+                if (st.Wide)
+                {
+                    // under the phone
+                    offer.style.left = vx; offer.style.width = view; offer.style.top = Mathf.Min(vy + view + 8, H - 90);
+                    offer.style.alignItems = Align.Center;
+                }
+                else
+                {
+                    offer.style.left = 0; offer.style.bottom = 0;
+                    offer.style.alignItems = Align.FlexStart;
+                }
+                offer.style.display = DisplayStyle.None;
+                offer.pickingMode = PickingMode.Ignore;
+                var cap = Kit.Caps("Boot chime", Theme.TextDim);
+                offer.Add(cap);
+                var mine = Kit.Button("Make it yours", () => showKeys(true), Kit.BtnKind.Normal, true);
+                mine.name = "chime-make";
+                mine.style.minHeight = Theme.T.MinTarget;
+                offer.Add(mine);
+                safe.Add(offer);
+
+                panel = Kit.Card(st.Compact ? 14 : 22);
+                panel.name = "chime-panel";
+                panel.style.backgroundColor = Theme.Panel;
+                panel.style.borderTopWidth = 3; panel.style.borderTopColor = Theme.Amber;
+                panel.style.display = DisplayStyle.None;
+                panel.Add(Kit.Display("Your boot chime", Theme.FsBig, Theme.Text, true));
+                panel.Add(Kit.Fixed(-1, 4));
+                showKeys = on =>
+                {
+                    chime.Open = on;
+                    var rest = on ? DisplayStyle.None : DisplayStyle.Flex;
+                    foreach (var e in right.Children()) if (e != panel) e.style.display = rest;
+                    if (tight) sub.style.display = DisplayStyle.None;
+                    offer.style.display = rest;
+                    panel.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
+                    if (on) Tween.FadeIn(panel, 0.2f);
+                };
+                panel.Add(new ChimeKeys(chime, steps =>
+                {
+                    Session.SetChime(steps);
+                    showKeys(false);
+                    offer.style.display = DisplayStyle.None;   // done: Settings has it from here on
+                }, () => showKeys(false)));
+                right.Add(panel);
+            }
+            Action showOffer = () =>
+            {
+                if (offer == null) return;
+                offer.style.display = DisplayStyle.Flex;
+                Tween.FadeIn(offer, 0.3f, 0.2f);
+                if (chime.Open) showKeys(true);
+            };
             kicker.style.opacity = title.style.opacity = sub.style.opacity = spec.style.opacity = actions.style.opacity = 0;
             actions.style.display = DisplayStyle.None;   // not clickable while invisible
 
@@ -176,7 +248,7 @@ namespace DeviceForge.Client.SetPieces
                 actions.style.display = DisplayStyle.Flex;
                 Tween.FadeIn(actions, 0.3f, 0.35f);
             };
-            Action finish = () => { hint.style.display = DisplayStyle.None; st.Done(); };
+            Action finish = () => { hint.style.display = DisplayStyle.None; st.Done(); showOffer(); };
 
             if (!relay)
             {
@@ -187,7 +259,7 @@ namespace DeviceForge.Client.SetPieces
                     onBeat = beat =>
                     {
                         if (!st.Alive) return;
-                        if (beat == "chime") Sfx.Chime();
+                        if (beat == "chime") { Sfx.Chime(); Kit.Haptic(HapticKind.Power); }
                         else if (beat == "shake") reveal();
                     };
                     prev.PowerBeat += onBeat;
@@ -375,6 +447,7 @@ namespace DeviceForge.Client.SetPieces
         public BenchResult Result;
         public float Progress;
         public Color Glow = Theme.Amber;
+        public Color Battery = Theme.Copper;
 
         public PowerOnBoard() { pickingMode = PickingMode.Ignore; }
 
@@ -402,7 +475,7 @@ namespace DeviceForge.Client.SetPieces
                     FillRoundRect(p, cr, 3, baseC);
                     if (lit > 0)
                     {
-                        Color litC = v == -2 ? Theme.Copper : v >= 0 ? Glow : Theme.Hex(0x3E7A55);
+                        Color litC = v == -2 ? Battery : v >= 0 ? Glow : Theme.Hex(0x3E7A55);
                         FillRoundRect(p, cr, 3, new Color(litC.r, litC.g, litC.b, lit * (v == -1 ? 0.45f : 0.85f)));
                     }
                 }
