@@ -1,4 +1,45 @@
-# SOLDERLINE balance tuning (M1 slice, 2000–2002)
+# SOLDERLINE balance tuning
+
+## 0.3.0: 2000 to 2026
+
+Run it: `LONG_SEEDS=100 dotnet test Tests/DeviceForge.Core.Tests -c Release --filter LongGames` (LONG_BOTS picks bots, LONG_OUT
+writes a file, LONG_OPENS tries other opening revenues for buildings 3 to 5). The game's own people, hiring and buildings are used.
+**100 seeds a bot. The 1,000 of DEPTH 11 were not run.**
+
+**Condition:** the first column needs Studio, Tech Building and Campus to open at $110M, $650M and $2.5B lifetime revenue. The game
+has $60M, $300M and $1.5B (`Defs.People.cs`); the second column is that, 40 seeds, sensible bot only.
+
+| Gate (DEPTH 11) | With 110 / 650 / 2500 | As committed |
+|---|---|---|
+| Sales 2002 / 2006 / 2013 / 2026 | $32M / 106M / 399M / 692M: pass | $46M (miss) / 106M / 407M / 719M |
+| Workshop / Studio / Tech / Campus | 2000 / 2003 / 2008 / 2015: pass | 2000 / 2001 / 2005 / 2012: three misses |
+| Cash at year end after 2006, worst / sales | 1.46: pass | 1.48: pass |
+| Touch shock: worst of 2007-2009 / 2006 | 102%: pass | 120%: pass |
+| Longest wait, sensible / all-Phone / slow | 8 / 8 / **10 weeks: miss** (worst slow seed 191) | 8 |
+| Nothing affordable, longest | 7 / 8 / **55 weeks: miss** | 7 |
+| Breakthroughs by 2026, sensible / slow | **100%: miss** (75-95 wanted) / 84% | 100%: miss |
+| Rivals 5.5 +/- 0.3 | pass from 2013; **miss** 2000-02 top 5.17 (1 launch a game), 2003-06 middle 5.92, 2007-12 low 5.86 | same, top 2000-02 4.75 |
+| Never-research loses money by 2010 | 91% of games: pass | - |
+| **No best way** (at most 1.5) | **2.3 in 2012, 4.2 in 2026: miss.** all-Phone best, Leaner worst | - |
+| Save after 27 years | 1.4 MB: pass | 1.4 MB |
+
+Also seen: the sensible bot loses money in most years from 2018; a slow company survives but its phones rate about 2 from 2020,
+so falling behind is not really repaired. The first three years stay close to 0.2.0: same Pip 1, same opening, greedy net worth
+in 2002 $27M (was $22M), best bot / median 1.43 (was 1.16).
+
+### Rules changed by the bots (they differ from DEPTH)
+
+| Change | Where |
+|---|---|
+| Small makers nobody names take buyers from 2001 on. The strongest lever on sales | `Defs.OthersWeight`, `Market.Outside` |
+| Small upgrades cost their DEPTH price in 2000 and up to 3 times as much from 2010 | `Lines.SmallGrowth` |
+| Catch-up: points -15% a year down to 40%, cash -30% a year down to 5% | `Lines.CatchUp`, `CatchUpCash` |
+| Leaner cuts a part's cost by 15-16% (DEPTH 3 to 12%), the body's too; Stronger adds 3% | `Defs.LeanCost`, `StrongCost` |
+| Builders polish +0.25% a skill point, at most +5% (DEPTH 0.5% and 8%) | `Defs.PolishPerSkill` |
+| Rivals from 2003: pay 88% of the unit cost, try harder at the top, get new parts for it sooner, lag more from 2012, and find a new owner instead of going bankrupt | `Defs.Rival*`, `Game.Rivals` |
+| Median value for money held at 0.9 to 1.1 of the usual phone's | `Game.ValueMedian` |
+
+# The first slice (2000-2002)
 
 ## Fair scores: price edges and body size (round 3)
 

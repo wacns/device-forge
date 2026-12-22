@@ -32,6 +32,10 @@ namespace DeviceForge.Core
         /// </summary>
         private void Sales()
         {
+            // next half year's usual phones, one band a week ahead of time, so that no single week is slow (it changes no result)
+            int left = 26 - S.Week % 26;
+            if (left <= 3 && Market.YearOf(S.Week + left) >= TypicalFrom) Drafting.Typical((Band)(left - 1), S.Week + left);
+
             var live = new List<Product>();
             foreach (var p in S.Products) if (OnSale(p) && p.LaunchWeek <= S.Week) live.Add(p);
 
