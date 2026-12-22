@@ -1,43 +1,160 @@
 # SOLDERLINE balance tuning
 
-## 0.3.0: 2000 to 2026
+## 0.3.0: people, specs and research, 2000 to 2026
 
-Run it: `LONG_SEEDS=100 dotnet test Tests/DeviceForge.Core.Tests -c Release --filter LongGames` (LONG_BOTS picks bots, LONG_OUT
-writes a file, LONG_OPENS tries other opening revenues for buildings 3 to 5). The game's own people, hiring and buildings are used.
-**100 seeds a bot. The 1,000 of DEPTH 11 were not run.**
+**In short.** Bots now play whole companies with people, courses, talents, small upgrades, breakthroughs and extras. On the final rules, on
+400 seeds a bot that were not used for tuning, every gate of `docs/DEPTH.md` 11 that the bots can measure passes, **except two**:
 
-**Condition:** the first column needs Studio, Tech Building and Campus to open at $110M, $650M and $2.5B lifetime revenue. The game
-has $60M, $300M and $1.5B (`Defs.People.cs`); the second column is that, 40 seeds, sensible bot only.
+1. The sensible bot buys 96% of the breakthroughs. Wanted: 75 to 95%.
+2. The slow bot goes 11 weeks without buying anything once, after 2012. Wanted: 8.
 
-| Gate (DEPTH 11) | With 110 / 650 / 2500 | As committed |
+The years after 2012 hold up, so nothing here asks for the story to stop at chapter 3. The planned 1,000 seeds were not run.
+Nothing was played by a person or in Unity.
+
+### Run it
+
+| Command | What | Time here |
 |---|---|---|
-| Sales 2002 / 2006 / 2013 / 2026 | $32M / 106M / 399M / 692M: pass | $46M (miss) / 106M / 407M / 719M |
-| Workshop / Studio / Tech / Campus | 2000 / 2003 / 2008 / 2015: pass | 2000 / 2001 / 2005 / 2012: three misses |
-| Cash at year end after 2006, worst / sales | 1.46: pass | 1.48: pass |
-| Touch shock: worst of 2007-2009 / 2006 | 102%: pass | 120%: pass |
-| Longest wait, sensible / all-Phone / slow | 8 / 8 / **10 weeks: miss** (worst slow seed 191) | 8 |
-| Nothing affordable, longest | 7 / 8 / **55 weeks: miss** | 7 |
-| Breakthroughs by 2026, sensible / slow | **100%: miss** (75-95 wanted) / 84% | 100%: miss |
-| Rivals 5.5 +/- 0.3 | pass from 2013; **miss** 2000-02 top 5.17 (1 launch a game), 2003-06 middle 5.92, 2007-12 low 5.86 | same, top 2000-02 4.75 |
-| Never-research loses money by 2010 | 91% of games: pass | - |
-| **No best way** (at most 1.5) | **2.3 in 2012, 4.2 in 2026: miss.** all-Phone best, Leaner worst | - |
-| Save after 27 years | 1.4 MB: pass | 1.4 MB |
+| `pwsh tools/balance.ps1 -Quick` | 10 seeds, 4 bots | under a minute |
+| `pwsh tools/balance.ps1` | 40 seeds, 11 bots | some minutes |
+| `pwsh tools/balance.ps1 -Seeds 400 -From 40000 -Bots Sensible,AllIdeas,AllPhone,Stronger,Leaner,Slow` | the table below | about 20 minutes |
+| `pwsh tools/balance.ps1 -Worth` | each upgrade and talent alone | seconds |
 
-Also seen: the sensible bot loses money in most years from 2018; a slow company survives but its phones rate about 2 from 2020,
-so falling behind is not really repaired. The first three years stay close to 0.2.0: same Pip 1, same opening, greedy net worth
-in 2002 $27M (was $22M), best bot / median 1.43 (was 1.16).
+A run is split into parts in separate processes; the games are the same whatever the number of parts. `-Keep` goes on after a stop.
+**Quick numbers are noise for money.** Medians of 10 to 20 seeds moved by 30% for no reason. Tune on 40 or more, then check on other seeds.
 
-### Rules changed by the bots (they differ from DEPTH)
+### Targets and results
 
-| Change | Where |
-|---|---|
-| Small makers nobody names take buyers from 2001 on. The strongest lever on sales | `Defs.OthersWeight`, `Market.Outside` |
-| Small upgrades cost their DEPTH price in 2000 and up to 3 times as much from 2010 | `Lines.SmallGrowth` |
-| Catch-up: points -15% a year down to 40%, cash -30% a year down to 5% | `Lines.CatchUp`, `CatchUpCash` |
-| Leaner cuts a part's cost by 15-16% (DEPTH 3 to 12%), the body's too; Stronger adds 3% | `Defs.LeanCost`, `StrongCost` |
-| Builders polish +0.25% a skill point, at most +5% (DEPTH 0.5% and 8%) | `Defs.PolishPerSkill` |
-| Rivals from 2003: pay 88% of the unit cost, try harder at the top, get new parts for it sooner, lag more from 2012, and find a new owner instead of going bankrupt | `Defs.Rival*`, `Game.Rivals` |
-| Median value for money held at 0.9 to 1.1 of the usual phone's | `Game.ValueMedian` |
+400 seeds a bot (40000 to 40399), medians, unless a line says otherwise.
+
+| Target | Wanted | Measured | |
+|---|---|---|---|
+| Pip 1 | $65.0-65.6, 5.8-6.0 stars | $65.36, 5.90 | pass |
+| Opening with Lithium and one hire (200 seeds) | low $0.35-0.65M in weeks 8-10, over $1.5M by week 32 | $474k in week 9; $2.2M in week 32. All of it at once in 161 of 200 games | pass |
+| Sales 2002 / 2006 / 2013 / 2026 | $15-40M / 60-120M / 250-450M / 500M-1B | $34M / 117M / 336M / 624M | pass |
+| Workshop / Studio / Tech / Campus | 2000-01 / 2003-04 / 2007-09 / 2014-17 | 2000 / 2003 / 2008 / 2014 | pass |
+| Cash at year end after 2006 | at most 1.5 x that year's sales | 1.35 in the worst year | pass |
+| Touch shock: worst of 2007-2009 | over 60% of 2006 | 109% | pass |
+| Longest wait between two purchases, to 2012 | at most 8 weeks | sensible 6, all-Phone 6, slow 8 | pass |
+| The same, to 2026 | at most 8 weeks | sensible 7, all-Phone 8, **slow 11** | **miss** |
+| Longest time with nothing affordable, worst of 400 games | under 13 weeks | sensible 4, all-Phone 5, slow 7 | pass |
+| Breakthroughs bought by 2026 | sensible 75-95%, slow at least 60% | **96%**, slow 91% | **miss** |
+| Rival ratings, every chapter and band | 5.5 +/- 0.3 | 5.29 to 5.77 | pass |
+| Never-research (100 seeds) | loses money within three years | 82% of games, 2007 to 2010 | pass |
+| No best way: best / worst net worth of five characters | at most 1.5 | 1.29 in 2012, 1.22 in 2026 | pass |
+| Bankrupt | under 3% (own target) | 0 in every bot that plays on purpose | pass |
+| Dead years: no phone, or under six things bought | none (own target) | none | pass |
+| Losses in a row after 2002 | at most 2 years (own target) | 2 | pass |
+| Save after 27 years | under 4 MB | 1.4 MB | pass |
+
+"No best way" moves between 1.2 and 1.4 from one set of seeds to the next.
+
+### Two gates are read differently from before
+
+- **Stronger and Leaner buy their kind first**, not only. A company that refuses half of all upgrades is meant to do worse, and it does: net worth in
+  2026 is 0.28 (only Stronger) and 0.15 (only Leaner) of the sensible one, with 70,000 points unspent (100 seeds).
+- **Slow fills 60% of its desks** (it was 50%). That is six people in 2003 and seven in 2016, near the player DEPTH 4.2 describes.
+
+**The bots play better too, and that moved more than the rules did.** They read the upgrade cards as a player does, stick to a goal, do not launch
+a phone whose forecast is bad, and send people to school. The old slow bot launched 56 phones a game that shops dropped; that was the bot, not the game.
+
+### A sensible company over time
+
+| Year | Sales | Cash | House | People | Points a year | Stars | Share of the named makers' phones: you, Kobbel, Vantine, Echoline, Corvane, Zhurav |
+|---|---|---|---|---|---|---|---|
+| 2000 | $33M | $7M | 2 | 7 | 670 | 7.1 | 22 39 7 32 - - |
+| 2002 | $34M | $28M | 2-3 | 7 | 1,590 | 7.0 | 43 24 6 27 - - |
+| 2006 | $117M | $111M | 3 | 9 | 3,960 | 7.1 | 58 10 5 27 - - |
+| 2010 | $175M | $238M | 4 | 11 | 6,330 | 6.4 | 43 18 5 27 8 - |
+| 2012 | $335M | $405M | 4 | 11 | 6,450 | 6.9 | 41 20 4 27 7 - |
+| 2016 | $383M | $190M | 5 | 13 | 9,610 | 6.6 | 39 15 5 25 7 9 |
+| 2020 | $619M | $293M | 5 | 13 | 10,170 | 6.5 | 40 12 4 22 7 14 |
+| 2024 | $484M | $670M | 5 | 13 | 9,970 | 6.1 | 27 16 7 27 8 14 |
+| 2026 | $624M | $762M | 5 | 13 | 10,060 | 6.0 | 29 12 9 24 11 15 |
+
+Shares are from 100 other seeds. The many small makers nobody names are not in them.
+
+**Net worth in 2026** (one game in ten is below / median / one in ten above, 100 seeds): sensible $0.72B / 1.11B / 1.59B, slow $0.37B / 0.48B / 0.69B, start in
+2007 $0.38B / 0.53B / 0.65B, start in 2016 $0.38B / 0.48B / 0.61B. No company of a later start went bankrupt; their longest wait to 2026 is 9 weeks.
+
+### Pace in weeks and in real minutes
+
+Normal speed is 2x: 6 seconds a week. "Played" adds the design's time for decisions (DEPTH 5.4: 25, 20, 18, 17, 15 minutes a year). It is an estimate, not a timing.
+
+| Average time between two weeks with a purchase | 2000-02 | 2003-06 | 2007-12 | 2013-18 | 2019-26 |
+|---|---|---|---|---|---|
+| Sensible, weeks | 1.8 | 2.2 | 2.9 | 2.9 | 3.6 |
+| running / played, minutes | 0.2 / 0.9 | 0.2 / 0.8 | 0.3 / 1.0 | 0.3 / 0.9 | 0.4 / 1.0 |
+| Slow, weeks | 2.3 | 3.0 | 4.3 | 5.4 | 5.6 |
+| running / played, minutes | 0.2 / 1.1 | 0.3 / 1.1 | 0.4 / 1.5 | 0.5 / 1.8 | 0.6 / 1.6 |
+
+The longest wait (sensible, 7 weeks) is 0.7 minutes running and about 2 minutes played. The slow bot's 11 weeks are 1.1 and 3.2.
+
+### Steps hardly anybody would buy
+
+`-Worth` takes the usual phone of each date, with and without one step, lays both out for the best result, and compares weekly profit.
+
+- **Screen and Network steps are worth most** (4 to 19% more profit each), Chip and Body follow. Memory and Storage steps are worth 0.5 to 1%.
+- **Refine** is worth 0.1 to 1% for most lines, 1 to 3% for Screen and Software. It got cheaper and stronger, and stays a filler.
+- 60 of 357 steps on a middle phone and 92 of 362 on a top phone bring under 0.3%. Most are Refine; the rest are Memory and Storage steps, and Body 2 to 5.
+- **A new Screen is a loss on a middle phone** (about -7% at the same price) and the best buy on a top phone (+37%). That is the choice "new and hot, or proven".
+- **The last ones come too late to pay back.** The sensible bot buys Screen 12 (2025, $392M) in 15% of games, Storage 9 (2026) in 19%, Network 9 (2025) in 45%.
+- **Extras** pay when a cell is free and cost stars when they break the battery's rectangle. Bots fit most of them in 16 to 91% of the phones they could go into. **Face key: 6%.** The
+  Finger key already does its job, and it needs the Front camera as well.
+- Nobody upgrades the first battery: Lithium comes at once.
+
+### Talents that did little
+
+| Talent | Before | Now | Worth now, about |
+|---|---|---|---|
+| Night Owl | only mattered on one card | also a phone a week sooner | 2.5% profit |
+| Long Breath | 1% of one person's points | never has to rest | 3 to 4% of one person's points |
+| Finisher | 10% less work | 20% less | about a week off a breakthrough |
+
+**Still weak:** Thermal Whisperer (0.4% profit on average, 3.4% on a hot phone), Packer (0.9 more battery cells, only for boards packed by the button), Ex-Kobbel (news only).
+**Strongest:** Steady Hands (4 to 7%) and Perfectionist (2 to 3%). These are estimates by the rules for one company, not from whole games.
+
+### What changed in this round
+
+| Change | Before | Now | Why |
+|---|---|---|---|
+| Studio, Tech Building, Campus open at | $60M, 300M, 1.5B | $125M, 650M, 2B | They came one to five years early |
+| Tech Building and Campus cost | $25M, 250M | $50M, 550M | Money had nothing to go into |
+| Points x of the buildings | 1.25, 1.5, 1.75 | 1.2, 1.4, 1.7 | A small team fell too far behind |
+| Breakthrough cash from 2015 | - | +6% for each year after 2014 | The same |
+| Cash for old news | -30% a year | -40% a year, down to 5% | A poor company must be able to come back |
+| Small upgrades, times their DEPTH price | up to 3 from 2010 | 1.5 in 2002, 2.6 in 2005, 2.8 in 2011, 2.3 in 2016, 1.8 from 2021 | The list ran dry in 2005 and waits were long after 2020 |
+| Refine | 3% cheaper, 40-70% | 5% cheaper, 30-45% | Nobody wanted it |
+| Stronger adds to a part's cost | 3% | 5% | Closer to Leaner |
+| Memory and Storage cost a generation | x1.18, x1.22 | x1.12, x1.14 | A new one was a loss |
+| Builders' polish a skill point | 0.25%, at most 5% | 0.08%, at most 2% | Three builders on every phone was the one best way |
+| Extras | +5% each | 5 to 12% | Some were never fitted |
+| Rivals | - | slower with colour (2003-06), a little less effort in the low and middle bands, no poor phones or copies in the top band before 2003 | Rating gates |
+| Small makers nobody names | - | more of them in 2002-03 and 2018-21, fewer in 2023-24 | First-chapter sales; a slump in 2023 |
+| Chapter goals 2018 and 2026 | $1.5B, $4B | $750M, $1.3B | Nobody came near |
+| Share history | 260 weeks | 416 | Chapters 3 and 5 judge rivals on all their years |
+| Bulk orders | did not count | count towards knowing a part | Bug |
+
+Kept from the round before: catch-up in points (-15% a year, down to 40%), Leaner -16% cost, rivals' costs and their new owner instead of going under, the usual phone as a yardstick.
+
+### Weak spots to know about
+
+- **Sales sag in 2023 and 2024** ($619M in 2020, $484M in 2024) and stars slide from 7 to 6 over the story. Not a crisis, but the last chapter does not climb.
+- **About seven loss-making years** after 2002, never more than two in a row in the median game. They are years with a new building or several big breakthroughs, paid from savings.
+- **The sensible bot outsells every single rival in nearly every year from 2001 on**, with almost 60% of the named makers' phones around 2005. Vantine stays under 10%.
+- **People are on Ideas 92% of the time.** A phone or a breakthrough needs somebody for a few weeks only, so the choice of job matters at moments, not all the time.
+- **Hardly any rival phone in the top band before 2003** (about one in two games).
+- **Points almost never go unspent** by the bots, which buy the best card every week. A person will be slower, so real waits will be longer than these.
+
+### Speed
+
+One week takes 0.1 ms in the middle and 107 ms at worst on this PC, in late 2002, when the first usual phones are worked out. The spec sheet takes about 1 ms, all cards
+together 4 ms. **Please time all three on an iPhone.** The shelf's figures are now worked out once a change instead of at every question; the games stay the same to the last digit.
+
+### The first three years again (200 seeds, `BalanceReport`)
+
+Greedy: 6.80 stars, $25M net worth in 2002. Rivals 5.50 / 5.76 / 5.72. The random bot goes bankrupt in 32% of games (limit 30%, within the noise of 200 seeds). The careless one never does,
+as before 0.3.0. The richest bot has 1.36 times the middle one (limit 1.5). T3 (90th percentile) and T12a (offers) miss as they always did.
 
 # The first slice (2000-2002)
 

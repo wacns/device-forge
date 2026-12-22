@@ -64,6 +64,7 @@ Client.Unity/Assets/DeviceForge/
 ## Checking your work
 
 - Core: `dotnet test Tests/DeviceForge.Core.Tests`
+- Balance, after any change to numbers in Core: `pwsh tools/balance.ps1 -Quick` (about a minute, no Unity); without `-Quick` to tune. Targets and results: `research/TUNING.md`
 - Client compile check (fast, no Unity): `dotnet build Tests/ClientCheck --artifacts-path <your own scratch folder>`
   (use your own artifacts path when several people build at once). Errors in files you do not own may be someone else's work in progress.
 - Full build and screenshots (one at a time, it opens Unity): `pwsh tools/shot.ps1 -Profiles` builds once and runs the phone,

@@ -56,7 +56,7 @@ All three start at 56 of the 80 weeks to their next point, so the first level-up
 `Build it` asks "Who builds it?" with up to three faces, prefilled with the last team. The effect is fixed at the start, so it can be shown before the tap:
 
 - **Speed:** best skills added up: 8 or more saves 1 build week, 16 or more saves 2 (never under 2 weeks).
-- **Polish:** each line gets `+0.5% x (sum of the team's skill that serves it)`, at most +8%. Stored on the design as `Team[3]`.
+- **Polish:** each line gets `+0.08% x (sum of the team's skill that serves it)`, at most +2%. Stored on the design as `Team[3]`.
 - **Care:** defects x0.9 per person.
 - They **sign the inside of the shell**. Signatures show in the x-ray view, launch show, product page and shelf.
 
@@ -88,9 +88,9 @@ Nobody assigned: today's build time, no polish, and the whole team of that week 
 |---|---|---|---|---|---|---|
 | Garage | 4 | 1 | 1 | 1.0 | - | start |
 | Workshop | 6 | 2 | 2 | 1.1 | $250k | $1M [kept] |
-| Studio | 8 | 3 | 2 | 1.25 | $2.5M | $60M |
-| Tech Building | 10 | 3 | 3 | 1.5 | $25M | $300M |
-| Campus | 12 | 4 | 3 | 1.75 | $250M | $1.5B |
+| Studio | 8 | 3 | 2 | 1.2 | $2.5M | $125M |
+| Tech Building | 10 | 3 | 3 | 1.4 | $50M | $650M |
+| Campus | 12 | 4 | 3 | 1.7 | $550M | $2B |
 
 - "Points x" is the support crowd drawn in the room picture. It is paid by the building's upkeep and never managed. **Never more than 12 faces beside you.**
 - The old locks ("3 phones rated 7", yearly revenue) go. `CanUpgradeFacility` must stop refusing buildings 3 to 5.
@@ -106,13 +106,13 @@ The Chief's old bonus on every axis goes, because the Phone job now does that. O
 
 | Talent | Effect | Talent | Effect |
 |---|---|---|---|
-| Night Owl | Crunch hurts half as much [kept] | Battery Heart | Battery research -15% points |
+| Night Owl | A phone they build is ready 1 week sooner. Crunch hurts half as much [kept] | Battery Heart | Battery research -15% points |
 | Thermal Whisperer | Cooling +8% [kept] | Pixel Eye | Screen and Camera research -15% points |
 | Packer | Auto-arrange finds 1-2 more cells [kept] | Tidy Coder | Software research -15% points |
-| Frugal | One part family 4% cheaper [kept] | Long Breath | This person tires 30% slower |
+| Frugal | One part family 4% cheaper [kept] | Long Breath | This person never has to rest |
 | Perfectionist | Defects -20% [kept] | Spark | Every sixth week on Ideas counts double |
 | Showman | Launch reach +2 points [kept] | Teacher | Others on the same job practise 25% faster |
-| Steady Hands | New parts add half the defects [kept] | Finisher | A breakthrough they work on needs 10% less work |
+| Steady Hands | New parts add half the defects [kept] | Finisher | A breakthrough they work on needs 20% less work |
 | Ex-Kobbel | Kobbel's launches known 4 weeks early [kept] | | |
 
 ### 1.9 The cast: 30 people besides the founder
@@ -191,8 +191,8 @@ Core may show a person's line on hiring, at a level-up and at goodbye; nothing e
 | Line | Skill | Number the player sees | On the board | Feeds | A stronger one costs |
 |---|---|---|---|---|---|
 | **Chip** | Circuit | MHz, GHz | 2x2 (2x1 when shrunk) | speed | heat x1.12, power x1.08, cost x1.10 a generation; clock slider stays |
-| **Memory** | Circuit | MB, GB | inside the chip; **a second chip is a 1x1 part** (from generation 2) | speed | cost x1.18 |
-| **Storage** | Code | MB, GB | inside the chip; **a second chip is a 1x1 part** (from generation 2) | features | cost x1.22 |
+| **Memory** | Circuit | MB, GB | inside the chip; **a second chip is a 1x1 part** (from generation 2) | speed | cost x1.12 |
+| **Storage** | Code | MB, GB | inside the chip; **a second chip is a 1x1 part** (from generation 2) | features | cost x1.14 |
 | **Screen** | Craft | inches and brightness | no cells; needs body width | screen | power and heat by area, cost x1.10 |
 | **Camera** | Craft | MP and lenses | keypad board: 2x2 a lens, top 3 rows. Touch board: 1x1 a lens, top 2 rows, lenses side by side | features | the battery's best place, 0.02 W a lens |
 | **Battery** | Circuit | **hours of this phone**, always worked out from the board | all the cells left over | stamina | cells, weight |
@@ -210,19 +210,19 @@ There are **no new score axes**: the five we have stay, so reviews stay explaina
 
 | Line | Stronger (each of 2) | Leaner (each of 2) |
 |---|---|---|
-| Chip | +10% MHz and speed | heat -10%, cost -4% |
-| Memory | +25% MB shown, +10% points | cost -12% |
-| Storage | +25% MB shown, +10% points | cost -12% |
-| Screen | +10% brightness and screen points | power -12%, cost -3% |
-| Camera | +10% MP and points | cost -8%, heat -10% |
-| Battery | +5% energy in the same cells | cost -6%, weight -8% |
-| Network | +10% speed and points | heat -12%, cost -4% |
+| Chip | +10% MHz and speed | heat -10%, cost -16% |
+| Memory | +25% MB shown, +10% points | cost -16% |
+| Storage | +25% MB shown, +10% points | cost -16% |
+| Screen | +10% brightness and screen points | power -12%, cost -16% |
+| Camera | +10% MP and points | cost -16%, heat -10% |
+| Battery | +5% energy in the same cells | cost -16%, weight -8% |
+| Network | +10% speed and points | heat -12%, cost -16% |
 | Software | +10% things or apps, and points | the whole phone draws 2% less, so the hours rise |
-| Body | 0.3 mm thinner possible, +6% build | weight -6%, cooling +5% |
+| Body | 0.3 mm thinner possible, +6% build | weight -6%, cooling +5%, cost -16% |
 
-- Stronger also adds +2% to that part's cost. **Every small upgrade changes a number on the sheet**: the line's own number for Stronger (checked by script for all 89 generations), dollars, watts, hours or grams for Leaner. Costs under $5 are shown with cents.
-- The first bought in a generation costs 20% of the next breakthrough's points, then 25, 30, 35%. In January 2000 that is 8, 10, 12, 14.
-- **Refine:** with all four bought and the next generation still in the future, up to four more open: that part 3% cheaper each, at 40, 50, 60, 70%. Software has no part cost, so its Refine makes the whole phone draw 1% less. They keep late years alive and are not counted in any total below. For a line's last generation the price is that of a breakthrough dated 2027.
+- Stronger also adds +5% to that part's cost. **Every small upgrade changes a number on the sheet**: the line's own number for Stronger (checked by script for all 89 generations), dollars, watts, hours or grams for Leaner. Costs under $5 are shown with cents.
+- The first bought in a generation costs 20% of the next breakthrough's points, then 25, 30, 35%. In January 2000 that is 8, 10, 12, 14. Later it is more, by the year of that next breakthrough: x1.5 in 2002, x2.6 in 2005, x2.8 in 2011, x2.3 in 2016, x1.8 from 2021.
+- **Refine:** with all four bought and the next generation still in the future, up to four more open: that part 5% cheaper each, at 30, 35, 40, 45%. Software has no part cost, so its Refine makes the whole phone draw 1% less. They keep late years alive and are not counted in any total below. For a line's last generation the price is that of a breakthrough dated 2027.
 - **A breakthrough starts a fresh, empty generation.** It is x1.40 (Battery x1.18, Body by table). From two Stronger the jump is +16%, from none +40%. So waiting is a strategy, not a mistake; the drawer says "replaces 2 small ones" before you pay.
 
 ### 3.3 Old levels stay choosable
@@ -270,7 +270,7 @@ Before and after are always worked out **on the player's own open design** with 
 | 14 | Sky text | Oct 2022 | 424 | 1, edge | $6 | |
 | 15 | Magnet back | Jun 2026 | 556 | 1 | $3 | |
 
-Each new extra adds **+5% to the features** of the phone, so none goes stale. The three first ones give the larger of their old points (4, 3, 6) and 4%, 3%, 5%. The price in points is `0.35 x` the year's base price.
+Each new extra adds **+5% to the features** of the phone, so none goes stale (more where the cell is dear: Way finder, Front camera and Sky text 8%, Air charging 9%, Face key 12%, Big sound and Magnet back 7%). The three first ones give the larger of their old points (4, 3, 6) and 4%, 3%, 5%. The price in points is `0.35 x` the year's base price.
 
 ---
 
@@ -279,9 +279,9 @@ Each new extra adds **+5% to the features** of the phone, so none goes stale. Th
 ### 4.1 One price rule
 
 - **Points of a breakthrough** dated `t` years after 2000: `(40 + 18t + 1.6t^2) x line weight`. Weight: Memory and Storage 0.6, Body 0.8, others 1.
-- **Cash:** `K x points^1.5 x 1.02^t`, rounded to $1k [kept formula]. Lithium is still 40 points and $304k.
+- **Cash:** `K x points^1.5 x 1.02^t`, rounded to $1k [kept formula], and from 2015 6% more for each year after 2014. Lithium is still 40 points and $304k.
 - **Work:** `24 + 4t` skill-weeks; weeks = work / the team's matching skill, at least 3. Lithium with Nell alone: 6 weeks, as today.
-- **Catching up:** from one year after its date a breakthrough costs 10% less points and cash for each full year, down to half. Falling behind can always be repaired.
+- **Catching up:** each full year after its date a breakthrough costs 15% fewer points (down to 40%) and 40% less cash (down to 5%). Falling behind can always be repaired.
 - **Several at once:** by building (§1.7). One line can have one project.
 - **Cancel:** all points, half the cash.
 - **Shrink one part** (chip, radio or speaker, the player picks) comes with Body 2, 4 and 7.
@@ -296,7 +296,7 @@ Each new extra adds **+5% to the features** of the phone, so none goes stale. Th
 | Extras | **15** |
 | **Total, without Refine** | **452** (55 today) |
 
-**Pace [sim]**, 27 years, the final price table:
+**Pace [sim]**, 27 years, an early model; what the bots really do is in `research/TUNING.md`:
 
 | Kind of player | Breakthroughs | Small | Average wait between two purchases | Longest wait |
 |---|---|---|---|---|
@@ -449,7 +449,7 @@ Pictures: `soc_`, `display_`, `cells_`, `radio_`, `memory_`, `storage_`, `camera
 Memory + Storage + Chip at generation 1 are exactly today's chip: $1.80 + $1.20 + $8.00, 3.6 + 16 speed, 2.4 features. **They count as one part for assembly cost.**
 Camera cost by generation: $8, 9, 10, 11, 12, 13, 18, 20, 27, 30. Software costs nothing a phone.
 Largest screen by Screen generation: 2.0, 2.2, 2.4, 2.6, 2.8 inches [kept], then 3.5, 4.0, 4.8, 5.5, 6.3, 6.7, 7.0.
-Breakthrough cash if you buy everything: $12M to 2002, $51M to 2006, $211M to 2012, $727M to 2018, $1.7B to 2026 [calc, sums per chapter].
+Breakthrough cash if you buy everything: $12M, $51M, $211M, $828M and $2.6B by chapter, before the discount for old news [calc].
 
 ---
 
@@ -1180,6 +1180,10 @@ Tuning order if a gate fails: (1) `CashK` and batch capacity for money, (2) smal
 **Never cut:** drops flying into the big number, two-tap upgrades with before and after, names signed inside, the day the keypad leaves.
 
 ---
+
+**Measured:** `research/TUNING.md` has the results, what misses and why. `pwsh tools/balance.ps1 -Quick` plays the bots in about a minute.
+Two gates are read more exactly than above. *Stronger* and *Leaner* bots buy their kind **first**, not only: a company that never buys half of the upgrades is
+meant to do worse. *Slow* fills 60% of its desks.
 
 ## 12. Decisions that change GAME_DESIGN
 
