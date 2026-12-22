@@ -376,10 +376,11 @@ namespace DeviceForge.Core
             if (hasAudio) r.ExtrasDraw += Defs.Part(PartKind.Audio).Draw1;
             if (hasVib) { r.ExtrasDraw += 0.01; r.ExtrasHeat += 0.02; }
             if (hasIr) { r.ExtrasDraw += 0.01; r.ExtrasHeat += 0.01; }
+            double extraShare = 0;
             for (int k = (int)PartKind.Torch; k < seenKinds.Length; k++)
-                if (seenKinds[k]) { r.ExtrasDraw += Defs.Parts[k].Draw1; r.ExtrasHeat += Defs.Parts[k].Heat1; r.ExtraCount++; }
-            if (d.Flash && hasCamera) r.ExtraCount++;
-            if (d.Seal) r.ExtraCount++;
+                if (seenKinds[k]) { r.ExtrasDraw += Defs.Parts[k].Draw1; r.ExtrasHeat += Defs.Parts[k].Heat1; r.ExtraCount++; extraShare += Lines.ExtraOf((PartKind)k).FeatureShare; }
+            if (d.Flash && hasCamera) { r.ExtraCount++; extraShare += Lines.Extra(Lines.FlashId).FeatureShare; }
+            if (d.Seal) { r.ExtraCount++; extraShare += Lines.Extra(Lines.SealId).FeatureShare; }
             double draw = Defs.BaseDraw + r.ExtrasDraw, heat = r.ExtrasHeat + Defs.HotSpotHeat * r.HotSpots;
             for (int i = 0; i < Lines.Count; i++) { draw += ld[i]; heat += lh[i]; }
             double saves = (1 - 0.02 * fw) * Math.Pow(0.98, Lean(d, LineId.Software)) * Math.Pow(0.99, Refined(d, LineId.Software));
@@ -482,7 +483,7 @@ namespace DeviceForge.Core
             if (hasAudio) extras += Math.Max(Defs.AudioFeat, Defs.AudioShare * feat);
             if (hasVib) extras += Math.Max(Defs.VibrationFeat, Defs.VibrationShare * feat);
             if (hasIr) extras += Math.Max(Defs.IrFeat, Defs.IrShare * feat);
-            extras += 0.05 * r.ExtraCount * feat;
+            extras += extraShare * feat;
             feat += extras * code;
             if (glass && fw < 5) feat *= Defs.KeySoftwareOnTouch;
 

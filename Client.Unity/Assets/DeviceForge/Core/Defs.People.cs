@@ -43,11 +43,11 @@ namespace DeviceForge.Core
                 People = 4, Projects = 1, Phones = 1, FreeCapacity = 15_000, PointsX = 1, OpensAt = 0 },
             new FacilityDef { Tier = 2, Name = "Workshop", Cost = 250_000, StaffCap = 10, Bays = 2, Unlock = "$1M lifetime revenue", WeeklyCost = 500,
                 People = 6, Projects = 2, Phones = 2, FreeCapacity = 30_000, PointsX = 1.1, OpensAt = 1_000_000 },
-            new FacilityDef { Tier = 3, Name = "Studio", Cost = 2_500_000, StaffCap = 25, Bays = 3, Unlock = "$120M lifetime revenue", WeeklyCost = 5_000,
-                People = 8, Projects = 3, Phones = 2, FreeCapacity = 75_000, PointsX = 1.2, OpensAt = 120_000_000 },
+            new FacilityDef { Tier = 3, Name = "Studio", Cost = 2_500_000, StaffCap = 25, Bays = 3, Unlock = "$125M lifetime revenue", WeeklyCost = 5_000,
+                People = 8, Projects = 3, Phones = 2, FreeCapacity = 75_000, PointsX = 1.2, OpensAt = 125_000_000 },
             new FacilityDef { Tier = 4, Name = "Tech Building", Cost = 50_000_000, StaffCap = 60, Bays = 4, Unlock = "$650M lifetime revenue", WeeklyCost = 50_000,
                 People = 10, Projects = 3, Phones = 3, FreeCapacity = 180_000, PointsX = 1.4, OpensAt = 650_000_000 },
-            new FacilityDef { Tier = 5, Name = "Campus", Cost = 500_000_000, StaffCap = 150, Bays = 5, Unlock = "$2B lifetime revenue", WeeklyCost = 500_000,
+            new FacilityDef { Tier = 5, Name = "Campus", Cost = 550_000_000, StaffCap = 150, Bays = 5, Unlock = "$2B lifetime revenue", WeeklyCost = 500_000,
                 People = 12, Projects = 4, Phones = 3, FreeCapacity = 450_000, PointsX = 1.7, OpensAt = 2_000_000_000 },
         };
 

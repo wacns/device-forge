@@ -285,7 +285,7 @@ namespace DeviceForge.Core.Tests
             Assert.Equal(3, alone.Design.Signed.Count);                        // everybody signs
             Assert.Equal(0, alone.Design.Team.Sum());
             var x = g.Evaluate(made.Design); var y = g.Evaluate(alone.Design);
-            for (int k = 0; k < 5; k++) Assert.InRange(x.Axis[k] / y.Axis[k], 1.01, 1 + Defs.PolishMax + 0.001);
+            for (int k = 0; k < 5; k++) Assert.InRange(x.Axis[k] / y.Axis[k], 1.005, 1 + Defs.PolishMax + 0.001);
             Assert.Null(g.StartPrototype(g.NewDesign(a).Id, out err));         // two at a time in the workshop
             while (g.S.Week < made.ReadyWeek + 1) g.Tick();
             Assert.All(g.Team(), p => Assert.NotEqual((int)Job.Phone, p.Job));

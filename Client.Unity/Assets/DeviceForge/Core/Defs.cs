@@ -185,8 +185,8 @@ namespace DeviceForge.Core
         public static readonly int[] SoftwareWants = { 0, 0, 0, 0, 2, 3, 4, 5, 6, 7, 7 };
         public const double HungrySoftware = 0.90, KeySoftwareOnTouch = 0.85;
         public const double SoftwareWattsFrom5 = 0.03;
-        /// <summary>The people who built it: +0.12% on a line for each point of the skill that serves it, at most +3%.</summary>
-        public const double PolishPerSkill = 0.0012, PolishMax = 0.03;
+        /// <summary>The people who built it: +0.08% on a line for each point of the skill that serves it, at most +2%.</summary>
+        public const double PolishPerSkill = 0.0008, PolishMax = 0.02;
         public const double SealCooling = 0.85;
         public const double FoldCost = 70, FoldScreen = 1.15, FoldDefects = 1.4, FoldPocket = 1.35;
         public const double RadioPerfShare = 0.30;
@@ -355,13 +355,13 @@ namespace DeviceForge.Core
         /// The many small makers nobody names: how much more they and "no phone this year" weigh against the named ones than
         /// in 2000 (year, factor; straight lines between). They crowd in when phones take off and thin out later.
         /// </summary>
-        public static readonly double[] OthersYear = { 2001, 2002, 2003, 2006, 2013, 2018, 2021, 2023, 2026 }, OthersWeight = { 1, 3.8, 6.0, 8.4, 7.4, 5.6, 3.6, 2.0, 0.8 };
+        public static readonly double[] OthersYear = { 2001, 2002, 2003, 2006, 2013, 2018, 2021, 2023, 2026 }, OthersWeight = { 1, 5.0, 6.6, 8.4, 7.4, 5.6, 3.6, 2.0, 0.8 };
         /// <summary>What rivals pay for a phone, as a part of its unit cost: from 2003 they order by the million.</summary>
         public const double RivalScale = 0.88;
         /// <summary>From 2003: how hard rivals try in the low, middle and top band. The top one is judged beside cheaper phones with the same parts.</summary>
         public const double RivalTopLag = 0.4;    // their best phones get new parts first: part of their usual lag
         /// <summary>The rivals' lag, times this: colour takes them longer, up to 2006, and everybody slows down when parts are all good, from 2012 to 2020.</summary>
-        public static double RivalSlower(int year) { return year >= 2003 && year <= 2006 ? 1.6 : 1 + 1.05 * Math.Max(0, Math.Min(1, (year - 2012) / 8.0)); }
+        public static double RivalSlower(int year) { return year >= 2003 && year <= 2006 ? 2.0 : 1 + 1.05 * Math.Max(0, Math.Min(1, (year - 2012) / 8.0)); }
         public static readonly double[] RivalEffort = { 0.81, 0.87, 1.30 };
 
         // Body size (§5.4, §8.1): what a pocket takes in each band, and how reviewers mark what sticks out.

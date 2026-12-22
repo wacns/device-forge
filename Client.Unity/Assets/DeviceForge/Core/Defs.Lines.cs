@@ -177,25 +177,25 @@ namespace DeviceForge.Core
             X(3, PartKind.LoudSpeaker, "Loudspeaker", 2003, 9, 2, 1, EdgeRule.AnyEdge),
             X(4, PartKind.CardSlot, "Card slot", 2004, 2, 2, 1, EdgeRule.AnyEdge),
             X(5, Flash, "Flash", 2006, 6, 1, 0, EdgeRule.None),
-            X(6, PartKind.WayFinder, "Way finder", 2008, 2, 4, 1, EdgeRule.None, 0.03),
-            X(7, PartKind.FrontCamera, "Front camera", 2010, 10, 4, 1, EdgeRule.TopRow, 0, true),
+            X(6, PartKind.WayFinder, "Way finder", 2008, 2, 4, 1, EdgeRule.None, 0.03, share: 0.08),
+            X(7, PartKind.FrontCamera, "Front camera", 2010, 10, 4, 1, EdgeRule.TopRow, 0, true, share: 0.08),
             X(8, PartKind.FingerKey, "Finger key", 2013, 11, 5, 1, EdgeRule.AnyEdge),
             X(9, PartKind.TapPay, "Tap to pay", 2014, 12, 2, 1, EdgeRule.None),
             X(10, Seal, "Splash seal", 2016, 10, 3, 0, EdgeRule.None),
-            X(11, PartKind.AirCharge, "Air charging", 2017, 10, 4, 2, EdgeRule.None),
-            X(12, PartKind.FaceKey, "Face key", 2019, 6, 6, 1, EdgeRule.TopRow),
-            X(13, PartKind.BigSound, "Big sound", 2021, 10, 3, 1, EdgeRule.AnyEdge),
-            X(14, PartKind.SkyText, "Sky text", 2022, 10, 6, 1, EdgeRule.AnyEdge),
-            X(15, PartKind.MagnetBack, "Magnet back", 2026, 6, 3, 1, EdgeRule.None),
+            X(11, PartKind.AirCharge, "Air charging", 2017, 10, 4, 2, EdgeRule.None, share: 0.09),
+            X(12, PartKind.FaceKey, "Face key", 2019, 6, 6, 1, EdgeRule.TopRow, share: 0.12),
+            X(13, PartKind.BigSound, "Big sound", 2021, 10, 3, 1, EdgeRule.AnyEdge, share: 0.07),
+            X(14, PartKind.SkyText, "Sky text", 2022, 10, 6, 1, EdgeRule.AnyEdge, share: 0.08),
+            X(15, PartKind.MagnetBack, "Magnet back", 2026, 6, 3, 1, EdgeRule.None, share: 0.07),
         };
 
         /// <summary>Kind of the extras that take no cell and are never placed: fit them with Game.FitExtra.</summary>
         public const PartKind NoPart = (PartKind)(-1);
         private const PartKind Flash = NoPart, Seal = NoPart;
 
-        private static ExtraDef X(int id, PartKind kind, string name, int year, int month, double cost, int cells, EdgeRule edge, double draw = 0, bool touchOnly = false)
+        private static ExtraDef X(int id, PartKind kind, string name, int year, int month, double cost, int cells, EdgeRule edge, double draw = 0, bool touchOnly = false, double share = 0.05)
         {
-            return new ExtraDef { Id = id, Kind = kind, Name = name, Picture = "parts/extra_" + name.ToLowerInvariant().Replace(' ', '_'), Effect = "Features +5%", Year = year, Month = month, Cost = cost, Draw = draw, FeatureShare = 0.05, Cells = cells, Edge = edge, TouchOnly = touchOnly };
+            return new ExtraDef { Id = id, Kind = kind, Name = name, Picture = "parts/extra_" + name.ToLowerInvariant().Replace(' ', '_'), Effect = "Features +" + Math.Round(share * 100) + "%", Year = year, Month = month, Cost = cost, Draw = draw, FeatureShare = share, Cells = cells, Edge = edge, TouchOnly = touchOnly };
         }
 
         public static LineDef Line(LineId line) { return All[(int)line]; }
@@ -245,7 +245,7 @@ namespace DeviceForge.Core
         private static double CatchUpCash(GenDef g, int week) { return Math.Max(0.05, Math.Pow(0.6, Math.Max(0, (week - g.Week) / 52))); }
 
         /// <summary>From 2015 a breakthrough costs this much more money for each year, so that a rich company still has to choose (tuned by the bots).</summary>
-        private const double LateCash = 0.05;
+        private const double LateCash = 0.06;
 
         /// <summary>First price in points, before the catch-up discount; 0 for what the company starts with.</summary>
         private static double FullRp(LineId line, int gen)

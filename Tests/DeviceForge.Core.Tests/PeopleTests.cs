@@ -79,9 +79,9 @@ namespace DeviceForge.Core.Tests
             nell.Energy = 0; Assert.Equal(1.1, g.IdeasPerWeek(nell), 9);
             nell.Energy = 100;
             g.S.LabLevel = 2; Assert.Equal(2.2 * 1.1, g.IdeasPerWeek(nell), 9);
-            g.S.Facility = 3; Assert.Equal(2.2 * 1.1 * 1.25, g.IdeasPerWeek(nell), 9);
-            g.S.CrunchWeeks = 3; Assert.Equal(2.2 * 1.1 * 1.25 * 0.9, g.IdeasPerWeek(nell), 9);
-            nell.Skill[2] = 9; Assert.Equal(0.55 * 9 * 1.1 * 1.25 * 0.9, g.IdeasPerWeek(nell), 9);   // the best skill counts
+            g.S.Facility = 3; Assert.Equal(2.2 * 1.1 * 1.2, g.IdeasPerWeek(nell), 9);
+            g.S.CrunchWeeks = 3; Assert.Equal(2.2 * 1.1 * 1.2 * 0.9, g.IdeasPerWeek(nell), 9);
+            nell.Skill[2] = 9; Assert.Equal(0.55 * 9 * 1.1 * 1.2 * 0.9, g.IdeasPerWeek(nell), 9);   // the best skill counts
         }
 
         [Fact]
@@ -581,7 +581,7 @@ namespace DeviceForge.Core.Tests
         {
             var g = Game.NewGame(1);
             string err;
-            var opens = new[] { 1e6, 60e6, 300e6, 1.5e9 };
+            var opens = new[] { 1e6, 125e6, 650e6, 2e9 };
             for (int i = 0; i < 4; i++)
             {
                 g.S.Cash = 2e9;
@@ -596,7 +596,7 @@ namespace DeviceForge.Core.Tests
                 Assert.Equal(new[] { 6, 8, 10, 12 }[i], g.TeamCap);
             }
             Assert.False(g.UpgradeFacility(out err));
-            Assert.Equal(1.75 * 6.6, g.RpPerWeek() / g.S.Morale * 6.6 / (0.55 * g.Team().Sum(p => Game.BestValue(p) * g.EnergyFactor(p))), 6);
+            Assert.Equal(1.7 * 6.6, g.RpPerWeek() / g.S.Morale * 6.6 / (0.55 * g.Team().Sum(p => Game.BestValue(p) * g.EnergyFactor(p))), 6);
         }
 
         [Fact]

@@ -323,10 +323,10 @@ Pictures: `soc_`, `display_`, `cells_`, `radio_`, `memory_`, `storage_`, `camera
 | 6 | Arc II | Feb 2006 | 206 | $5.0M | 260 MHz | 315 MHz | - | `soc_t6` |
 | 7 | Tern | Jan 2009 | 332 | $10.8M | 600 MHz | 726 MHz | first chip made for apps | `soc_t7` |
 | 8 | Tern Duo | Jan 2012 | 486 | $20.4M | 1.2 GHz | 1.45 GHz | two cores | `soc_t8` |
-| 9 | Kestrel | Jan 2015 | 670 | $35.0M | 1.6 GHz | 1.94 GHz | four cores | `soc_t9` |
-| 10 | Kestrel Max | May 2018 | 882 | $56.1M | 2.1 GHz | 2.54 GHz | eight cores | `soc_t10` |
-| 11 | Merlin | Jan 2021 | 1124 | $85.7M | 2.7 GHz | 3.27 GHz | thinks about pictures | `soc_t11` |
-| 12 | Merlin Max | Feb 2024 | 1394 | $125.6M | 3.5 GHz | 4.24 GHz | runs the Helper by itself | `soc_t12` |
+| 9 | Kestrel | Jan 2015 | 670 | $37.1M | 1.6 GHz | 1.94 GHz | four cores | `soc_t9` |
+| 10 | Kestrel Max | May 2018 | 882 | $69.6M | 2.1 GHz | 2.54 GHz | eight cores | `soc_t10` |
+| 11 | Merlin | Jan 2021 | 1124 | $121.7M | 2.7 GHz | 3.27 GHz | thinks about pictures | `soc_t11` |
+| 12 | Merlin Max | Feb 2024 | 1394 | $200.9M | 3.5 GHz | 4.24 GHz | runs the Helper by itself | `soc_t12` |
 
 **Memory** (8 generations, price x0.6, cash K 1500)
 
@@ -338,8 +338,8 @@ Pictures: `soc_`, `display_`, `cells_`, `radio_`, `memory_`, `storage_`, `camera
 | 4 | Sheaf | Aug 2007 | 147 | $3.1M | 128 MB | 192 MB | - | `memory_t2` |
 | 5 | Sheaf 512 | Feb 2010 | 228 | $6.3M | 512 MB | 768 MB | - | `memory_t3` |
 | 6 | Ream | Jun 2013 | 327 | $11.5M | 2 GB | 3 GB | - | `memory_t3` |
-| 7 | Ream 6 | Sep 2018 | 529 | $26.1M | 6 GB | 9 GB | - | `memory_t4` |
-| 8 | Ream 12 | Mar 2023 | 780 | $51.5M | 12 GB | 18 GB | - | `memory_t4` |
+| 7 | Ream 6 | Sep 2018 | 529 | $32.3M | 6 GB | 9 GB | - | `memory_t4` |
+| 8 | Ream 12 | Mar 2023 | 780 | $79.4M | 12 GB | 18 GB | - | `memory_t4` |
 
 **Storage** (9 generations, price x0.6, cash K 1500)
 
@@ -351,9 +351,9 @@ Pictures: `soc_`, `display_`, `cells_`, `radio_`, `memory_`, `storage_`, `camera
 | 4 | Cabinet | Sep 2006 | 123 | $2.3M | 1 GB | 1.5 GB | - | `storage_t2` |
 | 5 | Cabinet 8 | Sep 2010 | 228 | $6.3M | 8 GB | 12 GB | - | `storage_t3` |
 | 6 | Attic | Apr 2014 | 363 | $13.7M | 32 GB | 48 GB | - | `storage_t3` |
-| 7 | Attic 128 | Jan 2018 | 529 | $26.1M | 128 GB | 192 GB | - | `storage_t4` |
-| 8 | Loft | Apr 2022 | 726 | $45.4M | 512 GB | 768 GB | - | `storage_t4` |
-| 9 | Loft Wide | Mar 2026 | 954 | $74.0M | 2 TB | 3 TB | - | `storage_t4` |
+| 7 | Attic 128 | Jan 2018 | 529 | $32.3M | 128 GB | 192 GB | - | `storage_t4` |
+| 8 | Loft | Apr 2022 | 726 | $67.1M | 512 GB | 768 GB | - | `storage_t4` |
+| 9 | Loft Wide | Mar 2026 | 954 | $127.2M | 2 TB | 3 TB | - | `storage_t4` |
 
 **Screen** (12 generations, price x1, cash K 2500)
 
@@ -367,10 +367,10 @@ Pictures: `soc_`, `display_`, `cells_`, `radio_`, `memory_`, `storage_`, `camera
 | 6 | Touch Glass | Jan 2007 | 244 | $10.9M | 200 nits | 242 nits | a finger works it | `display_t6` |
 | 7 | Sharp Touch | May 2010 | 380 | $22.6M | 300 nits | 363 nits | dots too small to see | `display_t7` |
 | 8 | Deep Black | Jan 2013 | 544 | $41.0M | 420 nits | 508 nits | black is truly black | `display_t8` |
-| 9 | Tall Glass | Mar 2016 | 738 | $68.8M | 600 nits | 726 nits | tall, thin edges | `display_t9` |
-| 10 | Smooth Glass | Feb 2018 | 882 | $93.5M | 850 nits | 1,029 nits | moves twice as smoothly | `display_t10` |
-| 11 | Sun Glass | Jan 2022 | 1210 | $162.7M | 1300 nits | 1,573 nits | readable in full sun | `display_t11` |
-| 12 | Living Glass | Feb 2025 | 1490 | $235.9M | 2000 nits | 2,420 nits | slows down to save power | `display_t12` |
+| 9 | Tall Glass | Mar 2016 | 738 | $77.1M | 600 nits | 726 nits | tall, thin edges | `display_t9` |
+| 10 | Smooth Glass | Feb 2018 | 882 | $116.0M | 850 nits | 1,029 nits | moves twice as smoothly | `display_t10` |
+| 11 | Sun Glass | Jan 2022 | 1210 | $240.8M | 1300 nits | 1,573 nits | readable in full sun | `display_t11` |
+| 12 | Living Glass | Feb 2025 | 1490 | $391.6M | 2000 nits | 2,420 nits | slows down to save power | `display_t12` |
 
 **Camera** (10 generations, price x1, cash K 2500)
 
@@ -382,10 +382,10 @@ Pictures: `soc_`, `display_`, `cells_`, `radio_`, `memory_`, `storage_`, `camera
 | 4 | Iris 5 | Jun 2009 | 332 | $18.1M | 5 MP | 6.1 MP | films | `camera_t4` |
 | 5 | Iris 8 | May 2011 | 432 | $27.9M | 8 MP | 9.7 MP | - | `camera_t5` |
 | 6 | Steady | Sep 2013 | 544 | $41.0M | 12 MP | 15 MP | no shaky pictures | `camera_t6` |
-| 7 | Twin | May 2015 | 670 | $58.4M | 16 MP | 19 MP | two lenses: soft backgrounds | `camera_t7` |
-| 8 | Night | Oct 2018 | 882 | $93.5M | 24 MP | 29 MP | sees in the dark | `camera_t8` |
-| 9 | Trio | Mar 2020 | 1040 | $124.6M | 48 MP | 58 MP | three lenses: far zoom | `camera_t9` |
-| 10 | Trio Pro | Sep 2023 | 1300 | $184.8M | 100 MP | 121 MP | - | `camera_t10` |
+| 7 | Twin | May 2015 | 670 | $61.9M | 16 MP | 19 MP | two lenses: soft backgrounds | `camera_t7` |
+| 8 | Night | Oct 2018 | 882 | $116.0M | 24 MP | 29 MP | sees in the dark | `camera_t8` |
+| 9 | Trio | Mar 2020 | 1040 | $169.4M | 48 MP | 58 MP | three lenses: far zoom | `camera_t9` |
+| 10 | Trio Pro | Sep 2023 | 1300 | $284.6M | 100 MP | 121 MP | - | `camera_t10` |
 
 **Battery** (10 generations, price x1, cash K 1200)
 
@@ -398,9 +398,9 @@ Pictures: `soc_`, `display_`, `cells_`, `radio_`, `memory_`, `storage_`, `camera
 | 5 | Slim II | May 2007 | 244 | $5.3M | 0.41 Wh/cm3 | 0.45 Wh/cm3 | - | `cells_t5` |
 | 6 | Dense | Aug 2011 | 432 | $13.4M | 0.48 Wh/cm3 | 0.53 Wh/cm3 | - | `cells_t5` |
 | 7 | Dense II | Sep 2014 | 606 | $23.6M | 0.57 Wh/cm3 | 0.63 Wh/cm3 | - | `cells_t6` |
-| 8 | Layered | May 2017 | 808 | $38.6M | 0.67 Wh/cm3 | 0.74 Wh/cm3 | - | `cells_t6` |
-| 9 | Layered II | Oct 2020 | 1040 | $59.8M | 0.80 Wh/cm3 | 0.88 Wh/cm3 | - | `cells_t7` |
-| 10 | Silicon | Sep 2024 | 1394 | $100.5M | 0.94 Wh/cm3 | 1.04 Wh/cm3 | - | `cells_t8` |
+| 8 | Layered | May 2017 | 808 | $45.5M | 0.67 Wh/cm3 | 0.74 Wh/cm3 | - | `cells_t6` |
+| 9 | Layered II | Oct 2020 | 1040 | $81.3M | 0.80 Wh/cm3 | 0.88 Wh/cm3 | - | `cells_t7` |
+| 10 | Silicon | Sep 2024 | 1394 | $160.7M | 0.94 Wh/cm3 | 1.04 Wh/cm3 | - | `cells_t8` |
 
 **Network** (9 generations, price x1, cash K 1500)
 
@@ -412,9 +412,9 @@ Pictures: `soc_`, `display_`, `cells_`, `radio_`, `memory_`, `storage_`, `camera
 | 4 | Link-4 | Jun 2004 | 138 | $2.6M | 400 kb/s | 484 kb/s | mail | `radio_t4` |
 | 5 | Link-5 | Nov 2006 | 206 | $5.0M | 2 Mb/s | 2.42 Mb/s | video calls | `radio_t5` |
 | 6 | Link-6 | Feb 2011 | 432 | $16.7M | 20 Mb/s | 24.2 Mb/s | maps and video anywhere | `radio_t6` |
-| 7 | Link-7 | Sep 2015 | 670 | $35.0M | 150 Mb/s | 182 Mb/s | - | `radio_t7` |
-| 8 | Link-8 | Feb 2019 | 960 | $65.0M | 1 Gb/s | 1.21 Gb/s | - | `radio_t8` |
-| 9 | Link-9 | Sep 2025 | 1490 | $141.5M | 4 Gb/s | 4.84 Gb/s | no dead corners | `radio_t9` |
+| 7 | Link-7 | Sep 2015 | 670 | $37.1M | 150 Mb/s | 182 Mb/s | - | `radio_t7` |
+| 8 | Link-8 | Feb 2019 | 960 | $84.5M | 1 Gb/s | 1.21 Gb/s | - | `radio_t8` |
+| 9 | Link-9 | Sep 2025 | 1490 | $235.0M | 4 Gb/s | 4.84 Gb/s | no dead corners | `radio_t9` |
 
 **Software** (10 generations, price x1, cash K 1500)
 
@@ -427,9 +427,9 @@ Pictures: `soc_`, `display_`, `cells_`, `radio_`, `memory_`, `storage_`, `camera
 | 5 | Touch One | Jan 2007 | 244 | $6.6M | 36 things to do | 44 things to do | made for fingers | `software_t5` |
 | 6 | App Shop | Jun 2008 | 286 | $8.5M | 2,000 apps | 2,400 apps | other people write programs for it | `software_t6` |
 | 7 | Cloud Keep | Jul 2012 | 486 | $20.4M | 50,000 apps | 60,500 apps | nothing gets lost | `software_t7` |
-| 8 | Voice | Aug 2016 | 738 | $41.3M | 400,000 apps | 484,000 apps | it answers | `software_t8` |
-| 9 | Private Mode | Sep 2019 | 960 | $65.0M | 1 million apps | 1.21 million apps | keeps secrets | `software_t9` |
-| 10 | Helper | May 2024 | 1394 | $125.6M | 2 million apps | 2.42 million apps | does errands for you | `software_t10` |
+| 8 | Voice | Aug 2016 | 738 | $46.2M | 400,000 apps | 484,000 apps | it answers | `software_t8` |
+| 9 | Private Mode | Sep 2019 | 960 | $84.5M | 1 million apps | 1.21 million apps | keeps secrets | `software_t9` |
+| 10 | Helper | May 2024 | 1394 | $200.9M | 2 million apps | 2.42 million apps | does errands for you | `software_t10` |
 
 **Body** (9 generations, price x0.8, cash K 1200)
 
@@ -442,8 +442,8 @@ Pictures: `soc_`, `display_`, `cells_`, `radio_`, `memory_`, `storage_`, `camera
 | 5 | Slider | Sep 2004 | 110 | $1.5M | 10.0 mm | 9.4 mm | keys slide away | `assembly_t5` |
 | 6 | Glass slab | Jan 2007 | 196 | $3.8M | 9.0 mm | 8.4 mm | no keys at all | `body_t6` |
 | 7 | Metal frame | Oct 2011 | 345 | $9.6M | 8.2 mm | 7.6 mm | cools better; shrink one part | `body_t7` |
-| 8 | Edge to edge | Mar 2016 | 590 | $23.6M | 7.4 mm | 6.8 mm | big screens | `body_t8` |
-| 9 | Fold | Jun 2021 | 899 | $49.0M | 6.7 mm | 6.1 mm | folds in half | `body_t9` |
+| 8 | Edge to edge | Mar 2016 | 590 | $26.4M | 7.4 mm | 6.8 mm | big screens | `body_t8` |
+| 9 | Fold | Jun 2021 | 899 | $69.6M | 6.7 mm | 6.1 mm | folds in half | `body_t9` |
 
 **Effects of a generation** (generation g, first = 1). Points: Chip 16 x clock, Memory 3.6, Storage 2.4, Network 20, Camera 14, Software 4, each x1.40^(g-1). Screen `(5.4 + 1.32 x area) x 1.40^(g-1)` [kept].
 Memory + Storage + Chip at generation 1 are exactly today's chip: $1.80 + $1.20 + $8.00, 3.6 + 16 speed, 2.4 features. **They count as one part for assembly cost.**

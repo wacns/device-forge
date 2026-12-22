@@ -189,7 +189,7 @@ namespace DeviceForge.Core.Tests
         public void TheCrowdOfSmallMakersIsNotThereInTheFirstYear()
         {
             for (int w = 0; w <= 52; w++) Assert.Equal(Defs.U0Mature, Market.Outside(w));
-            for (int w = 53; w < 27 * 52; w++) Assert.InRange(Market.Outside(w) - Market.Outside(w - 1), -0.06, 0.06);
+            for (int w = 53; w < 27 * 52; w++) Assert.InRange(Market.Outside(w) - Market.Outside(w - 1), -0.08, 0.08);
         }
 
         // ------------------------------------------------------------ saves of released versions (Data/)
