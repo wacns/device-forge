@@ -152,5 +152,42 @@ namespace DeviceForge.Core
         }
 
         public bool LastChapter { get { return Chapter == ChapterEnds.Length; } }
+
+        // ---------------------------------------------------------------- the 0.2.0 staff
+
+        /// <summary>The morale crunch takes off research while it lasts (§6.4), halved with a Night Owl lead.</summary>
+        public double CrunchRpMorale { get { return HasTrait("Night Owl") ? 0.05 : 0.1; } }
+
+        public double RpPerWeek()
+        {
+            int heads = S.Engineers + 1;
+            return Defs.RpPerWeek(heads, S.Skill, S.Morale - (S.CrunchWeeks > 0 ? CrunchRpMorale : 0), S.LabLevel, LeadIn(0) != null);
+        }
+
+        private static readonly string[] FirstNames = { "Ada", "Ravi", "Mina", "Tomas", "Lena", "Kofi", "Yuki", "Iris", "Omar", "Sana", "Pavel", "Nia", "Ezra", "Leila", "Hugo", "Asha", "Bruno", "Mei", "Dario", "Freya" };
+        private static readonly string[] LastNames = { "Okafor", "Lindqvist", "Haddad", "Moreau", "Tanaka", "Ivers", "Castellano", "Brandt", "Nakamura", "Osei", "Varga", "Quinn", "Duarte", "Sato", "Kowal", "Ferreira" };
+        public static readonly string[] Traits = { "Thermal Whisperer", "Packer", "Showman", "Perfectionist", "Frugal", "Steady Hands", "Night Owl", "Ex-Kobbel" };
+        private void RefreshCandidates()
+        {
+            S.Candidates.Clear();
+            for (int i = 0; i < 3; i++)
+            {
+                var l = new Lead
+                {
+                    Name = FirstNames[_rng.Int(0, FirstNames.Length)] + " " + LastNames[_rng.Int(0, LastNames.Length)],
+                    Seat = i % 2, Skill = _rng.Int(3, 9), Trait = Traits[_rng.Int(0, Traits.Length)], Portrait = _rng.Int(0, 1 << 20),
+                };
+                S.Candidates.Add(l);
+            }
+        }
+
+        // ---------------------------------------------------------------- talents of the 0.2.0 leads
+
+        /// <summary>Whether any hired lead has this trait (§11.1).</summary>
+        public bool HasTrait(string t)
+        {
+            foreach (var l in S.Leads) if (l.Trait == t) return true;
+            return false;
+        }
     }
 }

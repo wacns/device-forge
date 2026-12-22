@@ -91,5 +91,81 @@ namespace DeviceForge.Core
             int weeks = d != null ? PrototypeWeeks(d) : 0;
             return new JobPreview { WeeksBefore = weeks, WeeksAfter = weeks };
         }
+
+        // ---------------------------------------------------------------- what the company and the rivals can build
+
+        public TechContext Tech()
+        {
+            var tc = TechContext.Basic(Year);
+            tc.ProcessTier = S.Tiers[(int)TrackId.Process];
+            tc.AssemblyTier = S.Tiers[(int)TrackId.Assembly];
+            tc.Mastery = new int[6];
+            for (int t = 0; t < 6; t++) tc.Mastery[t] = MasteryLevel((TrackId)t);
+            tc.MiniPicks = S.MiniPicks;
+            var ce = LeadIn(0);
+            tc.AxisBonus = ce != null ? 0.01 * (ce.Skill / 2) : 0;
+            // lead traits (§11.1)
+            if (HasTrait("Thermal Whisperer")) tc.CoolingBonus = 0.08;
+            tc.Packer = HasTrait("Packer");
+            foreach (var l in S.Leads) if (l.Trait == "Frugal") { tc.FrugalTrack = FrugalFamily(l); break; }
+            return tc;
+        }
+
+        /// <summary>A rival's tech: the world frontier at (now − lag), no mastery (§7.5).</summary>
+        public TechContext RivalTech(int rival, int week)
+        {
+            var def = Defs.Rivals[rival];
+            int y = Market.YearOf(Math.Max(0, week));
+            var tc = TechContext.Basic(y);
+            tc.ProcessTier = Frontier(TrackId.Process, week - (int)(def.LagYears * 52));
+            tc.AssemblyTier = Frontier(TrackId.Assembly, week - (int)(def.LagYears * 52));
+            return tc;
+        }
+
+        /// <summary>The highest tier whose date gate has passed at the given week.</summary>
+        public static int Frontier(TrackId t, int week)
+        {
+            if (week < 0) return 1;   // before Jan 2000 only tier 1 exists (a lagged rival sees the world as it was)
+            int y = Market.YearOf(week);
+            int best = 1;
+            foreach (var td in Defs.TiersOf(t)) if (td.Year <= y) best = Math.Max(best, td.Tier);
+            return best;
+        }
+
+        public BenchResult Evaluate(Design d) { return Bench.Evaluate(d, d.Owner >= 0 ? RivalTech(d.Owner, S.Week) : Tech()); }
+
+        // ---------------------------------------------------------------- mastery and tiers
+
+        public long UnitsWithTier(TrackId t, int tier) { return tier >= 0 && tier < 16 ? S.TierUnits[(int)t * 16 + tier] : 0; }
+        public int MasteryLevel(TrackId t)
+        {
+            int top = S.Tiers[(int)t];
+            long units = UnitsWithTier(t, top) + (top > 1 ? UnitsWithTier(t, top - 1) : 0);
+            long[] th = { 20_000, 80_000, 250_000, 750_000, 2_000_000 };
+            int lvl = 0;
+            foreach (var x in th) if (units >= x) lvl++;
+            return lvl;
+        }
+
+        /// <summary>The tier of each track a design uses (part tracks from the design, company tracks from the company).</summary>
+        public int[] TiersUsed(Design d, bool player)
+        {
+            var t = new int[6];
+            t[(int)TrackId.Silicon] = d.SocTier;
+            t[(int)TrackId.Radio] = d.RadioTier;
+            t[(int)TrackId.Display] = d.DisplayTier;
+            t[(int)TrackId.Cells] = d.CellsTier;
+            if (player)
+            {
+                t[(int)TrackId.Process] = S.Tiers[(int)TrackId.Process];
+                t[(int)TrackId.Assembly] = S.Tiers[(int)TrackId.Assembly];
+            }
+            else
+            {
+                t[(int)TrackId.Process] = Frontier(TrackId.Process, S.Week - (int)(Defs.Rivals[d.Owner].LagYears * 52));
+                t[(int)TrackId.Assembly] = Frontier(TrackId.Assembly, S.Week - (int)(Defs.Rivals[d.Owner].LagYears * 52));
+            }
+            return t;
+        }
     }
 }

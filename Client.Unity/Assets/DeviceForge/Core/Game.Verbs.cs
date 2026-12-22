@@ -287,284 +287,62 @@ namespace DeviceForge.Core
             p.Batches.Clear();
         }
 
-        // ---------------------------------------------------------------- research
+        // ---------------------------------------------------------------- prototypes and deliveries, each week
 
-        public int OpenTracks()
+        private void Prototypes()
         {
-            int n = 0;
-            for (int t = 0; t < Defs.TrackCount; t++) if (NextTierAvailable((TrackId)t, out _)) n++;
-            return Math.Max(1, n);
-        }
-
-        public double Surcharge(TrackId t)
-        {
-            double total = 0, mine = 0;
-            foreach (var e in S.ResearchLog) if (S.Week - e.Week < 52) { total += e.Cash; if (e.Track == (int)t) mine += e.Cash; }
-            if (total <= 0) return 1;
-            return 1 + Math.Max(0, mine / total - 1.0 / OpenTracks());
-        }
-
-        public double ResearchCash(TrackId t, int tier)
-        {
-            var td = Defs.Tier(t, tier);
-            return td == null ? 0 : td.Cash * Surcharge(t);
-        }
-
-        public bool InProgress(TrackId t)
-        {
-            foreach (var b in S.Bays) if (b.Track == (int)t) return true;
-            return false;
-        }
-
-        /// <summary>Whether the next tier of a track can be started now, and if not, why.</summary>
-        public bool NextTierAvailable(TrackId t, out string why)
-        {
-            why = null;
-            int next = S.Tiers[(int)t] + 1;
-            var td = Defs.Tier(t, next);
-            if (td == null) { why = "Fully researched"; return false; }
-            if (InProgress(t)) { why = "In progress"; return false; }
-            if (td.Year > Year) { why = "Available " + td.Year; return false; }
-            if (td.MasteryUnits > 0 && UnitsWithTier(t, next - 1) < td.MasteryUnits)
-            { why = "Ship " + Units(td.MasteryUnits) + " units with " + Defs.Tier(t, next - 1).Name + " (" + Units(UnitsWithTier(t, next - 1)) + " so far)"; return false; }
-            return true;
-        }
-
-        public bool StartResearch(TrackId t, out string error)
-        {
-            error = null;
-            string why;
-            if (!NextTierAvailable(t, out why)) { error = why; return false; }
-            Bay free = null;
-            foreach (var b in S.Bays) if (b.Track < 0) { free = b; break; }
-            if (free == null) { error = "Every research bay is busy"; return false; }
-            int next = S.Tiers[(int)t] + 1;
-            double cash = ResearchCash(t, next);
-            if (!CanSpend(cash)) { error = "Not enough cash (" + Money(cash) + ")"; return false; }
-            S.Cash -= cash; S.Week0.Research += cash;
-            S.ResearchLog.Add(new SpendEntry { Week = S.Week, Track = (int)t, Cash = cash });
-            if (S.ResearchLog.Count > 200) S.ResearchLog.RemoveAt(0);
-            free.Track = (int)t; free.Tier = next; free.RpDone = 0; free.CashPaid = cash; free.Priority = 1; free.WeekRp = 0;
-            // RP kept from a cancelled project on this tier carries over (§6.2)
-            for (int i = S.ShelvedRp.Count - 1; i >= 0; i--)
+            foreach (var p in S.Products)
             {
-                var sh = S.ShelvedRp[i];
-                if (sh.Track != (int)t) continue;
-                if (sh.Tier == next) free.RpDone = Math.Min(sh.Rp, Defs.Tier(t, next).Rp);
-                S.ShelvedRp.RemoveAt(i);
+                if (p.Owner >= 0 || p.Stage != (int)ProductStage.Prototyping) continue;
+                if (S.Week >= p.ReadyWeek)
+                {
+                    p.Stage = (int)ProductStage.Ready;
+                    Ticker("Prototype ready: the " + p.Name + " powers on", 2);
+                    Emit(EventKind.PrototypeReady, "The " + p.Name + " prototype is ready", p.Id);
+                }
             }
-            return true;
         }
 
-        /// <summary>
-        /// Cancels a bay's project (§6.2): refunds 50% of its cash and keeps the RP earned, which a
-        /// later restart of the same tier resumes from (see <see cref="ShelvedRp"/>).
-        /// </summary>
-        public void CancelResearch(int bayIndex)
+        private void Deliveries()
         {
-            if (bayIndex < 0 || bayIndex >= S.Bays.Count) return;
-            var b = S.Bays[bayIndex];
-            if (b.Track < 0) return;
-            double refund = b.CashPaid * 0.5;
-            S.Cash += refund; S.Week0.Research -= refund;
-            if (b.RpDone > 0)
+            foreach (var p in S.Products)
             {
-                S.ShelvedRp.RemoveAll(x => x.Track == b.Track);
-                S.ShelvedRp.Add(new ShelvedResearch { Track = b.Track, Tier = b.Tier, Rp = b.RpDone });
-                Ticker("Research paused: " + Defs.Track((TrackId)b.Track).Name + " " + Defs.Tier((TrackId)b.Track, b.Tier).Name + " (" + b.RpDone.ToString("0") + " RP kept, " + Money(refund) + " refunded)", 0);
+                if (p.Owner >= 0) continue;
+                for (int i = p.Batches.Count - 1; i >= 0; i--)
+                {
+                    var b = p.Batches[i];
+                    if (S.Week < b.ArrivalWeek) continue;
+                    S.Cash -= b.Remaining;
+                    S.Week0.Other += 0;   // inventory, not an expense: the full batch is on the ledger as COGS when sold
+                    p.Stock += b.Units;
+                    p.Batches.RemoveAt(i);
+                    Emit(EventKind.BatchDelivered, Units(b.Units) + " " + p.Name + " units delivered", p.Id);
+                }
+                if (p.LaunchCommitted && p.Stage == (int)ProductStage.Ready && p.Stock > 0) GoOnSale(p);
             }
-            b.Track = -1; b.RpDone = 0; b.CashPaid = 0; b.WeekRp = 0;
         }
 
-        /// <summary>RP kept from a cancelled project on this tier (0 if none). A restart resumes from it.</summary>
-        public double ShelvedRp(TrackId t, int tier)
+        private void GoOnSale(Product p)
         {
-            foreach (var sh in S.ShelvedRp) if (sh.Track == (int)t && sh.Tier == tier) return sh.Rp;
-            return 0;
-        }
-
-        /// <summary>What cancelling a bay's project refunds now (50% of the cash paid).</summary>
-        public double CancelRefund(int bayIndex)
-        {
-            return bayIndex >= 0 && bayIndex < S.Bays.Count && S.Bays[bayIndex].Track >= 0 ? S.Bays[bayIndex].CashPaid * 0.5 : 0;
-        }
-
-        public void SetBayPriority(int bayIndex, int priority)
-        {
-            if (bayIndex >= 0 && bayIndex < S.Bays.Count) S.Bays[bayIndex].Priority = Math.Max(0, Math.Min(2, priority));
-        }
-
-        public void PickMiniaturise(PartKind k)
-        {
-            if ((S.Flags & FlagMiniPickDue) == 0 || S.MiniPicks.Contains((int)k)) return;
-            S.MiniPicks.Add((int)k);
-            S.Flags &= ~FlagMiniPickDue;
-            // every unlocked design on the bench takes the smaller part where it sits; shipped boards keep theirs
-            int resized = 0;
-            foreach (var d in S.Designs) if (d.Owner < 0 && !d.Locked && Bench.Miniaturise(d, k)) resized++;
-            Ticker("Miniaturised: the " + Defs.Part(k).Name + " now takes less board space" + (resized > 0 ? " (" + resized + (resized == 1 ? " design" : " designs") + " on the bench updated)" : ""), 2);
-        }
-
-        /// <summary>Whether a miniaturise pick is waiting (Assembly t2 and t4, §6.3), and which parts can still be picked.</summary>
-        public bool MiniPickDue { get { return (S.Flags & FlagMiniPickDue) != 0; } }
-
-        public List<PartKind> MiniPickOptions()
-        {
-            var l = new List<PartKind>();
-            foreach (var k in new[] { PartKind.Soc, PartKind.Radio, PartKind.Audio }) if (!S.MiniPicks.Contains((int)k)) l.Add(k);
-            return l;
-        }
-
-        // ---------------------------------------------------------------- company
-
-        public bool SetEngineers(int n)
-        {
-            n = Math.Max(0, Math.Min(Facility.StaffCap, n));
-            if (n > S.Engineers && BelowFloor) return false;   // no hiring below the overdraft floor (§11.3); letting people go is allowed
-            if (n < S.Engineers)
-            {
-                double sev = (S.Engineers - n) * 4 * Defs.EngineerSalary;
-                S.Cash -= sev; S.Week0.Payroll += sev;
-            }
-            else if (n > S.Engineers)
-            {
-                double newSkill = Math.Min(10, 4 + 0.1 * (Year - Defs.StartYear));
-                S.Skill = (S.Skill * (S.Engineers + 1) + newSkill * (n - S.Engineers)) / (n + 1);
-            }
-            S.Engineers = n;
-            return true;
-        }
-
-        public bool HireLead(int candidateIndex, out string error)
-        {
-            error = null;
-            if (candidateIndex < 0 || candidateIndex >= S.Candidates.Count) { error = "No such candidate"; return false; }
-            if (!CanHire(out error)) return false;
-            var c = S.Candidates[candidateIndex];
-            if (c.Seat >= Defs.LeadSeats.Length) { error = "That seat opens later"; return false; }
-            var existing = LeadIn(c.Seat);
-            if (existing != null) S.Leads.Remove(existing);
-            c.HiredWeek = S.Week;
-            S.Leads.Add(c);
-            S.Candidates.RemoveAt(candidateIndex);
-            Ticker(c.Name + " joins as " + Defs.LeadSeats[c.Seat] + " (" + c.Trait + ")", 2);
-            return true;
-        }
-
-        /// <summary>Hiring (leads or more engineers) is voluntary spending: blocked below the overdraft floor (§11.3).</summary>
-        public bool CanHire(out string why)
-        {
-            why = null;
-            if (BelowFloor) { why = "Hiring is frozen while cash is below the overdraft floor (" + Money(OverdraftFloor) + ")"; return false; }
-            return true;
-        }
-
-        /// <summary>The part family a Frugal lead makes 4% cheaper (fixed per lead, from the lead's seed).</summary>
-        public static TrackId FrugalFamily(Lead l)
-        {
-            var fam = new[] { TrackId.Silicon, TrackId.Radio, TrackId.Display, TrackId.Cells };
-            return fam[(l != null ? l.Portrait & 0x7fffffff : 0) % 4];
-        }
-
-        public bool CanUpgradeFacility(out string why)
-        {
-            why = null;
-            if (S.Facility >= 2) { why = "The next facility opens after the slice"; return false; }
-            var next = Defs.Facilities[S.Facility];
-            if (S.Facility == 1 && S.Life.Revenue < 1_000_000) { why = "Needs " + Money(1_000_000) + " lifetime revenue (" + Money(S.Life.Revenue) + ")"; return false; }
-            if (!CanSpend(next.Cost)) { why = "Costs " + Money(next.Cost); return false; }
-            return true;
-        }
-
-        public bool UpgradeFacility(out string error)
-        {
-            if (!CanUpgradeFacility(out error)) return false;
-            var next = Defs.Facilities[S.Facility];
-            S.Cash -= next.Cost; S.Week0.Facilities += next.Cost;
-            S.Facility++;
-            while (S.Bays.Count < next.Bays) S.Bays.Add(new Bay());
-            Ticker("Moved into the " + next.Name + "! " + next.Bays + " research bays, room for " + next.StaffCap + " engineers", 2);
-            return true;
-        }
-
-        public bool BuyLabLevel(out string error)
-        {
-            error = null;
-            int cap = 2 * S.Facility + 2;
-            if (S.LabLevel >= cap) { error = "Lab is at its cap for this facility"; return false; }
-            double c = Defs.LabCost(S.LabLevel);
-            if (!CanSpend(c)) { error = "Costs " + Money(c); return false; }
-            S.Cash -= c; S.Week0.Facilities += c;
-            S.LabLevel++;
-            return true;
-        }
-
-        public bool TakeLoan(int def, out string error)
-        {
-            error = null;
-            var ld = Defs.Loans[def];
-            if (TrailingRevenue() < ld.MinRevenue) { error = "Needs " + Money(ld.MinRevenue) + " revenue in the last year"; return false; }
-            foreach (var l in S.Loans) if (l.Def == def) { error = "You already have this loan"; return false; }
-            int weeks = ld.Years * 52;
-            double r = ld.Rate / 52;
-            double payment = ld.Amount * r / (1 - Math.Pow(1 + r, -weeks));
-            S.Loans.Add(new Loan { Def = def, Principal = ld.Amount, Payment = payment, WeeksLeft = weeks });
-            S.Cash += ld.Amount;
-            Ticker("Loan: " + Money(ld.Amount) + " at " + (ld.Rate * 100).ToString("0") + "% for " + ld.Years + " years (" + Money(payment) + " a week)", 0);
-            return true;
-        }
-
-        public void RepayLoan(int index)
-        {
-            if (index < 0 || index >= S.Loans.Count) return;
-            var l = S.Loans[index];
-            if (S.Cash < l.Principal) return;
-            S.Cash -= l.Principal;
-            S.Loans.RemoveAt(index);
-        }
-
-        /// <summary>What BuyExpoStand charges for a stand this year (0 = small, 1 = large).</summary>
-        public double ExpoStandCost(int size) { return (size == 0 ? 150_000 : 1_000_000) * Math.Pow(1.02, Year - Defs.StartYear); }
-
-        public bool BuyExpoStand(int size, out string error)
-        {
-            error = null;
-            if (!S.ExpoInviteOpen) { error = "No Expo invitation open"; return false; }
-            double cost = ExpoStandCost(size);
-            if (!CanSpend(cost)) { error = "Costs " + Money(cost); return false; }
-            S.Cash -= cost; S.Week0.Marketing += cost;
-            S.ExpoStand = size;
-            S.ExpoInviteOpen = false;
-            return true;
-        }
-
-        public void SkipExpo() { S.ExpoInviteOpen = false; S.ExpoStand = -1; }
-
-        // ---------------------------------------------------------------- restructuring (§11.3)
-
-        public double FacilitySaleValue() { return S.Facility > 1 ? Defs.Facilities[S.Facility - 1].Cost * 0.5 : 0; }
-
-        public bool SellFacility()
-        {
-            if (S.Facility <= 1) return false;
-            S.Cash += FacilitySaleValue();
-            S.Facility--;
-            while (S.Bays.Count > Facility.Bays) S.Bays.RemoveAt(S.Bays.Count - 1);
-            S.Engineers = Math.Min(S.Engineers, Facility.StaffCap);
-            Ticker("Restructuring: you moved back to the " + Facility.Name, 3);
-            return true;
-        }
-
-        /// <summary>Net worth for the harness and UI (§11.3 builder call).</summary>
-        public double NetWorth()
-        {
-            double loans = 0;
-            foreach (var l in S.Loans) loans += l.Principal;
-            double stock = 0;
-            foreach (var p in S.Products) if (p.Owner < 0 && p.Stock > 0 && p.Stock < int.MaxValue) stock += p.Stock * p.UnitCost;
-            double fac = 0;
-            for (int i = 1; i < S.Facility; i++) fac += 0.5 * Defs.Facilities[i].Cost;
-            return S.Cash - loans + stock + fac;
+            var b = Evaluate(p.Design);
+            p.Review = Rating.Compute(RatingInputFor(p.Design, b, p.Price, p.Id, -1));
+            S.Flags &= ~FlagScandal;
+            p.Review.Week = S.Week;
+            p.Review.EstMid = p.EstMid; p.Review.EstWidth = p.EstWidth;
+            Array.Copy(b.Axis, p.Axis, 5);
+            p.Band = (int)Market.BandOf(p.Price, Year);
+            p.Stage = (int)ProductStage.OnSale;
+            p.LaunchWeek = S.Week;
+            p.Reff = p.Review.R;
+            p.A = Math.Max(p.A, 0.5 * S.Brand[p.Band]);
+            S.Launches++;
+            S.Loyalty[p.Band] = Rating.Clamp(S.Loyalty[p.Band] + 0.02 * (p.Review.R - 6.5), 0, 0.5);
+            MarkWorldShipped(p.Design, true);
+            S.RpPool += 10;   // launch field data
+            Ticker("LAUNCH: the " + p.Name + " is on sale at " + Money(p.Price) + ". Reviews: " + p.Review.R.ToString("0.0"), 2);
+            Emit(EventKind.Launched, "The " + p.Name + " is on sale", p.Id);
+            AnswerLaunch(p);
+            OpenWindow(p);
         }
     }
 }

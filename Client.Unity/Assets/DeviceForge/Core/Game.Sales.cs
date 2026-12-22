@@ -387,12 +387,5 @@ namespace DeviceForge.Core
             }
             return total;
         }
-
-        /// <summary>Whether any hired lead has this trait (§11.1).</summary>
-        public bool HasTrait(string t)
-        {
-            foreach (var l in S.Leads) if (l.Trait == t) return true;
-            return false;
-        }
     }
 }
