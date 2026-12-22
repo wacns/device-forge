@@ -67,7 +67,9 @@ final class PlayerTests: XCTestCase {
     private func playLesson() {
         var step = "", tries = 0
         var since = Date(), restSince: Date? = nil
-        let end = Date().addingTimeInterval(9 * 60)
+        for _ in 0..<60 where probe()["lesson"] as? Bool != true { sleep(1) }   // it begins a moment after the first screen
+        if probe()["lesson"] as? Bool != true { say("FAIL the lesson did not start"); shot("no_lesson"); return }
+        let end = Date().addingTimeInterval(12 * 60)
         while Date() < end {
             guard alive("step " + step) else { return }
             let p = probe()

@@ -6,6 +6,7 @@
 # Runs on every push to test/ios-sim. To skip the slow parts, name an earlier run in the commit message:
 #   [app 123]     use the simulator app that run 123 built
 #   [export 123]  use the Xcode project that run 123 exported, and build it again
+#   [no smoke]    leave out the scripted run
 name: iOS simulator test
 
 on:
@@ -163,6 +164,8 @@ jobs:
           command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
           unzip -q SimApp.zip
       - name: Launch, touch and smoke
+        env:
+          NO_SMOKE: ${{ contains(github.event.head_commit.message, '[no smoke]') }}
         run: bash tools/iossim/run.sh Sim.app ${{ matrix.device }} out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

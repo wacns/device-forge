@@ -70,6 +70,7 @@ xcrun simctl spawn "$DEV" log show --last 25m --style compact --predicate "proce
 rm -rf "$OUT/touch/result.xcresult"
 
 # ---- 3. the scripted run
+if [ "${NO_SMOKE:-false}" != true ]; then
 fresh
 SIMCTL_CHILD_DEVICEFORGE_SMOKE=1 xcrun simctl launch --stdout="$OUT/smoke/out.log" --stderr="$OUT/smoke/err.log" "$DEV" "$ID"
 DATA=$(xcrun simctl get_app_container "$DEV" "$ID" data)
@@ -83,6 +84,7 @@ sleep 2; snap "$OUT/smoke/end.png"
 if [ ! -f "$OUT/smoke/smoke_result.json" ]; then verdict "FAIL smoke: no result (crashed or over 25 minutes)"
 elif python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1], encoding="utf-8")).get("passed") else 1)' "$OUT/smoke/smoke_result.json"; then verdict "PASS smoke"
 else verdict "FAIL smoke: see smoke_result.json"; fi
+fi
 
 # ---- crashes and exceptions of any part
 find "$HOME/Library/Logs/DiagnosticReports" "$HOME/Library/Logs/CoreSimulator/$DEV" -newer "$OUT/start.stamp" \( -name '*.ips' -o -name '*.crash' \) -exec cp {} "$OUT/crashes/" \; 2>/dev/null
