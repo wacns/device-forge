@@ -72,7 +72,7 @@ namespace DeviceForge.Client.Screens
             // six cards
             float cardW = (area.x - 2 * t.Pad - 5 * t.Gap) / 6;
             float pic = Mathf.Min(t.CardPic, Mathf.Floor(cardW - 18));
-            if (Layout.Compact && _bodyH > 240 && cardW > 110) pic = Mathf.Min(88, Mathf.Floor(cardW - 22));
+            if (Layout.Compact && _bodyH > 240 && cardW > 110) pic = Mathf.Min(Mathf.Clamp(_bodyH - 152, 88, 104), Mathf.Floor(cardW - 18));   // still fits when the drawer is open
             _cardRow = new VisualElement();
             _cardRow.name = "research-cards";
             _cardRow.style.flexDirection = FlexDirection.Row;
@@ -141,7 +141,8 @@ namespace DeviceForge.Client.Screens
 
             _sur = Kit.PicButton("research/surcharge", "+0%", OpenBalance);
             _sur.name = "research-surcharge";
-            _sur.style.marginRight = 4;
+            _sur.style.marginRight = 6;
+            _sur.style.backgroundColor = Theme.Well;
             strip.Add(_sur);
 
             _rp = new Kit.StatPill("icons/rp", "", null, true, Layout.Compact ? 28 : 34);
@@ -157,7 +158,8 @@ namespace DeviceForge.Client.Screens
 
             _mapBtn = Kit.PicButton("research/future_silicon", "Map", ToggleMap);
             _mapBtn.name = "research-map";
-            _mapBtn.style.marginLeft = 4;
+            _mapBtn.style.marginLeft = 6;
+            _mapBtn.style.backgroundColor = Theme.Well;
             _mapBtn.style.display = _both ? DisplayStyle.None : DisplayStyle.Flex;
             _mapPic = _mapBtn.Q<Picture>();
             _mapLabel = _mapBtn.Q<Label>("label");
@@ -184,7 +186,7 @@ namespace DeviceForge.Client.Screens
             _tileH = pic + 28;
             _tileW = pic + 28;
             float headW = Layout.Compact ? 66 : Layout.Regular ? 84 : 140;
-            if (Layout.Wide) _tileW = Mathf.Clamp(Mathf.Floor((_builtArea.x - 2 * t.Pad - headW) / MaxTiers()) - _tileGap, _tileW, 140);
+            if (Layout.Wide) _tileW = Mathf.Clamp(Mathf.Floor((_builtArea.x - 2 * t.Pad - headW - 16) / MaxTiers()) - _tileGap, _tileW, 140);
 
             var box = new VisualElement();
             box.name = "research-grid";
@@ -206,6 +208,7 @@ namespace DeviceForge.Client.Screens
             _scroll.AddToClassList("df-scroll");
             _scroll.style.flexGrow = 1; _scroll.style.flexShrink = 1; _scroll.style.minWidth = 0;
             _scroll.horizontalScrollerVisibility = _scroll.verticalScrollerVisibility = Layout.Touch ? ScrollerVisibility.Hidden : ScrollerVisibility.Auto;
+            Slim(_scroll.horizontalScroller);
             _scroll.verticalScroller.valueChanged += v => heads.style.translate = new Translate(0, -v);
             _scroll.RegisterCallback<GeometryChangedEvent>(_ => ScrollToFront());
             box.Add(_scroll);
@@ -244,6 +247,22 @@ namespace DeviceForge.Client.Screens
                 _scroll.contentContainer.Add(row);
             }
             return box;
+        }
+
+        /// <summary>The style sheet only slims vertical scrollers; this one would be a thick white bar.</summary>
+        private static void Slim(Scroller s)
+        {
+            s.style.height = 8;
+            s.style.backgroundColor = Color.clear;
+            Kit.Border(s, Color.clear, 0);
+            var track = s.Q(null, "unity-base-slider__tracker");
+            if (track != null) { track.style.backgroundColor = Color.clear; Kit.Border(track, Color.clear, 0); }
+            var drag = s.Q(null, "unity-base-slider__dragger");
+            if (drag == null) return;
+            drag.style.height = 6;
+            drag.style.backgroundColor = ResearchModel.A(Theme.Text, 0.35f);
+            Kit.Border(drag, Color.clear, 0);
+            Kit.Radius(drag, 3);
         }
 
         /// <summary>The map opens at the steps that can start, with one invented step before them.</summary>
@@ -346,7 +365,14 @@ namespace DeviceForge.Client.Screens
                     foreach (var tile in _tiles)
                         if ((int)tile.Track == key / 16 && (tile.Card || tile.Tier == key % 16)) { tile.Celebrate(delay); delay += 0.1f; }
                 int last = _done[_done.Count - 1];
-                Reward.Pop(_deskCards.Count > 0 ? _deskCards[0] : (VisualElement)_cardRow, ArtKeys.Tier(last / 16, last % 16), "Invented!", Theme.Lime);
+                // over the middle of that track's card, and only once the page has its layout
+                var over = _cardRow[last / 16].Q<Picture>() ?? (VisualElement)_cardRow;
+                Root.schedule.Execute(() =>
+                {
+                    if (over.panel == null) return;
+                    bool seen = over.worldBound.width > 1 && over.worldBound.height > 1;
+                    Reward.Pop(seen ? over : _deskCards.Count > 0 ? _deskCards[0] : (VisualElement)_map, ArtKeys.Tier(last / 16, last % 16), "Invented!", Theme.Lime);
+                }).StartingIn(80);
                 _done.Clear();
                 Sfx.Chime();
             }

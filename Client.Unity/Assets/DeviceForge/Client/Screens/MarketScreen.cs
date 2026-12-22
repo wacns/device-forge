@@ -108,10 +108,10 @@ namespace DeviceForge.Client.Screens
             {
                 // tablets and desktops have room for the buyers and the calendar under the shelf
                 _buyers2 = new VisualElement();
-                _buyers2.style.marginTop = t.Gap * 2;
+                _buyers2.style.marginTop = t.Gap;
                 shelfPane.Add(_buyers2);
                 _soon2 = new VisualElement();
-                _soon2.style.marginTop = t.Gap * 2;
+                _soon2.style.marginTop = t.Gap;
                 shelfPane.Add(_soon2);
             }
             _panes.Add(shelfPane);
@@ -233,6 +233,7 @@ namespace DeviceForge.Client.Screens
             private readonly Label _price, _units;
             private readonly Kit.Bar _bar;
             private readonly Picture _mark;
+            private readonly VisualElement _sales;
 
             public ShelfItem(Product p, float phoneH, float topH, float minW, Color owner, Action tap)
             {
@@ -249,6 +250,7 @@ namespace DeviceForge.Client.Screens
                 top.style.justifyContent = Justify.FlexEnd;
                 var label = Kit.Display(p.Name, Theme.FsSmall, mine ? Theme.Amber : Theme.Text, mine);
                 label.style.whiteSpace = WhiteSpace.NoWrap;
+                label.style.marginBottom = mine ? 10 : 0;   // clear of the aerial
                 label.pickingMode = PickingMode.Ignore;
                 top.Add(label);
                 var stand = new VisualElement();
@@ -282,7 +284,7 @@ namespace DeviceForge.Client.Screens
                 _price.style.marginTop = 3;
                 _price.pickingMode = PickingMode.Ignore;
                 Add(_price);
-                var sales = Kit.Well(4);
+                var sales = _sales = Kit.Well(4);
                 sales.pickingMode = PickingMode.Ignore;
                 sales.style.width = Length.Percent(88); sales.style.maxWidth = 170;
                 sales.style.marginTop = 2;
@@ -302,6 +304,7 @@ namespace DeviceForge.Client.Screens
             {
                 _price.text = Game.Money(p.Price);
                 _units.text = Game.Units(units);
+                SellUi.Show(_sales, top > 1);   // before the first week nobody has sold anything: no row of zeros
                 _bar.SetValue(top > 0 ? units / (float)top : 0);
             }
         }
@@ -310,7 +313,7 @@ namespace DeviceForge.Client.Screens
         {
             var list = new List<Product>(_onShelf);
             list.Sort((a, b) => a.Price != b.Price ? a.Price.CompareTo(b.Price) : a.Id.CompareTo(b.Id));
-            var sb = new System.Text.StringBuilder().Append(_band).Append(':');
+            var sb = new System.Text.StringBuilder().Append(_band).Append(':').Append(G.S.CompanyName).Append(G.S.CompanyColor).Append(':');
             foreach (var p in list) sb.Append(p.Id).Append(',');
             string sig = sb.ToString();
             var area = Shell.ContentSize;
@@ -324,13 +327,15 @@ namespace DeviceForge.Client.Screens
                 if (list.Count == 0) _shelfEmptyPic.Add(Kit.Empty("scenes/empty_sales", "Nobody sells here yet", "Build one", () => Shell.Show(ScreenId.Bench), "icons/nav_bench"));
                 // under the phones: plank, price, bar and units, about 76 u; over them the name
                 float room = Roomy ? Mathf.Min(260, area.y * 0.34f) : area.y - 20 - 48 - Theme.T.Gap - 84;
-                float mineH = Mathf.Clamp(room - 30, 84, 220), rivalH = mineH * 0.78f;
+                float mineH = Mathf.Clamp(room - 40, 84, 240);
+                bool own = list.Exists(x => x.Owner < 0);
+                float rivalH = mineH * (own ? 0.8f : 1f);
                 float minW = Layout.Compact ? 76 : 112;
                 for (int i = 0; i < list.Count; i++)
                 {
                     var p = list[i];
                     int id = p.Id;
-                    var it = new ShelfItem(p, p.Owner < 0 ? mineH : rivalH, mineH + 30, p.Owner < 0 ? minW * 1.35f : minW, OwnerColor(p.Owner), () => TapPhone(id));
+                    var it = new ShelfItem(p, p.Owner < 0 ? mineH : rivalH, mineH + 40, p.Owner < 0 ? minW * 1.35f : minW, OwnerColor(p.Owner), () => TapPhone(id));
                     _items[id] = it;
                     _shelfRow.Add(it);
                     if (_animate) Tween.SlideIn(it, 30, 0.3f, Mathf.Min(0.4f, i * 0.04f));
@@ -414,6 +419,8 @@ namespace DeviceForge.Client.Screens
             for (int i = 0; i < 52; i++) peak = Math.Max(peak, Market.Demand(band, G.S.Week + i));
             var row = HRow(Align.Stretch);
             host.Add(row);
+            bool large = !under && Roomy;   // the tab has the whole screen to itself
+            if (large) row.style.minHeight = Mathf.Min(460, Shell.ContentSize.y * 0.55f);
 
             // ---- how many, and what they pay
             var a = Kit.Card(18);
@@ -447,7 +454,7 @@ namespace DeviceForge.Client.Screens
             var later = Market.Omega(band, fy + 5);
             double big = 0;
             foreach (var x in now) big = Math.Max(big, x);
-            float max = Layout.Compact ? Mathf.Clamp(Shell.ContentSize.y - 230, 48, 76) : 104;
+            float max = Layout.Compact ? Mathf.Min(Mathf.Clamp(Shell.ContentSize.y - 224, 48, 110), (Shell.ContentSize.x - w - 90) / 5) : large ? 170 : 104;
             var axes = HRow(Align.FlexEnd);
             axes.style.justifyContent = Justify.SpaceAround;
             axes.style.flexGrow = 1;

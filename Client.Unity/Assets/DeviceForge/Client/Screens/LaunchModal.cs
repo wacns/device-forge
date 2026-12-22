@@ -17,7 +17,7 @@ namespace DeviceForge.Client.Screens
     /// </summary>
     public static class LaunchModal
     {
-        private const float SheetWidth = 1000;
+        private static float SheetWidth { get { return SellUi.CardW(960); } }
         private static readonly double[] TestWidths = { 1.5, 1.0, 0.6, 0.3 };
 
         [AppInit(10)]
@@ -77,8 +77,8 @@ namespace DeviceForge.Client.Screens
             private int Level { get { return ProductsMath.Focus(_g, _p.Id); } }
 
             // room of the sheet's body
-            private float BodyW { get { return (_shell.IsSheet(SheetWidth) ? Layout.Safe.width - (Layout.Compact ? 0 : 48) : SheetWidth - 24) - 2 * Theme.T.Pad; } }
-            private float BodyH { get { return Layout.Compact ? Layout.Safe.height - Theme.T.SheetHeader - 2 * Theme.T.Pad : Mathf.Min(460, Layout.Safe.height - 230); } }
+            private float BodyW { get { return SellUi.BodyWidth(_shell, SheetWidth); } }
+            private float BodyH { get { return Layout.Compact ? Layout.Safe.height - Theme.T.SheetHeader - 2 * Theme.T.Pad : Mathf.Min(380, Layout.Safe.height - 230); } }
 
             public void Show()
             {
@@ -87,7 +87,7 @@ namespace DeviceForge.Client.Screens
 
                 bool brief = _g.S.Launches == 0;
                 float stageW = Mathf.Clamp(BodyW * 0.32f, 170, 320);
-                var body = SellUi.Flex(true, Align.FlexStart);
+                var body = SellUi.Flex(true, Align.Stretch);
                 body.Add(Stage(stageW, Mathf.Max(200, BodyH)));
                 var right = new VisualElement();
                 right.style.flexGrow = 1; right.style.flexShrink = 1; right.style.flexBasis = 0; right.style.minWidth = 0;
@@ -99,6 +99,7 @@ namespace DeviceForge.Client.Screens
                 foreach (var rp in _g.S.Products)
                     if (rp.Owner >= 0 && _g.OnSale(rp)) _board.Curve.Pins.Add(new ProductPriceCurve.Pin { Price = rp.Price, Color = Theme.OwnerColor(rp.Owner, 0), Name = rp.Name });
                 _board.OnPrice = v => { _price = v; UpdateAll(false); };
+                _board.style.flexGrow = 1;
                 right.Add(_board);
 
                 _tiles = SellUi.Flex(true, Align.Stretch);
@@ -146,7 +147,7 @@ namespace DeviceForge.Client.Screens
                 var tags = Lesson.PriceTags(_g, _p.Id);
                 _price = tags[1];
                 float stageW = Mathf.Clamp(BodyW * 0.28f, 150, 280);
-                var body = SellUi.Flex(true, Align.FlexStart);
+                var body = SellUi.Flex(true, Layout.Compact ? Align.FlexStart : Align.Stretch);   // on a phone Pip stands under the crowd
                 body.Add(Stage(stageW, Mathf.Max(200, BodyH)));
                 _board = new SellPriceBoard(_price, Math.Min(_pMin, tags[0]), Math.Max(_pMax, tags[2]), _bench.UnitCost, BodyW - stageW - Theme.T.Gap, -1, tags);
                 _board.style.flexGrow = 1; _board.style.flexShrink = 1; _board.style.flexBasis = 0; _board.style.minWidth = 0; _board.style.marginLeft = Theme.T.Gap;
@@ -372,7 +373,7 @@ namespace DeviceForge.Client.Screens
                     var col = new VisualElement();
                     col.Add(row);
                     col.Add(Foot("New people each week, for 4 weeks", "A bigger stage adds more new people to the ones who know the phone, each week for the first 4 weeks, on top of ads. It is paid when you press LAUNCH."));
-                    sheet = _shell.OpenSheet("Stage", col, 900, true);
+                    sheet = _shell.OpenSheet("Stage", col, SellUi.CardW(900), true);
                 }
             }
 
@@ -421,7 +422,7 @@ namespace DeviceForge.Client.Screens
                     var col = new VisualElement();
                     col.Add(row);
                     col.Add(Foot("More people, better guess", "They say what score the phone may get. ± is how far off they can be. You pay now, whatever you decide. The real review comes in launch week."));
-                    sheet = _shell.OpenSheet("Test", col, 760, true);
+                    sheet = _shell.OpenSheet("Test", col, SellUi.CardW(760), true);
                 }
                 Intro.Show("i_test");
             }

@@ -130,7 +130,9 @@ namespace DeviceForge.Client.Tutorial
         {
             float w = _pic.resolvedStyle.width, h = _pic.resolvedStyle.height;
             if (float.IsNaN(w) || w < 1) w = h = Layout.Compact ? 72 : 88;
-            bool mirror = tip.x + w * (1 - TipX) > layout.width - 4;   // the palm would leave the screen: use the other hand
+            bool low = tip.y + h * 0.8f > Layout.Safe.yMax;   // near the bottom edge the hand comes in from the side
+            bool mirror = tip.x + w * (low ? 1.05f : 1 - TipX) > layout.width - 4;   // the palm would leave the screen: use the other hand
+            _pic.style.rotate = new Rotate(new Angle(low ? (mirror ? 65 : -65) : 0));
             _pic.style.left = tip.x - w * TipX;
             _pic.style.top = tip.y - h * TipY;
             _pic.style.scale = new Scale(new Vector3(mirror ? -scale : scale, scale, 1));   // around the fingertip

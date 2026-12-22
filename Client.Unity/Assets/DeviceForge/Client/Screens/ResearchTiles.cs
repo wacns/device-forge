@@ -76,7 +76,7 @@ namespace DeviceForge.Client.Screens
             _gain = new VisualElement();
             _gain.style.marginTop = 4;
             _gain.style.flexShrink = 0;
-            if (card) { Add(_name); Add(_gain); Add(Kit.Spacer()); }
+            if (card) { Add(Kit.Spacer()); Add(_name); Add(_gain); Add(Kit.Spacer()); }
 
             _bar = new Kit.Bar(Theme.Teal, card ? 10 : 6);
             _bar.style.alignSelf = Align.Stretch;
@@ -191,7 +191,7 @@ namespace DeviceForge.Client.Screens
                 var c = ArtKeys.TrackColor(Track);
                 if (State == TileState.Owned) Kit.PaintGradient(this, c, Color.Lerp(c, Color.black, 0.3f));
                 else style.backgroundImage = StyleKeyword.None;
-                style.backgroundColor = State == TileState.Owned ? c : locked ? ResearchModel.A(Theme.Well, 0.55f) : Theme.W.CardLight;
+                style.backgroundColor = State == TileState.Owned ? c : locked ? ResearchModel.A(Theme.Well, 0.85f) : Theme.W.CardLight;
                 _footPic.style.display = State == TileState.Owned ? DisplayStyle.None : DisplayStyle.Flex;
             }
             Edge();

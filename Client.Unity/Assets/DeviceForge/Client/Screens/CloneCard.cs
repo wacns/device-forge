@@ -16,7 +16,7 @@ namespace DeviceForge.Client.Screens
     /// </summary>
     public static class CloneCard
     {
-        private const float CardWidth = 860;
+        private static float CardWidth { get { return SellUi.CardW(860); } }
 
         [AppInit]
         private static void Init(Shell shell)
@@ -108,7 +108,7 @@ namespace DeviceForge.Client.Screens
             var name = Kit.Display(p.Name, Theme.FsBig, Theme.Text, true);
             name.style.whiteSpace = WhiteSpace.NoWrap;
             tile.Add(name);
-            tile.Add(SellUi.Phone(p.Design, h - 92));   // the real two bodies: they are meant to look alike
+            tile.Add(SellUi.Phone(p.Design, h - 112));   // the real two bodies: they are meant to look alike
             var price = new Kit.StatPill("icons/stat_price", Game.Money(p.Price), null, true, -1, Theme.FsBig);
             tile.Add(price);
             var who = mine ? (VisualElement)Kit.Pic("icons/star", 40) : Kit.Portrait(ArtKeys.Boss(p.Owner), 64, col, ArtKeys.Emblem(p.Owner));

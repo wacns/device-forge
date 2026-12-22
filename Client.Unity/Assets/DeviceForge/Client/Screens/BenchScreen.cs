@@ -144,7 +144,7 @@ namespace DeviceForge.Client.Screens
             _board?.CancelDrag();
             ShowFloat(Vector2.zero, null, false, false);
             var pv = GameApp.I != null ? GameApp.I.Preview : null;
-            if (pv != null) pv.XRay = false;
+            if (pv != null) { pv.XRay = false; pv.Spin = true; }
         }
 
         public override void Refresh()
@@ -186,7 +186,7 @@ namespace DeviceForge.Client.Screens
             foreach (var p in new[] { _bodyControls, _screenControls, _priceRow }) p?.SetEnabled(on && !_locked);
             Kit.BenchEnable(_btnAuto, on && !_locked);
             _btnBuild.SetEnabled(on);
-            _star.style.visibility = on ? Visibility.Visible : Visibility.Hidden;
+            _star.style.visibility = on ? new StyleEnum<Visibility>(StyleKeyword.Null) : new StyleEnum<Visibility>(Visibility.Hidden);   // never Visible: it would show through a full-screen sheet, which hides the shell
             _name.SetEnabled(on);
             Kit.BenchEnable(_btnMore, on);
             Kit.BenchEnable(_btnCopy, on);
@@ -446,6 +446,7 @@ namespace DeviceForge.Client.Screens
                 var c = new VisualElement();
                 c.AddToClassList("df-card");
                 c.EnableInClassList("df-card--selected", _d == d);
+                if (_d != d) { c.style.backgroundColor = Theme.Raised2; Kit.Border(c, Theme.Raised2, 3); }
                 c.style.width = Length.Percent(_frame == Frame.Wide ? 47 : 31);
                 c.style.marginRight = Length.Percent(2);
                 c.style.marginBottom = 8;
@@ -737,6 +738,9 @@ namespace DeviceForge.Client.Screens
                 }
                 _previewDirty = false;
             }
+            // the phone looks at the player; a drag turns it (a dark back that turns by itself says nothing)
+            var turn = GameApp.I != null ? GameApp.I.Preview : null;
+            if (turn != null && turn.Spin && Shell != null && !Shell.ModalOpen) turn.FaceFront(0.5f, true);
             HandleKeys();
         }
 

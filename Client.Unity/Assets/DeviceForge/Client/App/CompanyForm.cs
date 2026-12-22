@@ -118,7 +118,7 @@ namespace DeviceForge.Client.App
             sw.style.flexDirection = FlexDirection.Row;
             sw.style.flexWrap = Wrap.Wrap;
             sw.style.marginTop = 8; sw.style.marginBottom = 4;
-            sw.style.width = 6 * 50;   // two even rows of six
+            sw.style.width = 6 * 50 + 4;   // two even rows of six
             for (int i = 0; i < Theme.CompanyHex.Length; i++)
             {
                 int idx = i;

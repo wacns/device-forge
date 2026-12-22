@@ -53,7 +53,7 @@ namespace DeviceForge.Client.Screens
         {
             var p = P;
             if (p == null) return;
-            string sig = p.Stage + "|" + p.LaunchCommitted + "|" + (p.Batches.Count > 0) + "|" + (p.Stock > 0) + "|" + (p.Review != null) + "|" + p.Name;
+            string sig = p.Stage + "|" + p.LaunchCommitted + "|" + (p.Batches.Count > 0) + "|" + (p.Stock > 0) + "|" + (p.Review != null) + "|" + p.Name + "|" + G.S.CompanyName + "|" + G.S.CompanyColor;
             if (sig != _sig) { _sig = sig; using (Theme.Use(World.Products)) Build(p); }
             Update(p);
         }
@@ -334,7 +334,7 @@ namespace DeviceForge.Client.Screens
                 var row = SellUi.Flex(true, Align.Stretch);
                 Kit.PicCard Tile(string id, string key, string title, string line, Action tap)
                 {
-                    var c = new Kit.PicCard(key, title, line, () => { close(); tap(); });
+                    var c = new Kit.PicCard(key, title, line, () => { close(); tap(); }, false, Layout.Compact ? Mathf.Clamp(Layout.Safe.height - 210, 88, 140) : 112);
                     c.name = id;
                     c.style.flexGrow = 1; c.style.flexBasis = 0; c.style.minWidth = 0;
                     if (row.childCount > 0) c.style.marginLeft = Theme.T.Gap;
@@ -372,10 +372,10 @@ namespace DeviceForge.Client.Screens
             {
                 var t = Theme.T;
                 double min = Math.Max(5, Math.Floor(p.Price * 0.5 / 5) * 5), max = Math.Max(20, Math.Ceiling(p.Price * 1.6 / 5) * 5);
-                float bodyW = (_shell.IsSheet(900) ? Layout.Safe.width - (Layout.Compact ? 0 : 48) : 876) - 2 * t.Pad;
+                float bodyW = SellUi.BodyWidth(_shell, SellUi.CardW(900));
                 float tileW = Mathf.Clamp(bodyW * 0.26f, 130, 230);
                 float h = Layout.Compact ? Layout.Safe.height - t.SheetHeader - 2 * t.Pad : 320;
-                var body = SellUi.Flex(true, Align.FlexStart);
+                var body = SellUi.Flex(true, Align.Stretch);
                 body.Add(SellUi.PhoneTile(p.Design, tileW, h, Theme.Company(g.S.CompanyColor)));
                 var right = new VisualElement();
                 right.style.flexGrow = 1; right.style.flexShrink = 1; right.style.flexBasis = 0; right.style.minWidth = 0;
@@ -383,6 +383,7 @@ namespace DeviceForge.Client.Screens
                 body.Add(right);
                 var board = new SellPriceBoard(Math.Max(1, Math.Round(p.Price)), min, max, p.UnitCost, bodyW - tileW - t.Gap, p.Price, null,
                     () => "How many would buy each week at a price, against today's phones. You get 75% of the price; each phone costs " + Game.Money(p.UnitCost) + ". A new price starts next week. It stays with the " + Defs.BandNames[p.Band] + " phones.");
+                board.style.flexGrow = 1;
                 right.Add(board);
                 var note = SellUi.Verdict("icons/state_ok", "", Theme.FsSmall);
                 note.style.marginTop = t.Gap;
@@ -405,7 +406,7 @@ namespace DeviceForge.Client.Screens
                     Session.Changed();
                     _shell.Toast(p.Name + " now costs " + Game.Money(v), Theme.Amber, "icons/stat_price");
                 }, Kit.BtnKind.Primary);
-                card = _shell.OpenSheet("Price", body, 900, true, set);
+                card = _shell.OpenSheet("Price", body, SellUi.CardW(900), true, set);
                 SellUi.Name(set, "price-set");
             }
         }
@@ -420,7 +421,7 @@ namespace DeviceForge.Client.Screens
             if (each < 0) { key = "icons/state_bad"; text = "You lose money on every phone"; }
             else if (big && !off && soon) { key = "icons/fx_loyalty"; text = "Too big a cut again: fans get angry"; }
             else if (big && !off) { key = "icons/state_warn"; text = "Big cut: wait 8 weeks before another"; }
-            note.style.visibility = key == null ? Visibility.Hidden : Visibility.Visible;
+            SellUi.Show(note, key != null);
             if (key != null) SellUi.SetVerdict(note, key, text);
         }
 
@@ -498,7 +499,7 @@ namespace DeviceForge.Client.Screens
                     Batch next = null;
                     foreach (var b in p.Batches) if (next == null || b.ArrivalWeek < next.ArrivalWeek) next = b;
                     int w = Math.Max(0, next.ArrivalWeek - g.S.Week);
-                    _vanText.text = Game.Units(next.Units) + (w <= 0 ? " this week" : " in " + SellUi.Weeks(w)) + (p.Batches.Count > 1 ? "  +" + (p.Batches.Count - 1) : "");
+                    _vanText.text = Game.Units(next.Units) + (w <= 0 ? " this week" : " in " + SellUi.Weeks(w)) + (p.Batches.Count > 1 ? ", then " + (p.Batches.Count - 1) + " more" : "");
                 }
             }
             if (_build != null)

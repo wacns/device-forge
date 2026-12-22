@@ -33,7 +33,7 @@ namespace DeviceForge.Client
                 + "rev_pocket_happy seat_empty" },
             { "research", "assembly_t1 assembly_t2 assembly_t3 assembly_t4 assembly_t5 batch_large batch_medium batch_small bay_busy bay_done bay_idle expo_large expo_none "
                 + "expo_small facility_1 facility_2 facility_3 facility_4 facility_5 focus_free focus_panel focus_study focus_trial future_assembly future_cells "
-                + "future_display future_process future_radio future_silicon lab_level_1 lab_level_2 lab_level_3 lab_level_4 lab_level_5 lab_level_6 loan_investor "
+                + "future_display future_process future_radio future_silicon lab_level_1 lab_level_2 lab_level_3 lab_level_4 lab_level_5 lab_level_6 ledger loan_investor "
                 + "loan_large loan_medium loan_small market_billboards market_flyers market_none market_posters overdraft process_t1 process_t2 process_t3 process_t4 "
                 + "surcharge track_assembly track_cells track_display track_process track_radio track_silicon venue_arena venue_booth venue_garage venue_hall venue_none" },
             { "scenes", "bg_bench bg_company bg_deals bg_market bg_money bg_products bg_research bg_sheet card_badchargers card_cellsale card_coldtest card_colourtalk "

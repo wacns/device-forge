@@ -1526,6 +1526,8 @@ namespace DeviceForge.Client.App
             _modals.Add(card);
             _modalWorld[card] = Theme.W;
             Theme.W.ApplyTo(overlay);
+            // a phone sheet fills the screen: a toast from before would lie over its header (errors raised in it still show)
+            if (Layout.Compact) ToastLayer.Clear();
             if (!dismissable) _undismissable.Add(card);
             SyncWorld();
             Kit.CloseTip();
@@ -1552,7 +1554,7 @@ namespace DeviceForge.Client.App
             for (int i = 0; i < _modals.Count; i++)
             {
                 var o = _modals[i].userData as VisualElement;
-                if (o != null) o.style.visibility = i < cover ? Visibility.Hidden : Visibility.Visible;
+                if (o != null) Cover(o, i < cover);
             }
             var page = cover >= 0 ? _modals[cover] : null;
             if (page == null || page != _scrimFor)
@@ -1570,7 +1572,15 @@ namespace DeviceForge.Client.App
             }
             // phones: a full-screen sheet or set piece covers everything, so do not draw the lab or the screen behind it.
             // Visibility, not display: the layout and the scroll positions stay as they were.
-            if (_frame != null) _frame.style.visibility = _opaque.Count > 0 ? Visibility.Hidden : Visibility.Visible;
+            if (_frame != null) Cover(_frame, _opaque.Count > 0);
+        }
+
+        /// <summary>Hides what a full page covers. The opacity too: a child that sets its own visibility would shine through.</summary>
+        private static void Cover(VisualElement e, bool covered)
+        {
+            bool was = e.style.visibility == Visibility.Hidden;
+            e.style.visibility = covered ? Visibility.Hidden : Visibility.Visible;
+            if (covered) e.style.opacity = 0; else if (was) e.style.opacity = 1;
         }
 
         public void CloseModal(VisualElement card)

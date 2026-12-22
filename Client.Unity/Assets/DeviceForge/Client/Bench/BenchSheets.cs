@@ -85,7 +85,7 @@ namespace DeviceForge.Client.Screens
                 if (Defs.Tier(track, max + 1) != null)
                 {
                     var next = VersionCard(track, max + 1, () => { close(); Shell.Show(ScreenId.Research); });
-                    next.SetLock("icons/nav_research");
+                    next.SetLock("icons/nav_research", "Invent");
                     row.Add(next);
                 }
                 body.Add(row);

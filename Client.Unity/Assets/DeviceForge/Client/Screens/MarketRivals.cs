@@ -81,10 +81,11 @@ namespace DeviceForge.Client.Screens
             card.style.flexGrow = 1; card.style.flexShrink = 1; card.style.flexBasis = 0; card.style.minWidth = 0;
             card.style.alignItems = Align.Center;
             card.style.justifyContent = Justify.SpaceBetween;
-            if (Layout.Compact) card.style.minHeight = Mathf.Clamp(Shell.ContentSize.y - 78, 190, 280);
+            if (Layout.Compact) card.style.minHeight = Mathf.Clamp(Shell.ContentSize.y - 92, 190, 280);
+            else if (Roomy) card.style.minHeight = Mathf.Min(460, Shell.ContentSize.y * 0.55f);
             Kit.Click(card, () => OpenRival(i));
 
-            card.Add(Kit.Portrait(ArtKeys.Boss(i, Fighting(i)), Layout.Compact ? 88 : 150, col, ArtKeys.Emblem(i)));
+            card.Add(Kit.Portrait(ArtKeys.Boss(i, Fighting(i)), Layout.Compact ? Mathf.Clamp(Shell.ContentSize.y - 218, 84, 118) : Roomy ? 220 : 150, col, ArtKeys.Emblem(i)));
             var name = Kit.Display(ShortName(i), Theme.FsBig, Theme.Text, true);
             name.style.marginTop = 4;
             name.pickingMode = PickingMode.Ignore;
@@ -294,7 +295,7 @@ namespace DeviceForge.Client.Screens
                     if (td.Year == y + 1)
                         list.Add(new SoonItem
                         {
-                            Weeks = WeeksUntilYear(td.Year, wk), Pic = ArtKeys.Tier(tr.Id, td.Tier), Title = td.Name, Line = "New to research",
+                            Weeks = WeeksUntilYear(td.Year, wk), Pic = ArtKeys.Tier(tr.Id, td.Tier), Title = ResearchModel.PlainName(tr.Id, td.Tier), Line = "New to research",
                             Why = tr.Name + " step " + td.Tier + ", " + td.Name + ": " + td.Effect + ". Open to research from January " + td.Year + ". Rivals follow half a year to a year and a half later.",
                         });
             // the season
@@ -312,11 +313,11 @@ namespace DeviceForge.Client.Screens
             string sig = sb.ToString();
             if (sig == _soonSig) return;
             _soonSig = sig;
-            FillSoon(_soon, list, need);
-            if (_soon2 != null) FillSoon(_soon2, list, need);
+            FillSoon(_soon, list, need, false);
+            if (_soon2 != null) FillSoon(_soon2, list, need, true);
         }
 
-        private void FillSoon(VisualElement host, List<SoonItem> list, List<string> need)
+        private void FillSoon(VisualElement host, List<SoonItem> list, List<string> need, bool under)
         {
             var t = Theme.T;
             host.Clear();
@@ -328,7 +329,11 @@ namespace DeviceForge.Client.Screens
             row.style.flexDirection = FlexDirection.Row;
             row.style.minWidth = Length.Percent(100);
             host.Add(sc);
-            float w = Layout.Compact ? 132 : 190;
+            // the whole width when it fits, a row to swipe when it does not
+            var area = Shell.ContentSize;
+            bool large = !under && Roomy;
+            float w = Mathf.Clamp((area.x - 2 * t.Pad - 8) / Mathf.Max(1, list.Count), Layout.Compact ? 132 : 190, Layout.Compact ? 200 : 300);
+            float pic = Layout.Compact ? Mathf.Clamp(area.y - 224 - (need.Count > 0 ? 44 : 0), 64, 112) : large ? 160 : t.CardPic;
             for (int i = 0; i < list.Count; i++)
             {
                 var x = list[i];
@@ -349,7 +354,8 @@ namespace DeviceForge.Client.Screens
                 line.Add(bar);
                 line.Add(Kit.Dot(x.Bad ? Theme.Red : Theme.Accent, 16));
                 c.Add(line);
-                var card = new Kit.PicCard(x.Pic, x.Title, x.Line, null, false, t.CardPic);
+                var card = new Kit.PicCard(x.Pic, x.Title, x.Line, null, false, pic);
+                card.style.justifyContent = Justify.Center;
                 card.style.alignSelf = Align.Stretch;
                 card.style.flexGrow = 1;
                 card.style.marginLeft = card.style.marginRight = t.GapS;

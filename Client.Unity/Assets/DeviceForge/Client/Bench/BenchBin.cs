@@ -106,7 +106,7 @@ namespace DeviceForge.Client.Screens
             t.Art.style.alignItems = Align.Center;
             t.Art.style.justifyContent = Justify.Center;
             Kit.PaintGradient(t.Art, c, new Color(c.r * 0.6f, c.g * 0.6f, c.b * 0.6f));
-            t.Pic = Kit.Pic(i == Battery ? ArtKeys.Cells(1) : ArtKeys.Part((PartKind)i, 1), _row ? Theme.T.TilePic : 52);
+            t.Pic = Kit.Pic(i == Battery ? ArtKeys.Cells(1) : ArtKeys.Part((PartKind)i, 1), _row ? (Layout.Wide ? 92 : 78) : 52);
             t.Art.Add(t.Pic);
             root.Add(t.Art);
 
@@ -117,8 +117,8 @@ namespace DeviceForge.Client.Screens
             t.Words.style.justifyContent = _row ? Justify.SpaceBetween : Justify.Center;
             t.Words.style.paddingLeft = t.Words.style.paddingRight = _row ? 8 : 2;
             t.Words.style.height = _row ? 26 : 32;
-            t.Name = Kit.Display(i == Battery ? "Battery" : BenchModel.PartName[i], Theme.FsTiny, Theme.Text, true);
-            t.Price = Kit.Display("", Theme.FsTiny, Theme.TextDim);
+            t.Name = Kit.Display(i == Battery ? "Battery" : BenchModel.PartName[i], _row ? Theme.FsSmall : Theme.FsTiny, Theme.Text, true);
+            t.Price = Kit.Display("", _row ? Theme.FsSmall : Theme.FsTiny, Theme.TextDim);
             foreach (var l in new[] { t.Name, t.Price })
             {
                 l.pickingMode = PickingMode.Ignore;

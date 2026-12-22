@@ -45,8 +45,8 @@ namespace DeviceForge.Client.UI
             }
         }
 
-        /// <summary>A picture with one or two words pops over an element, rises a little and fades.</summary>
-        public static void Pop(VisualElement anchor, string key, string text = null, Color? color = null, float size = 40)
+        /// <summary>A picture with one or two words pops over an element, rises a little and fades. inside: just under its top edge instead of over it.</summary>
+        public static void Pop(VisualElement anchor, string key, string text = null, Color? color = null, float size = 40, bool inside = false)
         {
             if (Layer == null || Layer.panel == null || anchor == null || anchor.panel == null) return;
             var pill = new VisualElement();
@@ -76,7 +76,7 @@ namespace DeviceForge.Client.UI
                 placed = true;
                 float w = pill.layout.width, h = pill.layout.height, lw = Layer.layout.width, lh = Layer.layout.height;
                 pill.style.left = Mathf.Clamp(at.x - w / 2, 4, Mathf.Max(4, lw - w - 4));
-                pill.style.top = Mathf.Clamp(at.y - h * 0.6f, 4, Mathf.Max(4, lh - h - 4));
+                pill.style.top = Mathf.Clamp(inside ? at.y + 24 : at.y - h * 0.6f, 4, Mathf.Max(4, lh - h - 4));
             });
             float life = 0.9f;
             bool still = Tween.ReduceMotion;

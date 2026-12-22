@@ -92,12 +92,11 @@ namespace DeviceForge.Client.Screens
 
             // the newest tier the design uses (for innovation lines)
             int bestTier = 1;
-            string[] partWord = { "chip", "", "radio", "display", "battery" };
             foreach (var t in new[] { TrackId.Silicon, TrackId.Radio, TrackId.Display, TrackId.Cells })
             {
                 int tier = t == TrackId.Silicon ? p.Design.SocTier : t == TrackId.Radio ? p.Design.RadioTier : t == TrackId.Display ? p.Design.DisplayTier : p.Design.CellsTier;
                 var td = Defs.Tier(t, tier);
-                if (td != null && tier > 1 && tier >= bestTier) { bestTier = tier; f.FirstTier = td.Name + " " + partWord[(int)t]; }
+                if (td != null && tier > 1 && tier >= bestTier) { bestTier = tier; f.FirstTier = t == TrackId.Silicon ? td.Name + " chip" : ResearchModel.PlainName(t, tier).ToLowerInvariant() + (t == TrackId.Cells && tier > 2 ? " battery" : ""); }
             }
 
             if (rv.Cooldown < 0) f.WeeksSinceSameBand = Math.Round(26 * (1 + rv.Cooldown / 0.75));
@@ -337,10 +336,10 @@ namespace DeviceForge.Client.Screens
             }
 
             // 2. one tier up on a part track (only tiers that exist and are dated by now)
-            AddTier(list, b0, baseR, TrackId.Display, d => d.DisplayTier, (d, v) => d.DisplayTier = v, "display");
-            AddTier(list, b0, baseR, TrackId.Silicon, d => d.SocTier, (d, v) => d.SocTier = v, "chip");
-            AddTier(list, b0, baseR, TrackId.Radio, d => d.RadioTier, (d, v) => d.RadioTier = v, "radio");
-            AddTier(list, b0, baseR, TrackId.Cells, d => d.CellsTier, (d, v) => d.CellsTier = v, "battery");
+            AddTier(list, b0, baseR, TrackId.Display, d => d.DisplayTier, (d, v) => d.DisplayTier = v);
+            AddTier(list, b0, baseR, TrackId.Silicon, d => d.SocTier, (d, v) => d.SocTier = v);
+            AddTier(list, b0, baseR, TrackId.Radio, d => d.RadioTier, (d, v) => d.RadioTier = v);
+            AddTier(list, b0, baseR, TrackId.Cells, d => d.CellsTier, (d, v) => d.CellsTier = v);
 
             // 3. full clock speed
             if (P.Design.Clock < Defs.MaxClock - 0.01) AddDesign(list, b0, baseR, d => d.Clock = Defs.MaxClock, "Clock at 100%", "The chip run at full clock: more speed, more heat and power use.", "clock", false, "Full speed", "parts/clock_fast");
@@ -396,14 +395,15 @@ namespace DeviceForge.Client.Screens
             return list;
         }
 
-        private void AddTier(List<Counterfactual> list, BenchResult b0, double baseR, TrackId track, Func<Design, int> get, Action<Design, int> set, string word)
+        private void AddTier(List<Counterfactual> list, BenchResult b0, double baseR, TrackId track, Func<Design, int> get, Action<Design, int> set)
         {
             int cur = get(P.Design);
             var td = Defs.Tier(track, cur + 1);
             if (td == null || td.Year > G.Year) return;
             bool researched = G.S.Tiers[(int)track] >= cur + 1;
-            string label = td.Name + " " + word + (researched ? "" : " (needs research)");
-            AddDesign(list, b0, baseR, d => set(d, cur + 1), label, "One " + Defs.Track(track).Name + " tier up: " + td.Effect + "." + (researched ? "" : " Not researched yet."), null, !researched, td.Name + " " + word, DeviceForge.Client.UI.ArtKeys.Tier(track, cur + 1));
+            string plain = ResearchModel.PlainName(track, cur + 1);
+            string label = plain + (researched ? "" : " (needs research)");
+            AddDesign(list, b0, baseR, d => set(d, cur + 1), label, "The next " + ResearchModel.PlainTrack(track).ToLowerInvariant() + ", " + td.Name + ": " + td.Effect + "." + (researched ? "" : " Not researched yet."), null, !researched, plain, DeviceForge.Client.UI.ArtKeys.Tier(track, cur + 1));
         }
 
         private void AddDesign(List<Counterfactual> list, BenchResult b0, double baseR, Action<Design> change, string label, string why, string family = null, bool needsResearch = false, string brief = null, string picture = null)

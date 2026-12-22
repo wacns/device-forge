@@ -200,7 +200,8 @@ namespace DeviceForge.Client.Screens
             if (G == null || _team == null) return;
             var s = G.S;
             _mood.Set(MoodWord());
-            _mood.SetColor(MoraleEff < 0.9 ? Theme.Warn : MoraleEff > 1.02 ? Theme.Lime : Theme.Text);
+            _mood.Picture.style.opacity = MoraleEff < 0.98 ? 0.5f : 1;
+            _mood.SetColor(MoraleEff < 0.98 ? Theme.Warn : MoraleEff > 1.02 ? Theme.Lime : Theme.Text);
             _rp.Set("+" + G.RpPerWeek().ToString("0.0") + (_narrow ? "" : " / wk"));
             _pay.Set("−" + Game.Money(G.WeeklyPayroll()) + " / wk");
 
@@ -209,7 +210,7 @@ namespace DeviceForge.Client.Screens
             foreach (var l in s.Candidates) cands += l.Seat + l.Name + ";";
             string frozen = G.BelowFloor ? "!" : "";
             string why;
-            Rebuild(ref _teamSig, s.Engineers + "|" + s.Facility + "|" + s.LabLevel + "|" + MoraleEff.ToString("0.00") + "|" + G.Year + leads + frozen, BuildTeam);
+            Rebuild(ref _teamSig, s.Engineers + "|" + s.Facility + "|" + s.LabLevel + "|" + MoraleEff.ToString("0.00") + "|" + s.Skill.ToString("0.0") + "|" + G.Year + leads + frozen, BuildTeam);
             Rebuild(ref _leadSig, leads + "|" + s.Facility, BuildLeads);
             Rebuild(ref _hireSig, leads + cands + frozen, BuildHire);
             Rebuild(ref _houseSig, s.Facility + "|" + G.CanUpgradeFacility(out why) + "|" + (s.Life.Revenue >= 1e6), BuildHouse);
@@ -231,8 +232,8 @@ namespace DeviceForge.Client.Screens
 
         // ---------------------------------------------------------------- the team
 
-        private float FaceSize { get { return Layout.Compact ? (_narrow ? 60 : _builtArea.y > 325 ? 78 : 66) : Theme.T.CardPic; } }
-        private float LeadsW { get { return 2 * (FaceSize + 26) + 2 * Theme.T.CardPad + 4; } }
+        private float FaceSize { get { return Layout.Compact ? (_narrow ? 60 : _builtArea.y > 325 ? (_builtArea.x > 740 ? 86 : 78) : 66) : Theme.T.CardPic; } }
+        private float LeadsW { get { return 2 * (FaceSize + (Layout.Compact ? 14 : 26)) + 2 * Theme.T.CardPad + 4; } }
 
         private static VisualElement Face(VisualElement picture, string label, bool dim = false)
         {
@@ -269,7 +270,7 @@ namespace DeviceForge.Client.Screens
             for (int i = 0; i < shown; i++)
             {
                 bool rest = more && i == shown - 1;   // the last face stands for everyone who does not fit
-                var f = Face(Kit.Portrait(i % 2 == 0 ? "people/engineer_1" : "people/engineer_2", size), rest ? "+" + (e - shown + 1) : "");
+                var f = Face(Kit.Portrait(i % 2 == 0 ? "people/engineer_1" : "people/engineer_2", size), rest ? "+" + (e - shown + 1) : _narrow ? "" : "Engineer");
                 Kit.Tip(f, () => e + " engineers, skill " + G.S.Skill.ToString("0.0") + " of 10. Each earns about " + Game.Money(PayAt(e) / Math.Max(1, e)) + " a week.");
                 add(f);
             }
@@ -291,8 +292,11 @@ namespace DeviceForge.Client.Screens
                 if (next) { f.name = "hire-engineer"; Kit.Click(f, () => Step(1)); f.SetEnabled(!G.BelowFloor); }
                 add(f);
             }
+            bool roomy = Layout.Compact && _builtArea.y > 325;
+            if (roomy) _team.Add(Kit.Spacer());
             _team.Add(row);
             _team.Add(Kit.Spacer());
+            if (roomy) { _team.Add(SkillRow()); _team.Add(Kit.Spacer()); }
 
             // [−] 2 of 4 [+], and what the next one brings and costs
             var line = Row();
@@ -320,7 +324,24 @@ namespace DeviceForge.Client.Screens
                 line.Add(Chip("icons/cash", "−" + Game.Money(PayAt(e + 1) - PayAt(e)) + " / wk", Theme.Warn));
             }
             else line.Add(Chip(ArtKeys.Facility(G.S.Facility), "Full house", Theme.Warn));
+            if (_page) { line.Add(Kit.Spacer()); line.Add(SkillRow()); }
             _team.Add(line);
+        }
+
+        /// <summary>How good the engineers are, in stars.</summary>
+        private VisualElement SkillRow()
+        {
+            var r = Row();
+            r.style.minHeight = Theme.T.MinTarget;
+            r.style.alignSelf = Align.FlexStart;
+            r.style.flexShrink = 0;
+            r.Add(Kit.Pic("icons/fx_skill", 28));
+            var l = Kit.Display("Skill", Theme.Fs, Theme.Text, true);
+            l.style.marginLeft = 6; l.style.marginRight = 8;
+            r.Add(l);
+            r.Add(Kit.PicRow("icons/star", (float)G.S.Skill / 2f, 5, 24, 1));
+            Kit.Tip(r, () => "Your engineers have skill " + G.S.Skill.ToString("0.0") + " of 10. More skill makes more research points.");
+            return r;
         }
 
         private static VisualElement Chip(string key, string text, Color c)
@@ -385,6 +406,7 @@ namespace DeviceForge.Client.Screens
                 Kit.Click(f, () => { if (G.LeadIn(seat) != null) OpenLead(seat); else OpenPicker(seat); });
                 row.Add(f);
             }
+            if (Layout.Compact && _builtArea.y > 325) _leads.Add(Kit.Spacer());
             _leads.Add(row);
             _leads.Add(Kit.Spacer());
             var all = Kit.ActionButton("All seats", null, OpenSeats);
@@ -713,12 +735,14 @@ namespace DeviceForge.Client.Screens
             _lab.style.width = w;
             float inner = w - 2 * t.CardPad;
             int perRow = cap <= 4 ? (Layout.Compact ? 2 : 4) : cap <= 6 ? 3 : 6;
-            float pic = Mathf.Clamp(Mathf.Floor(inner / perRow) - 12, 36, Layout.Compact ? (_builtArea.y < 325 ? 56 : cap <= 4 ? 70 : 62) : t.CardPic);
+            float pic = Mathf.Clamp(Mathf.Floor(inner / perRow) - 12, 36, Layout.Compact ? (cap <= 4 ? Mathf.Clamp((_builtArea.y - 159) / 2 - 10, 50, 74) : _builtArea.y < 325 ? 56 : 62) : t.CardPic);
 
             var shelf = new VisualElement();
             shelf.style.flexDirection = FlexDirection.Row;
             shelf.style.flexWrap = Wrap.Wrap;
             shelf.style.justifyContent = Justify.Center;
+            shelf.style.alignSelf = Align.Center;
+            shelf.style.maxWidth = perRow * (pic + 12) + 2;    // full rows, no single one left over
             for (int i = 1; i <= cap; i++)
             {
                 bool own = i <= lvl, next = i == lvl + 1;
@@ -732,7 +756,7 @@ namespace DeviceForge.Client.Screens
                 cell.style.backgroundColor = ArtKeys.LabLevelGold(i) ? ArtKeys.Money : own || next ? Theme.W.CardLight : Theme.Well;
                 if (next) Kit.Border(cell, Theme.W.Accent, 3);
                 var p = Kit.Pic(ArtKeys.LabLevel(i), pic - 4);
-                p.style.opacity = own ? 1 : next ? 0.8f : 0.35f;
+                p.style.opacity = own ? 1 : next ? 0.8f : 0.5f;
                 cell.Add(p);
                 if (!next)
                 {

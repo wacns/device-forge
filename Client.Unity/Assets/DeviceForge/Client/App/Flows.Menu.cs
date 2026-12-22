@@ -36,13 +36,14 @@ namespace DeviceForge.Client.App
                 tile("icons/trophy_device", "Best phones", () => go(TitleScreen.OpenShelf));
 
                 bool wide = !Layout.Compact;
+                float tall = Mathf.Clamp((Layout.Safe.height - Theme.T.SheetHeader - 36) / 2 - 46, 56, 100);   // phones: two rows fill the sheet
                 var grid = new VisualElement();
                 grid.style.flexDirection = FlexDirection.Row;
                 grid.style.flexWrap = Wrap.Wrap;
                 grid.style.flexGrow = 1; grid.style.flexShrink = 1; grid.style.flexBasis = 0;
                 foreach (var kv in tiles)
                 {
-                    var c = new Kit.PicCard(kv.Key, kv.Value.Key, null, kv.Value.Value, false, Layout.Compact ? 60 : 84);
+                    var c = new Kit.PicCard(kv.Key, kv.Value.Key, null, kv.Value.Value, false, Layout.Compact ? tall : 84);
                     c.name = "menu-" + kv.Value.Key.ToLowerInvariant().Replace(' ', '-');
                     c.style.width = Length.Percent(31.5f);
                     c.style.marginRight = Length.Percent(1.8f);
@@ -64,7 +65,7 @@ namespace DeviceForge.Client.App
                     left.style.marginRight = Theme.T.Gap;
                     left.style.alignItems = Align.Center;
                     var best = BestPhone(g.S);
-                    left.Add(best != null ? ProductThumb.Make(best, 90, Layout.Compact ? 104 : 140) : Kit.Pic("parts/phone_unfinished", Layout.Compact ? 104 : 140));
+                    left.Add(best != null ? ProductThumb.Make(best, Layout.Compact ? tall * 1.5f : 170, Layout.Compact ? tall * 1.5f : 170) : Kit.Pic("parts/phone_unfinished", Layout.Compact ? tall * 1.5f : 140));
                     var name = Kit.Row(0);
                     name.style.marginTop = 6;
                     name.Add(Kit.Dot(Theme.Company(g.S.CompanyColor), 14));
@@ -141,7 +142,7 @@ namespace DeviceForge.Client.App
             row.style.alignItems = Align.Center;
             row.style.marginBottom = 6;
             row.style.paddingTop = row.style.paddingBottom = 2;
-            row.Add(s.Phone != null ? ProductThumb.Make(s.Phone, 44, 56) : Kit.Pic("parts/phone_unfinished", 48));
+            row.Add(s.Phone != null ? ProductThumb.Make(s.Phone, 60, 60) : Kit.Pic("parts/phone_unfinished", 48));
             var info = new VisualElement();
             info.pickingMode = PickingMode.Ignore;
             info.style.marginLeft = 10;
@@ -167,6 +168,14 @@ namespace DeviceForge.Client.App
             using (Theme.Use(World.Sheet))
             {
                 var col = Kit.Col(12);
+                var now = BestPhone(Session.G.S);
+                var look = new VisualElement { pickingMode = PickingMode.Ignore };
+                look.style.flexDirection = FlexDirection.Row;
+                look.style.alignItems = Align.Center; look.style.justifyContent = Justify.Center;
+                look.Add(now != null ? ProductThumb.Make(now, 110, 110) : Kit.Pic("parts/phone_unfinished", 110));
+                look.Add(new Icon(IconKind.Arrow, 28, Theme.Amber));
+                look.Add(Kit.Pic("icons/act_save", 88));
+                col.Add(look);
                 var field = Field(Session.G.S.CompanyName + " " + Session.G.Year, 40);
                 field.name = "save-name";
                 col.Add(field);
@@ -281,7 +290,7 @@ namespace DeviceForge.Client.App
         {
             var s = Kit.Slider(0, 1, value, set);
             s.style.flexGrow = 0;
-            s.style.width = Layout.Compact ? 300 : 280;
+            s.style.width = Layout.Compact ? Mathf.Min(420, Layout.Safe.width * 0.5f) : 280;
             return SettingRow(pic, label, s);
         }
 
@@ -416,7 +425,7 @@ namespace DeviceForge.Client.App
                 var seedRow = SettingRow("icons/news", "World number", seedField);
                 seedRow.style.display = DisplayStyle.None;
                 VisualElement more = null;
-                more = Kit.LinkButton("More", () => { seedRow.style.display = DisplayStyle.Flex; more.style.display = DisplayStyle.None; }, Theme.TextDim);
+                more = Kit.Button("More", () => { seedRow.style.display = DisplayStyle.Flex; more.style.display = DisplayStyle.None; }, Kit.BtnKind.Ghost, true);
                 more.style.alignSelf = Align.FlexStart;
                 form.Side.Add(more);
                 form.Side.Add(seedRow);
@@ -448,7 +457,6 @@ namespace DeviceForge.Client.App
                 {
                     g.RenameCompany(form.CompanyName);
                     g.SetCompanyColor(form.Color);
-                    GameApp.I?.Preview?.ClearThumbnails();   // the phones carry the company's colour
                     shell.CloseModal(card);
                     Session.Changed();
                 }, Kit.BtnKind.Primary));

@@ -116,9 +116,9 @@ namespace DeviceForge.Client.Tutorial
         private static Game _game;
         private static bool _waiting, _running, _resting, _shown, _forced, _assist, _fresh, _pausedByGame, _playerPaused;
         private static int _generation = -1, _index, _errors, _holeTaps, _recovered;
-        private static float _lastFrame, _lostSince, _ensuredAt, _holdUntil, _touchedAt, _weekAcc;
+        private static float _lastFrame, _lostSince, _ensuredAt, _holdUntil, _touchedAt, _weekAcc, _playAt, _awaySince;
         private static Func<bool> _hold, _appHold;
-        private static readonly List<Rect> _rects = new List<Rect>(), _handRects = new List<Rect>();
+        private static readonly List<Rect> _rects = new List<Rect>(), _handRects = new List<Rect>(), _showRects = new List<Rect>();
         private static readonly List<LessonTargets.Hit> _hits = new List<LessonTargets.Hit>();
 
         internal static LessonContext Context { get { return _c; } }
@@ -314,7 +314,8 @@ namespace DeviceForge.Client.Tutorial
             _recovered = _holeTaps = _errors = 0;
             _weekAcc = 0;
             _lostSince = _touchedAt = _c.Since = now;
-            _ensuredAt = -10;
+            _ensuredAt = _playAt = -10;
+            _awaySince = 0;
             LessonTargets.Clear();
             _ui.Progress(_index, _steps.Length);
             if (s.Enter != null) Try(() => s.Enter(_c));
@@ -335,6 +336,8 @@ namespace DeviceForge.Client.Tutorial
             var s = _step;
             _c.Bind(_game);
             _c.T = now - _c.Since;
+            _c.Idle = now - Mathf.Max(_c.Since, _touchedAt);
+            _c.Nudge = !s.Lock && (_c.Idle > 10 || now - _playAt < 8);
             if (_forced || Test(s.Done, false)) { Pass(true); return; }
             if (_errors > 3) { Problem(s, "errors"); Pass(false); return; }
 
@@ -361,6 +364,9 @@ namespace DeviceForge.Client.Tutorial
             }
             if (_resting) { _resting = false; _lostSince = now; Reenter(); }
             if (s.Screen.HasValue && s.Lock && !modal && _shell.Current != s.Screen.Value) _shell.Show(s.Screen.Value);
+            // a step that leaves the player free, and he walked away from it: show the way back
+            bool away = s.Back.HasValue && !modal && _shell.Current != s.Back.Value;
+            if (away != _awaySince > 0) { _awaySince = away ? now : 0; _fresh = true; }
             if (!here && s.Ensure != null && now - _ensuredAt > 0.9f)
             {
                 _ensuredAt = now;
@@ -386,12 +392,13 @@ namespace DeviceForge.Client.Tutorial
             if (_step != s) return;   // the week that passed ended the step
 
             Speak(s);
-            float idle = now - Mathf.Max(_c.Since, _touchedAt);
+            float idle = _c.Idle;
             _ui.Light.Eager = idle > 20;
             if (_hits.Count > 0 && s.Lock && idle > 8 && now - _c.HopAt > 8) { _c.HopAt = now; _ui.Pip.Hop(); _ui.Hand.Again(); }
             // taps on the right thing that change nothing, or a very long wait: offer help as well
             int many = s.Tapped != null ? 24 : 8;   // changing one's mind about a price is not a problem
             if (!_assist && s.Lock && s.Targets != null && (_holeTaps >= many || _c.T > 75)) Assist(s, _holeTaps >= many ? "taps changed nothing" : null);
+            if (!_assist && !s.Lock && s.Clock == LessonClock.Stopped && s.Targets != null && idle > 45) Assist(s, null);
             _ui.Tick(dt, s.Lock);
             _fresh = false;
         }
@@ -399,9 +406,10 @@ namespace DeviceForge.Client.Tutorial
         /// <summary>Lights the step's targets; recovers when none can be found.</summary>
         private static void Aim(LessonStep s, float now)
         {
-            _rects.Clear(); _handRects.Clear(); _hits.Clear();
+            _rects.Clear(); _handRects.Clear(); _showRects.Clear(); _hits.Clear();
             string[] names = null;
-            Try(() => names = s.Targets(_c));
+            bool away = _awaySince > 0;
+            if (away) names = new[] { "rail-" + s.Back.Value }; else Try(() => names = s.Targets(_c));
             if (names == null || names.Length == 0)
             {
                 // the step is playing its own show (a flip, a power-on): watch, and block nothing
@@ -426,17 +434,28 @@ namespace DeviceForge.Client.Tutorial
                 if (_assist && _recovered > 0) { _assist = false; _ui.Pip.Help(null, null); }   // it turned up after all
                 _recovered = 0;
                 _ui.Light.Blocking = s.Lock;
-                _ui.Light.Light(_rects, s.Dim, true, _fresh || !_shown);
+                if (s.Show != null)
+                {
+                    string[] show = null;
+                    Try(() => show = s.Show(_c));
+                    LessonTargets.Hit h;
+                    if (show != null) foreach (var n in show) if (LessonTargets.Find(_shell, n, out h)) _showRects.Add(_ui.Local(h.World));
+                }
+                _ui.Light.Light(_rects, s.Dim && !away, true, _fresh || !_shown, _showRects);
                 _shown = true;
                 string[] hands = names;
-                if (s.Hands != null) Try(() => hands = s.Hands(_c));
+                if (s.Hands != null && !away) Try(() => hands = s.Hands(_c));
                 foreach (var n in hands)
                 {
                     LessonTargets.Hit h;
-                    if (LessonTargets.Find(_shell, n, out h)) _handRects.Add(_ui.Local(h.World));
+                    if (!LessonTargets.Find(_shell, n, out h)) continue;
+                    var r = _ui.Local(h.World);
+                    if (s.HandAt != null) { var at = s.HandAt(h.Name); r = new Rect(r.x + r.width * at.x, r.y + r.height * at.y, 0, 0); }
+                    _handRects.Add(r);
                 }
                 var gesture = s.Gesture == Gesture.Drag && _handRects.Count < 2 ? Gesture.Tap : s.Gesture;   // the goal is not on screen: a tap does it too
-                if (s.HandAfterIdle > 0 && now - Mathf.Max(_c.Since, _touchedAt) < s.HandAfterIdle) gesture = Gesture.None;
+                if (!away && s.HandAfterIdle > 0 && now - Mathf.Max(_c.Since, _touchedAt) < s.HandAfterIdle) gesture = Gesture.None;
+                if (away) gesture = Gesture.Tap;
                 _ui.Hand.Point(s.Id + ":" + string.Join(",", hands), gesture, _handRects);
                 return;
             }
@@ -471,7 +490,15 @@ namespace DeviceForge.Client.Tutorial
         {
             string line = s.LineFor(_c), pose = s.PoseFor(_c);
             if (_assist && string.IsNullOrEmpty(line)) { line = s.Line.Length > 0 ? s.Line : "Shall I?"; pose = s.Pose; }   // the help button needs its bubble
+            if (_awaySince > 0)
+            {
+                // the ring and the hand stay; the words come and go, so they do not hide the screen he is looking at
+                bool say = _assist || _c.Nudge || Time.unscaledTime - _awaySince < 8;
+                line = say ? s.BackLine : "";
+                pose = say ? "pip_point" : "";
+            }
             _ui.Pip.Say(s.Id, line, pose);
+            if (_assist) _ui.Pip.Help(s.Act != null ? s.ActLabel : "Next", DoIt);   // a new line takes the button away
         }
 
         /// <summary>Pip offers to do the step himself, with the game's own verb.</summary>
@@ -480,7 +507,6 @@ namespace DeviceForge.Client.Tutorial
             _assist = true;
             if (why != null) Problem(s, why);
             Speak(s);
-            _ui.Pip.Help(s.Act != null ? s.ActLabel : "Next", DoIt);
         }
 
         /// <summary>Does the current step with the game's own verb and moves on, whatever happens.</summary>
@@ -533,7 +559,13 @@ namespace DeviceForge.Client.Tutorial
             if (s.Clock == LessonClock.Free) return;
             if (s.Clock == LessonClock.Stopped)
             {
-                if (Session.Speed != 0) Session.SetSpeed(0);
+                if (Session.Speed == 0) return;
+                Session.SetSpeed(0);
+                if (s.Lock || _c.T < 0.5f) return;
+                // the player pressed play, but time waits for this step: tell him what is missing
+                _playAt = Time.unscaledTime;
+                _ui.Pip.Hop();
+                _ui.Hand.Again();
                 return;
             }
             if (_shell.ModalOpen || SetPiece.IsOpen) return;

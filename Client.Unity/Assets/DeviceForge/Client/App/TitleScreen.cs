@@ -60,10 +60,18 @@ namespace DeviceForge.Client.App
             left.style.top = 0; left.style.bottom = 0;
             left.style.justifyContent = Justify.Center;
             left.style.alignItems = Align.FlexStart;
-            left.style.width = Mathf.Min(Layout.Compact ? 330 : 420, Layout.Safe.width * 0.5f);
-            var name = Kit.Display("SOLDERLINE", 96, Theme.Text, true);
+            left.style.width = Mathf.Min(Layout.Compact ? 330 : Layout.Regular ? 470 : 600, Layout.Safe.width * 0.6f);
+            if (!Layout.Compact)
+            {
+                // squarer screens crop the picture: the words would lie on the garage door, so they get a dark plate
+                left.style.top = StyleKeyword.Auto; left.style.bottom = Layout.Regular ? 40 : 72;
+                left.style.backgroundColor = new Color(0.07f, 0.05f, 0.18f, 0.8f);
+                Kit.Radius(left, 28);
+                Kit.Pad(left, 28);
+            }
+            var name = Kit.Display("SOLDER<color=#FFB02E>LINE</color>", 96, Theme.Text, true);
             name.name = "title-name";
-            name.style.fontSize = Layout.Compact ? 46 : 58;
+            name.style.fontSize = Layout.Compact ? 46 : Layout.Regular ? 62 : 84;
             name.style.whiteSpace = WhiteSpace.NoWrap;
             left.Add(name);
 
@@ -89,14 +97,7 @@ namespace DeviceForge.Client.App
             root.Add(left);
 
             // the best phones on the sill, best in front
-            var shelf = Shelf(Layout.Compact ? 96 : Layout.Regular ? 150 : 190, 4);
-            if (shelf != null)
-            {
-                shelf.style.position = Position.Absolute;
-                shelf.style.right = Length.Percent(9);
-                shelf.style.bottom = Length.Percent(17);
-                root.Add(shelf);
-            }
+            Sill(root);
 
             var pip = Kit.Pic("people/pip_wave", Layout.Compact ? 92 : 140);
             pip.style.position = Position.Absolute;
@@ -125,6 +126,19 @@ namespace DeviceForge.Client.App
             }
             root.Add(corner);
             return root;
+        }
+
+        /// <summary>Up to three phones on the window sill of the picture (1280 x 576, filling the screen from its bottom right corner).</summary>
+        private static void Sill(VisualElement root)
+        {
+            var best = Sorted();
+            int n = Mathf.Min(3, best.Count);
+            if (n == 0) return;
+            float k = Mathf.Max(Layout.Canvas.x / 1280f, Layout.Canvas.y / 576f);
+            float x0 = Layout.Canvas.x - (1280 - 905) * k - Layout.Safe.xMin, x1 = Layout.Canvas.x - (1280 - 1083) * k - Layout.Safe.xMin;
+            float y = Layout.Canvas.y - (576 - 374) * k - Layout.Safe.yMin;
+            for (int i = n - 1; i >= 0; i--)
+                root.Add(SetPieces.StageKit.StandingStill(best[i].Design, 118 * k, new Vector2(Mathf.Lerp(x0, x1, (i + 0.5f) / n), y)));
         }
 
         private static void Big(Button b, Tokens t)
@@ -163,25 +177,6 @@ namespace DeviceForge.Client.App
             return dot >= 0 ? d.Substring(dot + 1).Trim() : d;
         }
 
-        /// <summary>The best phones side by side, lowest score first; null when the shelf is empty.</summary>
-        public static VisualElement Shelf(float height, int max)
-        {
-            var list = Sorted();
-            if (list.Count == 0) return null;
-            var row = new VisualElement();
-            row.name = "shelf-phones";
-            row.pickingMode = PickingMode.Ignore;
-            row.style.flexDirection = FlexDirection.Row;
-            row.style.alignItems = Align.FlexEnd;
-            for (int i = Mathf.Min(max, list.Count) - 1; i >= 0; i--)
-            {
-                float h = height * (i == 0 ? 1f : 0.82f);
-                var p = ProductThumb.Make(list[i].Design, h * 0.62f, h);
-                row.Add(p);
-            }
-            return row;
-        }
-
         private static List<ShelfEntry> Sorted()
         {
             var list = new List<ShelfEntry>();
@@ -206,10 +201,10 @@ namespace DeviceForge.Client.App
                     foreach (var e in list)
                     {
                         var c = Kit.Card(12);
-                        c.style.width = Layout.Compact ? 150 : 180;
+                        c.style.width = Layout.Compact ? 188 : 220;
                         c.style.marginRight = 8; c.style.marginBottom = 8;
                         c.style.alignItems = Align.Center;
-                        c.Add(ProductThumb.Make(e.Design, 90, Layout.Compact ? 104 : 130));
+                        c.Add(ProductThumb.Make(e.Design, Layout.Compact ? 160 : 190, Layout.Compact ? 160 : 190));
                         c.Add(Kit.Display(e.Phone, Theme.Fs, Theme.Text, true));
                         var star = Kit.Chip("icons/star", e.Rating.ToString("0.0"));
                         star.style.marginTop = 4;

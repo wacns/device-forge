@@ -297,7 +297,16 @@ def board_antenna():
     return place(P, rx=-90), dict(TOP)
 @art
 def board_keys():
-    P = [Part(rrect(.96, 1.94, .1, .22, .06), mat('#2A3350', rough=.65)), Part(at(rep(rrect(.235, .5, .1, .12, .07), 3, 3, .58, 1.18), 0, 0, .13), mat(CREAM, rough=.42)), Part(at(rep(ellipsoid(.075, .075, .03), 3, 3, .58, 1.18), 0, 0, .235), mat(AMBER, rough=.4))]
+    # soft phone keys; the middle column is the row a narrow board shows: call, OK, end
+    P = [Part(rrect(.96, 1.94, .1, .22, .06), mat('#2A3350', rough=.65))]
+    dark, ends = mat('#2A3350', rough=.5), {(0, 1): '#7BD23F', (0, -1): '#FF5A4E'}
+    for i in (-1, 0, 1):
+        for j in (-1, 0, 1):
+            x, y, ok = i * .59, j * 1.2, i == 0 and j == 0
+            P.append(Part(at(rrect(.25, .3 if ok else .44, .1, .24, .07), x, y, .13), mat(AMBER if ok else ends.get((i, j), CREAM), rough=.4)))
+            if ok: P.append(Part(at(ellipsoid(.12, .12, .03), x, y, .23), mat(CREAM, rough=.4)))
+            elif (i, j) in ends: P.append(Part(at(rrect(.045, .13, .025, .04, .02), x, y, .235), mat('#FFFFFF', rough=.4)))
+            else: P.append(Part(at(rep(ellipsoid(.034, .034, .02), 3, 1, .12, 1), x, y, .235), dark))
     return place(P, rx=-90), dict(TOP, w=256, h=512, autofit=False, zoom=1.0)
 
 

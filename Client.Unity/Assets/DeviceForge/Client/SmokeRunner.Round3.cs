@@ -169,6 +169,72 @@ namespace DeviceForge.Client
             Check(shown == Cards.All.Length, "cards: " + shown + " of " + Cards.All.Length + " were shown");
         }
 
+        // ---------------------------------------------------------------- the other rooms, a full Home, the asking table
+
+        /// <summary>Home in every facility, Home with two events and the Expo waiting, Deals with "Ask more" open. The game is put back afterwards.</summary>
+        private IEnumerator RoomsPart(Shell shell, Product p)
+        {
+            var g = Session.G;
+            if (Late("rooms")) yield break;
+            int facility = g.S.Facility, last = g.S.LastDilemmaWeek, nextId = g.S.NextId;
+            bool expo = g.S.ExpoInviteOpen;
+            var cards = new List<Dilemma>(g.S.Dilemmas);
+            var offers = new List<Offer>(g.S.Offers);
+            try
+            {
+                for (int f = 1; f <= Defs.Facilities.Length; f++)
+                {
+                    if (f == facility) continue;
+                    CloseAll(shell);
+                    g.S.Facility = f;
+                    shell.Show(ScreenId.Bench);
+                    shell.Show(ScreenId.Home);
+                    shell.RefreshAll();
+                    yield return Wait(0.9f);
+                    yield return Shot("state_home_facility" + f);
+                }
+                g.S.Facility = facility;
+
+                g.S.Dilemmas.Clear();
+                foreach (var t in new[] { DilemmaType.RadioJingle, DilemmaType.CellSale })
+                    g.S.Dilemmas.Add(new Dilemma { Id = g.S.NextId++, Type = (int)t, ProductId = p.Id, CreatedWeek = g.S.Week, Deadline = g.S.Week + 2, Scale = 1 });
+                g.S.ExpoInviteOpen = true;
+                shell.Show(ScreenId.Bench);
+                shell.Show(ScreenId.Home);
+                shell.RefreshAll();
+                yield return Wait(0.9f);
+                CloseAll(shell);
+                yield return Shot("state_home_busy");
+
+                g.S.Offers.Clear();
+                var o = new Offer
+                {
+                    Id = g.S.NextId++, Type = (int)OfferType.BulkOrder, Counterparty = "Metro Mobile", ProductId = p.Id, Temperament = 1, CreatedWeek = g.S.Week, Units = 2000,
+                    Opening = Math.Round(p.Price * 0.6), Deadline = g.S.Week + 6, Why = "Their shop heard about your " + p.Name + ".",
+                };
+                o.Reservation = o.Opening * 1.16;
+                o.LastCounter = o.Opening;
+                g.S.Offers.Add(o);
+                Screens.OffersScreen.Focus(shell, o.Id);
+                shell.RefreshAll();
+                yield return Wait(0.8f);
+                bool asked = Press(shell.Content.Q("deal-ask"));
+                yield return Wait(0.6f);
+                Check(asked && shell.Content.Q("deal-ask-panel") != null, "deals: Ask more opens its panel");
+                yield return Shot("state_offers_ask");
+            }
+            finally
+            {
+                g.S.Facility = facility; g.S.ExpoInviteOpen = expo; g.S.LastDilemmaWeek = last; g.S.NextId = nextId;
+                g.S.Dilemmas.Clear(); g.S.Dilemmas.AddRange(cards);
+                g.S.Offers.Clear(); g.S.Offers.AddRange(offers);
+            }
+            CloseAll(shell);
+            shell.Show(ScreenId.Home);
+            shell.RefreshAll();
+            yield return Wait(0.3f);
+        }
+
         // ---------------------------------------------------------------- title and shelf
 
         private IEnumerator TitlePart(Shell shell)

@@ -87,7 +87,7 @@ namespace DeviceForge.Client.Screens
         public float? HLine;            // per-axis median (axis mode)
         public string HLineLabel = "";
         public float BandLo = float.NaN, BandHi = float.NaN, RefPrice = float.NaN;
-        public string XTitle = "PRICE", YTitle = "SCORE INDEX";
+        public string XTitle = "Price", YTitle = "Score";
         public int HoverId = -1, HighlightId = -1;
         public Action<int, Vector2> HoverChanged;
         public Action<int> Clicked;
@@ -173,8 +173,8 @@ namespace DeviceForge.Client.Screens
         {
             Ticks();
             _xTitle.text = XTitle; _yTitle.text = YTitle;
-            _lineTag.text = Slope.HasValue ? "MEDIAN VALUE" : HLine.HasValue ? HLineLabel : "";
-            _refTag.text = float.IsNaN(RefPrice) ? "" : "REF $" + RefPrice.ToString("0");
+            _lineTag.text = Slope.HasValue ? "Fair price" : HLine.HasValue ? HLineLabel : "";
+            _refTag.text = float.IsNaN(RefPrice) ? "" : "usual $" + RefPrice.ToString("0");
 
             // name tags
             var keep = new HashSet<Label>();

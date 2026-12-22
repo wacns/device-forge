@@ -31,7 +31,28 @@ namespace DeviceForge.Client.Screens
         /// <summary>Any phone on sale: the player's own in 3D, a rival's as its maker's toy phone.</summary>
         public static VisualElement PhoneOf(Product p, float h)
         {
-            return p.Owner < 0 ? Phone(p.Design, h) : Kit.Pic(ArtKeys.RivalPhone(p.Owner), Mathf.Round(h * 0.72f), h);
+            if (p.Owner < 0) return Phone(p.Design, h);
+            // a square picture with empty sides: let them hang over, so the phone is really h tall and stands on the ground
+            var pic = Kit.Pic(ArtKeys.RivalPhone(p.Owner), h);
+            pic.style.marginLeft = pic.style.marginRight = -Mathf.Round(h * 0.16f);
+            return pic;
+        }
+
+        /// <summary>The width to ask a sheet for: on a tablet it stays a centred card that fits its content, instead of a mostly empty page.</summary>
+        public static float CardW(float width) { return Layout.Compact ? width : Mathf.Min(width, Layout.Safe.width - 64); }
+
+        /// <summary>The width a sheet of this spec width leaves for its body: a full page on phones, a centred card elsewhere.</summary>
+        public static float BodyWidth(Shell shell, float width)
+        {
+            var t = Theme.T;
+            if (shell.IsSheet(width)) return Layout.Safe.width - (Layout.Compact ? 0 : 48) - 2 * t.Pad;
+            return Mathf.Min(width, Layout.Safe.width - (Layout.Wide ? 48 : 32)) - 2 * Theme.Sp(28) - 2;
+        }
+
+        /// <summary>Shows or hides an element but keeps its room. "Shown" follows the parent: an explicit Visible would shine through a hidden page.</summary>
+        public static void Show(VisualElement e, bool on)
+        {
+            e.style.visibility = on ? new StyleEnum<Visibility>(StyleKeyword.Null) : new StyleEnum<Visibility>(Visibility.Hidden);
         }
 
         /// <summary>The phone standing on a tile in a colour (the company's), as the hero of a card.</summary>
@@ -267,7 +288,7 @@ namespace DeviceForge.Client.Screens
             Add(head);
             if (tags == null)
             {
-                _stepper = new Kit.Stepper((float)price, (float)min, (float)max, 1, v => "$" + v.ToString("0"), v => Set(v), 10, Layout.Compact ? 72 : 110);
+                _stepper = new Kit.Stepper((float)price, (float)min, (float)max, 1, v => "$" + v.ToString("0"), v => Set(v), 10, Layout.Compact ? 84 : 110);
                 _stepper.name = "price-stepper";
                 head.Add(_stepper);
                 head.Add(Kit.Spacer());
@@ -285,6 +306,7 @@ namespace DeviceForge.Client.Screens
                     var c = new Kit.PicCard("icons/stat_price", Game.Money(tags[i]), null, () => { for (int k = 0; k < _tags.Count; k++) _tags[k].Selected = k == idx; Set(tags[idx]); }, false, Layout.Compact ? 48 : 72);
                     c.name = names[Mathf.Min(i, 2)];
                     c.Title.style.fontSize = t.FsBig;
+                    c.Pic.style.scale = new Scale(Vector3.one * (i == 0 ? 0.72f : i == 1 ? 0.95f : 1.2f));   // a small, a middle and a big price
                     c.style.flexGrow = 1; c.style.flexBasis = 0; c.style.minWidth = 0;
                     if (i > 0) c.style.marginLeft = t.Gap;
                     _tags.Add(c);
@@ -293,12 +315,16 @@ namespace DeviceForge.Client.Screens
             }
 
             var well = Kit.Well(t.Gap);
+            well.name = "price-crowd";   // the lesson lights it
             well.style.marginTop = t.Gap;
+            well.style.flexGrow = 1;
             Add(well);
             _people = new VisualElement();
+            _people.style.flexGrow = 1;
+            _people.style.justifyContent = Justify.SpaceAround;
             well.Add(_people);
             // ten heads and the number behind them fill the width
-            float size = Mathf.Clamp((width - 2 * t.Gap - (Layout.Compact ? 92 : 130)) / 7.84f, 22, Layout.Compact ? (now >= 0 ? 36 : 44) : 64);
+            float size = Mathf.Clamp((width - 2 * t.Gap - (Layout.Compact ? 92 : 130)) / 7.84f, 22, Layout.Compact ? (now >= 0 ? 46 : tags != null ? 44 : 58) : 64);
             if (now >= 0)
             {
                 var r0 = Row(_people, 0);

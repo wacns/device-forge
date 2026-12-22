@@ -289,7 +289,7 @@ namespace DeviceForge.Client.Lab
             var stick = Goals.Stickers();
             if (stick.Count > 6) stick.RemoveRange(0, stick.Count - 6);
             int cups = Mathf.Min(2, g.S.Trophies.Count);
-            string sig = _facility + "|" + box + "|" + cups + "|" + (proto != null ? proto.Id : -1) + "|" + string.Join(",", stick.ToArray()) + "|" + (int)_ph + "|";
+            string sig = _facility + "|" + box + "|" + cups + "|" + (proto != null ? proto.Id : -1) + "|" + string.Join(",", stick.ToArray()) + "|" + (int)_ph + "|" + g.S.CompanyName + "|" + g.S.CompanyColor + "|";   // the phones carry the name and colour
             foreach (var p in shipped) sig += p.Id + (g.OnSale(p) ? "+" : "-");
             if (sig == _thingSig || _ph < 10) return;
             _thingSig = sig;
@@ -482,7 +482,7 @@ namespace DeviceForge.Client.Lab
             s.Area.style.left = x0; s.Area.style.top = y0; s.Area.style.width = x1 - x0; s.Area.style.height = y1 - y0;
             float w = s.Tag.layout.width, h = s.Tag.layout.height;
             if (float.IsNaN(w) || w < 1) { w = 44; h = 44; }
-            float tx = Mathf.Clamp(X(pl.Tag.x) - w / 2, 2, Mathf.Max(2, r.width - w - 2)), ty = Mathf.Clamp(Y(pl.Tag.y) - h / 2, 6, Mathf.Max(6, r.height - h - 2));
+            float tx = Mathf.Clamp(X(pl.Tag.x) - w / 2, 8, Mathf.Max(8, r.width - w - 8)), ty = Mathf.Clamp(Y(pl.Tag.y) - h / 2, 6, Mathf.Max(6, r.height - h - 2));
             s.Tag.style.left = tx - x0; s.Tag.style.top = ty - y0;
         }
 

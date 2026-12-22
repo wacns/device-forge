@@ -121,7 +121,8 @@ namespace DeviceForge.Client.Screens
             h.Add(Kit.Dim("best " + Game.Units(p.PeakUnits), Theme.FsSmall));
             c.Add(h);
             var chart = new LineChart { Color = Theme.Company(g.S.CompanyColor), Min = 0, LineWidth = 2.5f };
-            chart.style.height = Layout.Compact ? 110 : 150;
+            chart.style.minHeight = Layout.Compact ? 110 : 150;
+            chart.style.flexGrow = 1;   // as tall as the reasons beside it
             chart.style.marginTop = Theme.T.GapS;
             var vals = new List<float>();
             foreach (var u in p.Weekly) vals.Add(u);

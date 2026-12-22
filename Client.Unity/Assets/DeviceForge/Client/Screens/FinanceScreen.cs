@@ -61,7 +61,8 @@ namespace DeviceForge.Client.Screens
             _periods = Kit.Tabs(new[] { "13 wk", "52 wk", _narrow ? "Year" : "This year" }, _period, i => { _period = i; Refresh(); });
             _periods.name = "finance-periods";
             top.Add(_periods);
-            var table = Kit.PicButton("icons/act_compare", "Table", OpenTable);
+            var table = Kit.PicButton("research/ledger", "Table", OpenTable);
+            table.style.backgroundColor = Theme.Well;
             table.name = "finance-table";
             table.style.marginLeft = 6;
             top.Add(table);
@@ -92,7 +93,11 @@ namespace DeviceForge.Client.Screens
                 left.style.flexGrow = 6; left.style.flexBasis = 0;
                 main.Add(left);
                 var fc = Kit.Card();
+                fc.style.flexGrow = 1; fc.style.flexShrink = 0;
+                fc.style.maxHeight = 640;
+                _flow.style.flexGrow = 1;
                 fc.Add(_flow);
+                left.contentContainer.style.flexGrow = 1;
                 left.Add(fc);
                 _phones.style.marginTop = t.Gap;
                 left.Add(_phones);
@@ -102,6 +107,9 @@ namespace DeviceForge.Client.Screens
                 main.Add(right);
                 _rescue.style.marginBottom = t.Gap;
                 right.Add(_rescue);
+                right.contentContainer.style.flexGrow = 1;
+                ahead.style.flexGrow = 1; ahead.style.flexShrink = 0;
+                ahead.style.maxHeight = Layout.Wide ? 520 : 460;
                 right.Add(ahead);
                 _loans.style.marginTop = t.Gap;
                 right.Add(_loans);
@@ -112,7 +120,13 @@ namespace DeviceForge.Client.Screens
             host.style.minHeight = 0;
             host.style.marginTop = t.Gap;
             root.Add(host);
-            AddPane(host, _flow);
+            // a see-through card keeps the words readable over the coins
+            var flowCard = Kit.Card();
+            flowCard.style.paddingTop = flowCard.style.paddingBottom = 2;
+            flowCard.style.backgroundColor = ResearchModel.A(Theme.W.Card, 0.78f);
+            _flow.style.flexGrow = 1;
+            flowCard.Add(_flow);
+            AddPane(host, flowCard);
             var ap = new VisualElement();
             _rescue.style.marginBottom = t.Gap;
             ap.Add(_rescue);
@@ -287,8 +301,7 @@ namespace DeviceForge.Client.Screens
             card.name = "finance-ahead";
             var well = Kit.Well(8);
             well.style.flexGrow = 1;
-            well.style.height = _page ? (Layout.Wide ? 280 : 210) : StyleKeyword.Auto;
-            well.style.minHeight = _short ? 110 : 130;
+            well.style.minHeight = _page ? (Layout.Wide ? 280 : 210) : _short ? 110 : 130;
             _chart = new CashChart();
             _chart.style.flexGrow = 1;
             well.Add(_chart);
@@ -416,7 +429,8 @@ namespace DeviceForge.Client.Screens
                 foreach (var l in G.S.Loans) if (l.Def == i) held = true;
                 bool open = year >= d.MinRevenue;
                 double pay = Payment(d);
-                var c = new Kit.PicCard(ArtKeys.Loan(i), Game.Money(d.Amount), null, null, false, _page ? -1 : _short ? 64 : 84);
+                var c = new Kit.PicCard(ArtKeys.Loan(i), Game.Money(d.Amount), null, null, false, _page ? -1 : _short ? 64 : 104);
+                if (!_page) c.style.justifyContent = Justify.Center;
                 c.name = "loan-" + i;
                 c.style.flexGrow = 1; c.style.flexBasis = 0; c.style.minWidth = 0;
                 c.style.marginLeft = i == 0 ? 0 : t.Gap;
@@ -438,6 +452,7 @@ namespace DeviceForge.Client.Screens
                     var b = Kit.ActionButton("Borrow", null, () => ConfirmLoan(idx));
                     b.name = "borrow-" + i;
                     b.style.marginTop = 6;
+                    if (!_narrow) b.style.minWidth = 116;
                     c.Body.Add(b);
                 }
                 row.Add(c);
@@ -477,6 +492,7 @@ namespace DeviceForge.Client.Screens
                 return;
             }
             double max = Math.Max(1, list[0].Revenue);
+            bool big = list.Count <= 2 && !_narrow && !_short;   // the first phones get large rows
             foreach (var x in list)
             {
                 var p = x;
@@ -487,11 +503,19 @@ namespace DeviceForge.Client.Screens
                 c.style.alignItems = Align.Center;
                 c.style.paddingTop = c.style.paddingBottom = 2;
                 c.style.marginBottom = t.GapS + 2;
-                c.style.minHeight = 64;
+                c.style.minHeight = big ? 112 : 64;
                 c.style.flexShrink = 0;
-                c.Add(ProductThumb.Make(p.Design, 40, 58));
-                var nm = Kit.Strong(p.Name);
-                nm.style.width = _narrow ? 90 : 120;
+                c.Add(ProductThumb.Make(p.Design, big ? 72 : 40, big ? 100 : 58));
+                var nm = new VisualElement();
+                nm.Add(big ? Kit.Display(p.Name, Theme.FsBig, Theme.Text, true) : Kit.Strong(p.Name));
+                if (big)
+                {
+                    var sold = Kit.Chip("icons/stat_sales", Game.Units(p.Units) + " sold", Theme.Lime);
+                    sold.style.marginTop = 4;
+                    sold.style.alignSelf = Align.FlexStart;
+                    nm.Add(sold);
+                }
+                nm.style.width = _narrow ? 90 : big ? 140 : 120;
                 nm.style.flexShrink = 0;
                 nm.style.marginLeft = 10;
                 c.Add(nm);

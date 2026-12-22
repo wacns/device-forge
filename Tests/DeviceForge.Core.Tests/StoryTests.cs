@@ -231,6 +231,37 @@ namespace DeviceForge.Core.Tests
         }
 
         [Fact]
+        public void TheVerdictOf2002NeverChanges()
+        {
+            Func<Game, string> page = x => { var e = x.Summary(); return e.Points + "|" + e.Grade + "|" + e.Headline + "|" + e.Bankrupt + "|" + e.Cash + "|" + e.NetWorth + "|" + string.Join(",", e.Marks.Select(m => m.Key + m.Done + m.Detail)) + "|" + string.Join(",", e.Rivals.Select(r => r.Name + r.Units)); };
+            for (ulong seed = 1; seed <= 4; seed++)
+            {
+                var g = Game.NewGame(seed);
+                var bot = new Bot(g, BotPolicy.For(BotKind.Greedy), seed);
+                string then = null;
+                for (int w = 0; w < 416 && !g.S.Bankrupt; w++)
+                {
+                    bot.Week(); g.Tick();
+                    if (!g.EraEndDue) continue;
+                    then = page(g);
+                    g.AnswerEraEnd(true);
+                }
+                Assert.NotNull(then);
+                Assert.True(g.S.Week > 157);
+                Assert.Equal(then, page(g));
+                g.S.Bankrupt = true;                              // going under years later is another story
+                Assert.Equal(then, page(g));
+                Assert.Equal(g.S.EraResult.Grade, g.ShelfEntry().Grade);
+                Assert.Equal(then, page(Game.FromState(CoreFeatureTests.RoundTrip(g.S))));
+                // a save from before the verdict was kept gets one when it is loaded
+                var s = CoreFeatureTests.RoundTrip(g.S); s.EraResult = null;
+                var old = Game.FromState(s);
+                Assert.False(old.Summary().Bankrupt);
+                Assert.Equal(old.Summary().Grade, old.S.EraResult.Grade);
+            }
+        }
+
+        [Fact]
         public void OldCompaniesPastTheEndingAreNotInterrupted()
         {
             var g = Play(BotKind.Cautious, 8, 170);

@@ -132,7 +132,7 @@ namespace DeviceForge.Client.Screens
             style.flexShrink = 0;
             for (int i = 0; i < Count; i++)
             {
-                _h[i] = Kit.Pic("icons/fx_loyalty", size);
+                _h[i] = Kit.Pic("icons/stat_appeal", size);
                 if (i > 0) _h[i].style.marginLeft = 2;
                 Add(_h[i]);
             }

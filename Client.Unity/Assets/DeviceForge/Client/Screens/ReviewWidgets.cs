@@ -64,7 +64,7 @@ namespace DeviceForge.Client.Screens
                 l.style.position = Position.Absolute;
                 l.style.right = 8;
                 l.style.top = Length.Percent((float)((_hi - v) / (_hi - _lo) * 100));
-                l.style.translate = new Translate(0, Length.Percent(-50));
+                l.style.translate = new Translate(0, Length.Percent(v >= _hi - 0.01 ? 0 : -50));   // the top figure stays inside
                 _axis.Add(l);
             }
 
@@ -87,7 +87,7 @@ namespace DeviceForge.Client.Screens
                 double v = steps[t].Value;
                 var c = Math.Abs(v) < 0.005 ? Theme.TextDim : v > 0 ? Theme.Lime : Theme.Red;
                 int term = t;
-                AddCol(ReviewFacts.Sg(v), steps[t].Key, TermPics[t], run, run + v, c, null, () => f.TermTip(term));
+                AddCol(Math.Abs(v) < 0.005 ? "0" : ReviewFacts.Sg(v), steps[t].Key, TermPics[t], run, run + v, c, null, () => f.TermTip(term));
                 run += v;
             }
             if (Math.Abs(clamp) > 0.005)
@@ -158,7 +158,7 @@ namespace DeviceForge.Client.Screens
             {
                 var c = _cols[i];
                 bool on = i < n;
-                c.Root.style.visibility = on ? Visibility.Visible : Visibility.Hidden;
+                SellUi.Show(c.Root, on);
                 if (on && i >= _shown && animate)
                 {
                     var bar = c.Bar;
@@ -501,7 +501,7 @@ namespace DeviceForge.Client.Screens
                 plot.Add(ly);
             }
             var xl = Kit.Dim("Price", Theme.FsTiny);
-            xl.style.position = Position.Absolute; xl.style.right = 0; xl.style.bottom = -26 - 16;
+            xl.style.position = Position.Absolute; xl.style.right = 6; xl.style.bottom = 3;
             plot.Add(xl);
             var yl = Kit.Dim("Quality", Theme.FsTiny);
             yl.style.position = Position.Absolute; yl.style.left = 6; yl.style.top = 4;
@@ -639,10 +639,11 @@ namespace DeviceForge.Client.Screens
         /// A fix as a picture card: what to change, the score this phone would have had, what the next phone would get with
         /// it, and a button that opens it on the bench when it can be made today. Only the tap creates a design.
         /// </summary>
-        public static VisualElement TryCard(Shell shell, ReviewFacts f, ReviewFacts.Counterfactual c, Action close, bool lead)
+        public static VisualElement TryCard(Shell shell, ReviewFacts f, ReviewFacts.Counterfactual c, Action close, bool lead, float pic = -1)
         {
             var p = f.P;
-            var card = new Kit.PicCard(c.Picture ?? "icons/stat_score", c.Short ?? c.Label, null);
+            var card = new Kit.PicCard(c.Picture ?? "icons/stat_score", c.Short ?? c.Label, null, null, false, pic);
+            card.style.justifyContent = Justify.Center;
             card.name = lead ? "cf-card" : "cf-card-more";
             var to = ScoreTo(f.Rv.R, c.NewR);
             to.style.marginTop = 4;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using DeviceForge.Client.App;
+using DeviceForge.Client.Tutorial;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
 using UnityEngine;
@@ -71,12 +72,12 @@ namespace DeviceForge.Client.Screens
             if (d == null) return null;
             _hint = null;
             string note = null;
-            if (!existed)
+            if (!existed && !Lesson.Active)   // in the lesson Pip's bubble stands there and says what to do
             {
-                note = "A copy of " + p.Name + ". Make it better, then build it.";
                 int clear = g.CooldownEnds(d.PlannedPrice);
-                if (clear > g.S.Week)
-                    note += " Testers want a break from this kind of phone until " + SuccessorFlow.Month(clear) + ".";
+                note = clear > g.S.Week   // one line on a phone, whatever the name
+                    ? "A copy. Testers want something new until " + SuccessorFlow.Month(clear) + "."
+                    : "A copy of " + p.Name + ". Make it better!";
             }
             ShowBench(d, note);
             return d;

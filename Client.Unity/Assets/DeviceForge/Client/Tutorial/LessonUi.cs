@@ -31,7 +31,7 @@ namespace DeviceForge.Client.Tutorial
             _box.style.position = Position.Absolute;
             _box.style.flexDirection = FlexDirection.Row;
             _box.style.alignItems = Align.FlexEnd;
-            float h = Layout.Compact ? 96 : Layout.Regular ? 128 : 144;
+            float h = Layout.Compact ? 96 : Layout.Regular ? 160 : 180;
             _pic = Kit.Pic("people/pip_wave", h);
             _box.Add(_pic);
 
@@ -39,12 +39,12 @@ namespace DeviceForge.Client.Tutorial
             _bubble.style.backgroundColor = Theme.Hex(0xFFF8EC);
             _bubble.style.paddingLeft = _bubble.style.paddingRight = 14;
             _bubble.style.paddingTop = _bubble.style.paddingBottom = 9;
-            _bubble.style.maxWidth = Layout.Compact ? 260 : 320;
+            _bubble.style.maxWidth = Layout.Compact ? 290 : 420;
             _bubble.style.marginBottom = h * 0.34f;
             _bubble.style.alignItems = Align.FlexStart;
             Kit.Radius(_bubble, 16);
             _text = Kit.Strong("", Theme.Fs, Theme.OnAmber);
-            _text.style.fontSize = Layout.Compact ? 16 : Layout.Regular ? 18 : 20;
+            _text.style.fontSize = Layout.Compact ? 16 : Layout.Regular ? 22 : 24;
             _text.pickingMode = PickingMode.Ignore;
             _bubble.Add(_text);
             _help = Kit.Button("Do it for me", () => _onHelp?.Invoke(), Kit.BtnKind.Primary);
@@ -86,14 +86,26 @@ namespace DeviceForge.Client.Tutorial
         }
 
         /// <summary>Takes the free corner (lower ones first, away from the target) and stays there while it is free.</summary>
-        public void Place(IReadOnlyList<Rect> keepClear, Rect safe, Rect skip)
+        public void Place(IReadOnlyList<Rect> keepClear, Rect safe, Rect skip, bool near = false)
         {
             if (!Shown) return;
             float w = _box.layout.width, h = _box.layout.height;
-            if (float.IsNaN(w) || w < 20) { w = 360; h = Layout.Compact ? 110 : 150; }
+            if (float.IsNaN(w) || w < 20) { w = Layout.Compact ? 360 : 560; h = Layout.Compact ? 110 : 180; }
             float tx = keepClear.Count > 0 ? keepClear[0].center.x : safe.xMax;
             bool left = tx > safe.center.x;
-            if (_corner < 0 || Cover(Corner(_corner, w, h, safe), keepClear, skip) > 1)
+            // big screens: right beside the lit thing, where the eyes are; a corner is too far away there
+            near &= keepClear.Count > 0;
+            if (near)
+            {
+                float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+                foreach (var c in keepClear) { x0 = Mathf.Min(x0, c.xMin); y0 = Mathf.Min(y0, c.yMin); x1 = Mathf.Max(x1, c.xMax); y1 = Mathf.Max(y1, c.yMax); }
+                _lit = Rect.MinMaxRect(x0, y0, x1, y1);
+            }
+            if (_corner >= Near && !near) _corner = -1;
+            if (near && _corner < 0)
+                for (int c = Near; c < Near + 4 && _corner < 0; c++) if (Fits(c, w, h, safe, keepClear, skip)) _corner = c;
+            if (_corner >= Near && !Fits(_corner, w, h, safe, keepClear, skip)) _corner = -1;
+            if (_corner < 0 || (_corner < Near && Cover(Corner(_corner, w, h, safe), keepClear, skip) > 1))
             {
                 int best = 0; float least = float.MaxValue;
                 foreach (int c in left ? new[] { 0, 1, 4, 2, 3 } : new[] { 1, 0, 4, 3, 2 })
@@ -104,7 +116,8 @@ namespace DeviceForge.Client.Tutorial
                 _corner = best;
             }
             var at = Corner(_corner, w, h, safe);
-            bool right = _corner == 1 || _corner == 3;
+            Spot = at;
+            bool right = _corner == 1 || _corner == 3 || _corner == Near + 3;
             _box.style.flexDirection = right ? FlexDirection.RowReverse : FlexDirection.Row;
             float hop = Mathf.Clamp01((Time.unscaledTime - _hopAt) / 0.5f);
             float up = Tween.ReduceMotion ? 0 : 14 * Mathf.Sin(hop * Mathf.PI);
@@ -114,8 +127,28 @@ namespace DeviceForge.Client.Tutorial
             if (side != _side) { _side = side; _pic.style.scale = new Scale(new Vector3(side, 1, 1)); }
         }
 
-        private static Rect Corner(int c, float w, float h, Rect s)
+        /// <summary>Where he and his bubble stand now.</summary>
+        public Rect Spot { get; private set; }
+
+        private const int Near = 5;   // 5 below, 6 above, 7 right, 8 left of the lit things
+        private Rect _lit;
+
+        private bool Fits(int c, float w, float h, Rect s, IReadOnlyList<Rect> clear, Rect skip)
         {
+            var r = Corner(c, w, h, s);
+            return r.xMin >= s.xMin && r.xMax <= s.xMax && r.yMin >= s.yMin + 8 && r.yMax <= s.yMax && Cover(r, clear, skip) <= 1;
+        }
+
+        private Rect Corner(int c, float w, float h, Rect s)
+        {
+            const float gap = 72;   // room for the ring and the hand
+            if (c >= Near)
+            {
+                float cx = Mathf.Clamp(_lit.center.x - w / 2, s.xMin + 6, Mathf.Max(s.xMin + 6, s.xMax - w - 6));
+                float cy = Mathf.Clamp(_lit.center.y - h / 2, s.yMin + 10, Mathf.Max(s.yMin + 10, s.yMax - h - 6));
+                return c == Near ? new Rect(cx, _lit.yMax + gap, w, h) : c == Near + 1 ? new Rect(cx, _lit.yMin - gap / 2 - h, w, h)
+                    : c == Near + 2 ? new Rect(_lit.xMax + gap, cy, w, h) : new Rect(_lit.xMin - gap / 2 - w, cy, w, h);
+            }
             float x = c == 0 || c == 2 ? s.xMin + 6 : c == 4 ? s.center.x - w / 2 : s.xMax - w - 6;
             float y = c == 2 || c == 3 ? s.yMin + 10 : s.yMax - h - 4;
             return new Rect(x, y, w, h);
@@ -187,12 +220,17 @@ namespace DeviceForge.Client.Tutorial
             Skip.style.position = Position.Absolute;
             Skip.style.height = 44; Skip.style.minWidth = 64;
             Skip.style.alignItems = Align.Center; Skip.style.justifyContent = Justify.Center;
-            Skip.style.backgroundColor = new Color(0.09f, 0.07f, 0.18f, 0.85f);
+            Skip.style.backgroundColor = Theme.Hex(0x4A4590);
+            Skip.style.flexDirection = FlexDirection.Row;
+            Skip.style.paddingLeft = 14; Skip.style.paddingRight = 10;
             Kit.Radius(Skip, 14);
             var l = Kit.Display("Skip", Theme.FsSmall, Theme.Text, true);
             l.style.fontSize = 14;
             l.pickingMode = PickingMode.Ignore;
             Skip.Add(l);
+            var arrow = new Icon(IconKind.Skip, 18, Theme.Text) { pickingMode = PickingMode.Ignore };
+            arrow.style.marginLeft = 6;
+            Skip.Add(arrow);
             Kit.Click(Skip, skip);
             Layer.Add(Skip);
             shell.Root.Add(Layer);
@@ -230,13 +268,16 @@ namespace DeviceForge.Client.Tutorial
             _bar.style.left = safe.xMin + safe.width * 0.3f; _bar.style.width = safe.width * 0.4f; _bar.style.top = safe.yMin + 2;
             Light.Tick(dt);
 
-            // Skip: top right, or the next corner that does not cover what must be tapped
+            // Skip: the free middle of the top bar and of a sheet's header (news, menu and the sheet's own button stay clear);
+            // a set piece has its title there, so its top right corner
             Skip.style.display = _card != null && _card.name == ConfirmCard ? DisplayStyle.None : DisplayStyle.Flex;
             float w = Skip.layout.width; if (float.IsNaN(w) || w < 44) w = 64;
-            float top = safe.yMin + (locked ? 4 : Theme.T.TopBar + 6);
+            bool stage = SetPieces.SetPiece.IsOpen || _card != null;
+            float top = safe.yMin + 6;
+            var mid = new Rect(safe.center.x - w / 2, top + 2, w, 44);
             var spots = new[]
             {
-                new Rect(safe.xMax - w - 4, top, w, 44), new Rect(safe.xMax - w - 4, safe.yMin + Theme.T.TopBar + 8, w, 44),
+                stage ? new Rect(safe.xMax - w - 4, top, w, 44) : mid, new Rect(safe.xMax - w - 4, top, w, 44), new Rect(safe.xMax - w - 4, safe.yMin + Theme.T.TopBar + 8, w, 44),
                 new Rect(safe.xMin + 4, top, w, 44), new Rect(safe.xMax - w - 4, safe.yMax - 48, w, 44),
             };
             var at = spots[0];
@@ -251,7 +292,20 @@ namespace DeviceForge.Client.Tutorial
             _clear.Clear();
             _clear.AddRange(Light.Holes);
             if (_card != null && !float.IsNaN(_card.layout.width)) _clear.Add(Layer.WorldToLocal(_card.worldBound));
-            Pip.Place(_clear, safe, at);
+            var room = safe;
+            if (!stage && !_shell.ModalOpen) { room.xMin += Theme.T.RailW; room.yMax -= Theme.T.Ticker; }   // not on the names in the rail
+            // the price step is about the crowd under the price tags: Pip keeps to his corner there
+            Pip.Place(_clear, room, at, locked && !Layout.Compact && _card == null && Lesson.StepId != "set_price");
+            // a small phone may have no corner that is free of both: Skip gives way, so that his words can be read
+            if (Pip.Shown && PipActor.Area(Pip.Spot, at) > 0)
+                foreach (var s in spots)
+                {
+                    bool free = PipActor.Area(s, Pip.Spot) <= 0;
+                    foreach (var h in Light.Holes) if (PipActor.Area(s, h) > 0) free = false;
+                    if (!free) continue;
+                    Skip.style.left = s.x; Skip.style.top = s.y;
+                    break;
+                }
             Hand.Tick();
         }
 

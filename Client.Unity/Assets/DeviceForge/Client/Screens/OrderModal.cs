@@ -19,7 +19,7 @@ namespace DeviceForge.Client.Screens
         public const int MinUnits = 2000, MaxUnits = 60000;
         private const int Weeks = 26;
         private const double Z90 = 1.2816;
-        private const float SheetWidth = 1000;
+        private static float SheetWidth { get { return SellUi.CardW(960); } }
 
         [AppInit(10)]
         private static void Install(Shell shell)
@@ -96,7 +96,7 @@ namespace DeviceForge.Client.Screens
                 _cratesPane = SellUi.Flex(true, Align.Stretch);
                 _cratesPane.style.flexGrow = 1; _cratesPane.style.flexShrink = 1; _cratesPane.style.flexBasis = 0; _cratesPane.style.minWidth = 0;
                 top.Add(_cratesPane);
-                float pic = _simple ? (Layout.Compact ? 104 : 150) : t.CardPic;
+                float pic = _simple ? (Layout.Compact ? Mathf.Clamp(Layout.Safe.height - t.SheetHeader - 2 * t.Pad - 180, 64, 104) : 190) : Layout.Compact ? Mathf.Clamp(Layout.Safe.height - t.SheetHeader - 2 * t.Pad - 190, 64, 108) : 130;
                 for (int i = 0; i < 3; i++)
                 {
                     int idx = i;
@@ -125,6 +125,16 @@ namespace DeviceForge.Client.Screens
                     BuildChart(top);
                     top.Add(Side());
                     root.Add(RiskRow());
+                }
+                else
+                {
+                    // both payments, so that the second one is no surprise; on a phone Pip stands on the left below the crates
+                    var pay = SellUi.Flex();
+                    pay.name = "order-pay";
+                    pay.style.marginTop = t.Gap;
+                    pay.style.justifyContent = Layout.Compact ? Justify.FlexEnd : Justify.Center;
+                    AddPay(pay, true);
+                    root.Add(pay);
                 }
 
                 var go = new SheetAction("Order", Commit, Kit.BtnKind.Primary);
@@ -206,12 +216,18 @@ namespace DeviceForge.Client.Screens
                 _verdict = SellUi.Verdict("icons/state_ok", "");
                 _verdict.style.flexGrow = 1;
                 r2.Add(_verdict);
-                _payNow = new Kit.StatPill("icons/cash", "", () => "30% is paid today. It is lost if you sell the phone off before the boxes arrive. Money left after it: " + Game.Money(_g.S.Cash - Deposit) + ".");
-                _payLater = new Kit.StatPill("icons/stat_delivery", "", () => "70% is paid by itself in the week the boxes arrive.");
-                _payLater.style.marginLeft = t.Gap;
-                r2.Add(_payNow); r2.Add(_payLater);
+                AddPay(r2, false);
                 well.Add(r2);
                 return well;
+            }
+
+            /// <summary>What leaves the account today, and what follows when the boxes arrive.</summary>
+            private void AddPay(VisualElement row, bool boxed)
+            {
+                _payNow = new Kit.StatPill("icons/cash", "", () => "30% is paid today. It is lost if you sell the phone off before the boxes arrive. Money left after it: " + Game.Money(_g.S.Cash - Deposit) + ".", boxed);
+                _payLater = new Kit.StatPill("icons/stat_delivery", "", () => "70% is paid by itself in the week the boxes arrive.", boxed);
+                _payLater.style.marginLeft = Theme.T.Gap;
+                row.Add(_payNow); row.Add(_payLater);
             }
 
             private void BuildChart(VisualElement top)
@@ -363,13 +379,13 @@ namespace DeviceForge.Client.Screens
                     _crateWeeks[i].text = WeeksText(LastsWeeks(before + _sizes[i], offset));
                     if (!_simple) _crates[i].Selected = _sizes[i] == _units;
                 }
+                _payNow.Set(Game.Money(deposit) + " now");
+                _payLater.Set(Game.Money(cost - deposit) + " later");
                 if (!_simple)
                 {
                     double back = _p.Price * (1 - Defs.ChannelCut);
                     _fan.SetData(_w10, _w50, _w90, stock, before + (back > 0 ? cost / back : 0), before, offset);
                     _lead.Set(SellUi.Weeks(lead));
-                    _payNow.Set(Game.Money(deposit) + " now");
-                    _payLater.Set(Game.Money(cost - deposit) + " later");
 
                     int lasts = LastsWeeks(stock, offset);
                     double left10 = Math.Max(0, stock - _w10[Weeks - 1]);

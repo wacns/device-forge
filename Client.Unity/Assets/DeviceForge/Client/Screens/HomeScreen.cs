@@ -24,6 +24,22 @@ namespace DeviceForge.Client.Screens
         private HomeCardsView _cards;
         private VisualElement _panel;
 
+        private VisualElement _host;
+
+        /// <summary>
+        /// On a tablet or a desktop the cards lie in a strip under the room, so that the whole room stays in view; beside it
+        /// the room would lose a third of its width. On a phone they stand in a column on the right.
+        /// </summary>
+        internal static bool Strip { get; private set; }
+
+        private bool WantsStrip()
+        {
+            var c = Shell.ContentSize;
+            return !Layout.Compact && c.x >= 760 && c.y >= 560 && c.x < c.y * 2f;
+        }
+
+        private float StripHeight() { return Layout.Wide ? 272 : 236; }
+
         private float ColumnWidth()
         {
             float w = Shell.ContentSize.x;
@@ -34,7 +50,9 @@ namespace DeviceForge.Client.Screens
         {
             // the room runs to the edges of the screen area
             root.style.paddingLeft = root.style.paddingRight = root.style.paddingTop = root.style.paddingBottom = 0;
-            root.style.flexDirection = FlexDirection.Row;
+            _host = root;
+            Strip = WantsStrip();
+            root.style.flexDirection = Strip ? FlexDirection.Column : FlexDirection.Row;
             root.RegisterCallback<GeometryChangedEvent>(OnRootGeometry);   // the same method registers once
 
             var left = new VisualElement { name = "home-lab" };
@@ -53,15 +71,30 @@ namespace DeviceForge.Client.Screens
             var t = Theme.T;
             _panel = new VisualElement { name = "home-panel" };
             _panel.style.flexShrink = 0;
-            _panel.style.width = ColumnWidth();
-            _panel.style.paddingLeft = t.Gap; _panel.style.paddingRight = 4;
+            if (Strip) { _panel.style.height = StripHeight(); _panel.style.paddingLeft = _panel.style.paddingRight = t.Pad; }
+            else { _panel.style.width = ColumnWidth(); _panel.style.paddingLeft = t.Gap; _panel.style.paddingRight = 4; }
             Kit.PaintGradient(_panel, Theme.W.Top, Theme.W.Bottom);
-            _panel.style.borderLeftWidth = 3; _panel.style.borderLeftColor = Theme.W.Edge;
-            var column = Kit.Scroll();
+            ScrollView column;
+            if (Strip)
+            {
+                _panel.style.borderTopWidth = 3; _panel.style.borderTopColor = Theme.W.Edge;
+                column = new ScrollView(ScrollViewMode.Horizontal) { horizontalScrollerVisibility = ScrollerVisibility.Hidden, verticalScrollerVisibility = ScrollerVisibility.Hidden };
+                var cc = column.contentContainer;
+                cc.style.flexDirection = FlexDirection.Row;
+                cc.style.alignItems = Align.Stretch;
+                cc.style.minWidth = Length.Percent(100);
+                cc.style.height = StripHeight() - 3;
+                cc.style.paddingTop = cc.style.paddingBottom = t.Gap;
+            }
+            else
+            {
+                _panel.style.borderLeftWidth = 3; _panel.style.borderLeftColor = Theme.W.Edge;
+                column = Kit.Scroll();
+                column.contentContainer.style.paddingTop = t.Gap;
+                column.contentContainer.style.paddingRight = 4;
+            }
             column.name = "home-cards";
             column.style.flexGrow = 1;
-            column.contentContainer.style.paddingTop = t.Gap;
-            column.contentContainer.style.paddingRight = 4;
             _panel.Add(column);
             root.Add(_panel);
             _cards = new HomeCardsView(Shell);
@@ -77,7 +110,17 @@ namespace DeviceForge.Client.Screens
             if (Root != null && e.oldRect.size != e.newRect.size) Root.schedule.Execute(() => { if (Root != null && Root.panel != null) OnLayout(); });
         }
 
-        public override void OnLayout() { if (Root != null && _panel != null) _panel.style.width = ColumnWidth(); }
+        public override void OnLayout()
+        {
+            if (Root == null || _panel == null) return;
+            if (WantsStrip() != Strip && _host != null)
+            {
+                _host.Clear();
+                Build(_host);
+                Refresh();
+            }
+            else if (!Strip) _panel.style.width = ColumnWidth();
+        }
 
         public override void OnShow() { _cards?.Replay(); }
 

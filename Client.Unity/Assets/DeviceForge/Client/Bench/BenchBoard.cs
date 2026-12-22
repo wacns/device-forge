@@ -118,6 +118,7 @@ namespace DeviceForge.Client.Screens
         private readonly List<Picture> _cellPics = new List<Picture>(), _wastePics = new List<Picture>(), _partPics = new List<Picture>(), _hotPics = new List<Picture>();
         private int _hideKind = -1;
         private float _hideUntil;
+        private readonly VisualElement _captionBox;
         private readonly Label _caption, _floodLabel;
         private readonly VisualElement _noteBox;
         private readonly Label _noteLabel;
@@ -203,17 +204,23 @@ namespace DeviceForge.Client.Screens
             _caption.pickingMode = PickingMode.Ignore;
             _caption.AddToClassList("df-overlap-ok");
             _caption.AddToClassList("df-ellipsis");
-            _caption.style.position = Position.Absolute;
-            _caption.style.left = 6;
-            _caption.style.height = 24;
+            _caption.style.height = 26;
+            _caption.style.maxWidth = Length.Percent(100);
+            _caption.style.paddingLeft = _caption.style.paddingRight = 14;
             _caption.style.unityTextAlign = TextAnchor.MiddleCenter;
             _caption.style.whiteSpace = WhiteSpace.NoWrap;
             _caption.style.overflow = Overflow.Hidden;
             _caption.style.textOverflow = TextOverflow.Ellipsis;
             _caption.style.backgroundColor = new Color(Theme.Well.r, Theme.Well.g, Theme.Well.b, 0.92f);
-            _caption.style.display = DisplayStyle.None;
-            Kit.Radius(_caption, 12);
-            Add(_caption);
+            Kit.Radius(_caption, 13);
+            // a pill as wide as its words, so that it hides as little of the board as it can
+            _captionBox = new VisualElement { pickingMode = PickingMode.Ignore };
+            _captionBox.style.position = Position.Absolute;
+            _captionBox.style.left = 6;
+            _captionBox.style.alignItems = Align.Center;
+            _captionBox.style.display = DisplayStyle.None;
+            _captionBox.Add(_caption);
+            Add(_captionBox);
 
             // zoom mode: [+] [-] and the minimap
             _zoomBox = new VisualElement();
@@ -804,18 +811,18 @@ namespace DeviceForge.Client.Screens
         private void DrawArmed(Painter2D p)
         {
             if (_drag != DragKind.None) return;
-            float pulse = 0.10f + 0.10f * (0.5f + 0.5f * Mathf.Sin(_time * 5));
+            float pulse = Tween.ReduceMotion ? 0.3f : 0.18f + 0.22f * (0.5f + 0.5f * Mathf.Sin(_time * 5));
             if (ArmedKind >= 0 && _armCells != null)
             {
-                // lime = legal, as on the drag ghost; the outline keeps it readable over the blue battery
-                var c = Theme.Lime;
+                // amber = "do this": it stands out on a green battery and on a blue one
+                var c = Theme.Amber;
                 for (int y = 0; y < _rows; y++)
                     for (int x = 0; x < _cols; x++)
                     {
                         if (y * _cols + x >= _armCells.Length || !_armCells[y * _cols + x]) continue;
                         var ar = Shrink(CellRect(x, y, 1, 1), 3);
                         Drawn.FillRoundRect(p, ar, 4, BenchArt.A(c, pulse));
-                        Drawn.StrokeRoundRect(p, ar, 4, BenchArt.A(c, 0.45f + 2 * pulse), 1.5f);
+                        Drawn.StrokeRoundRect(p, ar, 4, BenchArt.A(c, 0.95f), 2.5f);
                     }
             }
             else if (BatteryTool)
@@ -823,7 +830,12 @@ namespace DeviceForge.Client.Screens
                 var grid = BenchModel.PartGrid(D, _cols, _rows);
                 for (int y = 0; y < _rows; y++)
                     for (int x = 0; x < _cols; x++)
-                        if (grid[y * _cols + x] == -1) Drawn.FillRoundRect(p, Shrink(CellRect(x, y, 1, 1), 3), 4, BenchArt.A(Theme.Blue, pulse + 0.06f));
+                    {
+                        if (grid[y * _cols + x] != -1) continue;
+                        var br = Shrink(CellRect(x, y, 1, 1), 3);
+                        Drawn.FillRoundRect(p, br, 4, BenchArt.A(Theme.Amber, pulse));
+                        Drawn.StrokeRoundRect(p, br, 4, BenchArt.A(Theme.Amber, 0.95f), 2.5f);
+                    }
             }
         }
 
@@ -1558,15 +1570,15 @@ namespace DeviceForge.Client.Screens
             Color color;
             string text = CaptionText(out color);
             bool show = !string.IsNullOrEmpty(text);
-            _caption.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            _captionBox.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
             if (!show) return;
             _caption.text = text;
             _caption.style.color = color;
-            _caption.style.right = ZoomMode ? 56 : 6;
+            _captionBox.style.right = ZoomMode ? 56 : 6;
             // never over the place the part is about to land on
             bool low = _drag != DragKind.None && _ghostOn && CellRect(_gx, _gy, _dw, _dh).yMin < contentRect.yMin + 36;
-            _caption.style.top = low ? new StyleLength(StyleKeyword.Auto) : new StyleLength(4f);
-            _caption.style.bottom = low ? new StyleLength(4f) : new StyleLength(StyleKeyword.Auto);
+            _captionBox.style.top = low ? new StyleLength(StyleKeyword.Auto) : new StyleLength(4f);
+            _captionBox.style.bottom = low ? new StyleLength(4f) : new StyleLength(StyleKeyword.Auto);
         }
 
         /// <summary>The one short line over the board, or null: the pictures say the rest.</summary>
@@ -1589,7 +1601,7 @@ namespace DeviceForge.Client.Screens
             if (BatteryTool) return "Tap where the battery goes";
             if (ArmedKind < 0) return null;
             if (_armCells != null && Array.IndexOf(_armCells, true) < 0) { color = Theme.Red; return "No room: make space first"; }
-            return "Tap a green cell";
+            return "Tap a glowing spot";
         }
 
         // ---------------------------------------------------------------- Before (a read-only look at an earlier state)

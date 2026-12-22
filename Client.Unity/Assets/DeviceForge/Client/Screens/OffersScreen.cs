@@ -102,6 +102,7 @@ namespace DeviceForge.Client.Screens
             page.style.flexGrow = 1; page.style.flexShrink = 1; page.style.flexBasis = 0; page.style.minWidth = 0; page.style.minHeight = 0;
             _table = page.contentContainer;
             _table.style.flexGrow = 1;
+            if (!Layout.Compact) _table.style.justifyContent = Justify.Center;   // the table is lower than the screen
             body.Add(page);
             _people = null;
             if (!Layout.Compact)
@@ -220,8 +221,9 @@ namespace DeviceForge.Client.Screens
         {
             if (o == null) return "none|" + G.S.Week + "|" + G.S.Dilemmas.Count + "|" + G.S.ExpoInviteOpen;
             var p = G.ProductById(o.ProductId);
+            int need, ready;
             string s = o.Id + "|" + o.Accepted + "|" + o.Round + "|" + o.LastCounter.ToString("0.00") + "|" + DealText.DealUnits(o) + "|" + _asking;
-            return o.Accepted ? s + "|" + G.S.Week + "|" + (p != null ? p.Stock + "|" + p.Batches.Count : "") : s;
+            return o.Accepted ? s + "|" + G.S.Week + "|" + (p != null ? p.Stock + "|" + p.Batches.Count : "") : Short(o, p, out need, out ready) ? s + "|" + ready : s;
         }
 
         private void RefreshTable()
@@ -306,14 +308,14 @@ namespace DeviceForge.Client.Screens
             b.style.backgroundColor = Theme.Text;
             Kit.Radius(b, Theme.T.Radius);
             b.style.borderBottomLeftRadius = 4;
-            Kit.Pad(b, Layout.Compact ? 10 : 18);
+            Kit.Pad(b, Layout.Wide ? 18 : 10);
             b.style.flexShrink = 0;
             return b;
         }
 
         private static Kit.StatPill Big(string key, string value)
         {
-            var s = new Kit.StatPill(key, value, null, false, Layout.Compact ? 40 : 60, Theme.FsBig);
+            var s = new Kit.StatPill(key, value, null, false, Layout.Compact ? 40 : Layout.Regular ? 42 : 60, Theme.FsBig);
             s.Value.style.color = Theme.OnAmber;
             s.pickingMode = PickingMode.Ignore;
             return s;
@@ -322,7 +324,7 @@ namespace DeviceForge.Client.Screens
         private static Label Sign(string s)
         {
             var l = Kit.Display(s, Theme.FsTitle, Theme.OnAmber, true);
-            l.style.marginLeft = l.style.marginRight = Layout.Compact ? 6 : 14;
+            l.style.marginLeft = l.style.marginRight = Layout.Wide ? 14 : 5;
             l.pickingMode = PickingMode.Ignore;
             return l;
         }
@@ -369,6 +371,17 @@ namespace DeviceForge.Client.Screens
             _keep.name = "deal-keep";
             _keep.style.minHeight = t.MinTarget;
             mid.Add(_keep);
+            int need, ready;
+            if (Short(o, p, out need, out ready))
+            {
+                var boxes = new Kit.StatPill("icons/stat_stock", Game.Units(ready) + " / " + Game.Units(need), () => "They want " + Game.Units(need) + " phones. You have " + Game.Units(p.Stock)
+                    + ", and " + Game.Units(ready) + " with the boxes due in 3 weeks. Delivery is 3 to 7 weeks after you accept, so order more or you may be late.", true);
+                boxes.name = "deal-boxes";
+                boxes.SetColor(Theme.Red);
+                boxes.style.minHeight = t.MinTarget;
+                boxes.style.marginLeft = 8;
+                mid.Add(boxes);
+            }
             mid.Add(Kit.Spacer());
             _fuse = new FusePill(_narrow ? 60 : Layout.Compact ? 110 : 160, () => "Answer by " + Game.DateString(o.Deadline) + ", or the caller hangs up.");
             SetFuse(o);
@@ -383,12 +396,24 @@ namespace DeviceForge.Client.Screens
             return root;
         }
 
+        /// <summary>A bulk order larger than the stock plus the boxes that land before the earliest delivery date.</summary>
+        private bool Short(Offer o, Product p, out int need, out int ready)
+        {
+            need = DealText.DealUnits(o); ready = 0;
+            if (o.Type != (int)OfferType.BulkOrder || p == null) return false;
+            ready = p.Stock;
+            foreach (var b in p.Batches) if (b.ArrivalWeek <= G.S.Week + 3) ready += b.Units;
+            return ready < need;
+        }
+
         private VisualElement Answers(Offer o)
         {
+            int need, ready;
+            bool isShort = Short(o, G.ProductById(o.ProductId), out need, out ready);
             var b = Kit.Row(0);
             b.style.marginTop = Theme.T.Gap;
             b.style.flexShrink = 0;
-            var yes = Kit.ActionButton("Accept", "icons/state_ok", () => Accept(o.Id), Kit.BtnKind.Primary);
+            var yes = Kit.ActionButton("Accept", "icons/state_ok", () => Accept(o.Id), isShort ? Kit.BtnKind.Normal : Kit.BtnKind.Primary);
             yes.name = "deal-accept";
             yes.style.flexGrow = 1.4f; yes.style.flexShrink = 1;
             Kit.Tip(yes, () => "Take " + DealText.Price(o, o.LastCounter) + (DealText.PerUnit(o) ? " each, " : " for " + o.Units + "%, ") + Game.Money(DealText.Total(o, o.LastCounter)) + " in all.");
@@ -399,7 +424,11 @@ namespace DeviceForge.Client.Screens
             b.Add(ask);
             VisualElement no;
             if (_narrow) no = Kit.PicButton("icons/state_bad", null, () => Decline(o.Id), "No, thanks");
-            else no = Kit.Button("No, thanks", () => Decline(o.Id), Kit.BtnKind.Ghost);
+            else
+            {
+                no = Kit.Button("No, thanks", () => Decline(o.Id), Kit.BtnKind.Ghost);
+                no.style.backgroundColor = Theme.W.Card;   // readable over the backdrop
+            }
             no.name = "deal-decline";
             no.style.marginLeft = 24;   // away from the other two
             no.style.flexShrink = 0;
@@ -595,26 +624,29 @@ namespace DeviceForge.Client.Screens
                 col.Add(row);
                 return col;
             }
-            var e = Kit.Empty("scenes/empty_deals", "The phone is asleep");
-            e.style.flexShrink = 1;
             var hints = Kit.Row(0);
             hints.style.marginTop = Theme.T.Gap;
             hints.style.flexShrink = 0;
             Product best = null;
             foreach (var p in G.S.Products) if (p.Owner < 0 && G.OnSale(p) && (best == null || G.BulkRate(p) > G.BulkRate(best))) best = p;
             double rate = best != null ? G.BulkRate(best) : 0;
+            var e = Kit.Empty("scenes/empty_deals", rate >= 1000 ? "A shop will call soon" : "Sell more and shops call");
+            e.style.flexShrink = 1;
             var well = Kit.Well(8);
-            var bar = new Kit.PicProgress("icons/stat_sales", rate >= 1000 ? Theme.Lime : Theme.Warn, Game.Units(Math.Min(rate, 1000)) + "/1,000");
-            bar.style.width = Layout.Compact ? 230 : 320;
+            var bar = new Kit.PicProgress("icons/stat_sales", rate >= 1000 ? Theme.Lime : Theme.Warn, Math.Min(rate, 1000).ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " / 1,000 a week");
+            bar.style.width = Layout.Compact ? 270 : 340;
             bar.Set((float)(rate / 1000));
             well.Add(bar);
-            Kit.Tip(well, () => ShopTip(best));
+            Kit.Tip(well, () => ShopTip(best) + "\n" + ClearTip());
             hints.Add(well);
-            var boxes = Kit.Well(8);
-            boxes.style.marginLeft = 10;
-            boxes.Add(Kit.PicRow("icons/stat_stock", 3, 3, Theme.T.StatPic));
-            Kit.Tip(boxes, ClearTip);
-            hints.Add(boxes);
+            if (rate < 1000)
+            {
+                bool has = best != null;
+                var go = Kit.ActionButton(has ? "My phones" : "Make one", has ? "icons/nav_products" : "icons/nav_bench", () => Shell.Show(has ? ScreenId.Products : ScreenId.Bench), Kit.BtnKind.Primary);
+                go.name = "deals-go";
+                go.style.marginLeft = 10; go.style.flexShrink = 0;
+                hints.Add(go);
+            }
             e.Add(hints);
             col.Add(e);
             return col;
@@ -706,7 +738,7 @@ namespace DeviceForge.Client.Screens
                 n.pickingMode = PickingMode.Ignore;
                 col.Add(n);
                 // three hearts: half full for a stranger
-                col.Add(Kit.PicRow("icons/fx_loyalty", (cp.Relationship + 3) / 2f, 3, 22));
+                col.Add(Kit.PicRow("icons/stat_appeal", (cp.Relationship + 3) / 2f, 3, 22));
                 r.Add(col);
                 if (blocked) r.Add(Kit.Chip("icons/state_bad", HomeCards.Weeks(cp.BlockedUntil - g.S.Week)));
                 Kit.Tip(r, () => c.Name + ". " + DealText.RelationTip(c) + (blocked ? " They will not call before " + Game.DateString(c.BlockedUntil) + "." : ""));
@@ -720,7 +752,7 @@ namespace DeviceForge.Client.Screens
             {
                 var b = Kit.Col(0);
                 b.Add(DealKit.Row("icons/state_ok", "Under their secret limit they always say yes."));
-                b.Add(DealKit.Row("icons/fx_loyalty", "Over it you lose hearts: 20 points, and 2 more for every 1% too much."));
+                b.Add(DealKit.Row("icons/stat_appeal", "Over it you lose hearts: 20 points, and 2 more for every 1% too much."));
                 b.Add(DealKit.Row("icons/act_ask", "Then they offer more, half the way to their limit each time."));
                 b.Add(DealKit.Row("icons/state_bad", "No hearts left: they leave, and like you a little less."));
                 b.Add(DealKit.Row("icons/stat_score", "\u201CWe're close\u201D is under 5% too much. \u201CWell above\u201D is over 15%."));

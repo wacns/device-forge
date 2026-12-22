@@ -335,7 +335,7 @@ namespace DeviceForge.Client.SetPieces
             Action<string, string, string, string> add = (pic, value, word, tip) =>
             {
                 var c = new Kit.PicCard(pic, value, word, null, false, Layout.Compact ? 56 : 84);
-                c.style.width = Layout.Compact ? 128 : 170;
+                c.style.width = Layout.Compact ? Mathf.Clamp(Mathf.Floor((Layout.Safe.width - 2 * Theme.T.Pad - 12) / 6) - 10, 104, 140) : 170;   // six in a row: no lonely last card
                 c.style.marginLeft = c.style.marginRight = 5; c.style.marginBottom = 10;
                 Kit.Tip(c, () => tip);
                 grid.Add(c);

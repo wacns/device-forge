@@ -115,8 +115,7 @@ namespace DeviceForge.Client.Screens
             foreach (var b in s.Bays) if (b.Track < 0) idle++;
             if (idle > 0)
                 list.Add(new HomeStep { Id = "idle" + idle, Picture = "research/bay_idle", Short = "Free desk", Priority = 55, Screen = ScreenId.Research, Icon = IconKind.Research, Color = Theme.Teal,
-                    Text = (idle == 1 ? "A research bay is idle" : idle + " research bays are idle") + ": " + g.RpPerWeek().ToString("0.0") + " RP a week is going to waste.",
-                    Tip = "Research points only count while a bay has a project. Newer tiers raise what your next device can do." });
+                    Text = (idle == 1 ? "A desk is free" : idle + " desks are free") + ". Pick something to invent." });
 
             // offers and the Expo
             int offers = g.OpenOffers();
@@ -138,7 +137,7 @@ namespace DeviceForge.Client.Screens
             {
                 var next = Defs.Facilities[s.Facility];
                 list.Add(new HomeStep { Id = "facility", Picture = ArtKeys.Facility(next.Tier), Short = "Move house", Priority = 40, Screen = ScreenId.Company, Icon = IconKind.Home, Color = Theme.Lime,
-                    Text = "You can move into the " + next.Name + " (" + Game.Money(next.Cost) + "): " + next.Bays + " research bays, room for " + next.StaffCap + ".",
+                    Text = "You can move into the " + next.Name + " (" + Game.Money(next.Cost) + "): " + next.Bays + " research " + (next.Bays == 1 ? "desk" : "desks") + ", room for " + next.StaffCap + ".",
                     Tip = "Upkeep is " + Game.Money(next.WeeklyCost) + " a week. Expo booth launches unlock there." });
             }
 

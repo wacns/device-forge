@@ -54,6 +54,7 @@ namespace DeviceForge.Core
             _rng = Rng.FromState(s.RngState, s.RngInc);
             Migrate();
             RebuildLastAwards();
+            KeepEraResult();   // a save from before the verdict was kept
         }
 
         /// <summary>

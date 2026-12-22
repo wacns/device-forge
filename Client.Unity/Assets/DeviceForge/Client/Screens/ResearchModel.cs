@@ -38,7 +38,7 @@ namespace DeviceForge.Client.Screens
             return tier >= 1 && tier <= n.Length ? n[tier - 1] : PlainTracks[(int)t] + " " + tier;
         }
 
-        /// <summary>What a step is good for, as one picture and a sign. Less is good for heat only.</summary>
+        /// <summary>What a step is good for, as one picture and one or two words.</summary>
         public static string GainPicture(TrackId t, int tier)
         {
             switch (t)
@@ -53,9 +53,15 @@ namespace DeviceForge.Client.Screens
         }
         public static string GainSign(TrackId t, int tier)
         {
-            if (t == TrackId.Process) return "−";
-            if (t == TrackId.Assembly && (tier == 2 || tier == 4)) return "thin";
-            return t == TrackId.Assembly && (tier == 3 || tier == 5) ? "new" : "+";
+            switch (t)
+            {
+                case TrackId.Silicon: return "faster";
+                case TrackId.Process: return "cooler";
+                case TrackId.Radio: return "does more";
+                case TrackId.Display: return "nicer";
+                case TrackId.Cells: return "longer";
+                default: return tier == 2 || tier == 4 ? "thinner" : tier == 3 || tier == 5 ? "new" : "better";
+            }
         }
 
         /// <summary>One before-and-after figure of a step on the player's own phone.</summary>

@@ -26,6 +26,7 @@ namespace DeviceForge.Client.Screens
         private readonly Dictionary<int, ProductTile> _tiles = new Dictionary<int, ProductTile>();
         private ProductCard _card;
         private string _order;
+        private string _badge;
         private string _moreKey;
         private Game _game;
 
@@ -105,7 +106,9 @@ namespace DeviceForge.Client.Screens
         {
             var g = G;
             if (g == null || _side == null) return;
-            if (_game != g) { _game = g; _tiles.Clear(); _card = null; _order = null; }
+            // a new game, name or colour: the phones carry the company's badge, so draw their tiles again
+            string badge = g.S.CompanyName + "|" + g.S.CompanyColor;
+            if (_game != g || _badge != badge) { _game = g; _badge = badge; _tiles.Clear(); _card = null; _order = null; }
 
             var mine = new List<Product>();
             foreach (var st in Order)

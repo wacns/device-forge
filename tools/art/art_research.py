@@ -1,6 +1,6 @@
 """Research, facility, venue, market, loan and stock pictures (package c, group "research").
 
-    python art_research.py                    render all 60 finals (256 x 256) into DFArt/research
+    python art_research.py                    render all 61 finals (256 x 256) into DFArt/research
     python art_research.py bay_idle venue_*   only these
     options: --out DIR  --size N  --ss N  --jobs N (at most 4)  --sheet FILE (contact sheet)  --list
 
@@ -288,6 +288,14 @@ def surcharge():
     return P, dict(ground=0, yaw=18, pitch=14)
 
 
+def ledger():
+    """The money table: a clipboard with a list of green and red amounts, and a coin."""
+    P = [Part(B(.72, .95, .07, r=.06), pl(VIOLET)), Part(B(.6, .8, .04, 0, -.05, .07, r=.03), pl(CREAM)), Part(B(.26, .1, .08, 0, .85, .08, r=.05), mt(GOLD, metal=.45))]
+    for i, (c, w) in enumerate(((LIME, .2), (LIME, .13), (RED, .17), (RED, .1))):
+        y = .5 - .33 * i; P += [Part(B(.17, .06, .03, -.33, y, .11, r=.03), pl(GRAPH)), Part(B(w, .085, .04, .46 - w, y, .11, r=.04), gl(c, .15))]
+    return P + [Part(Cz(.36, .07, .62, -.72, .24, e=.05), mt(GOLD, metal=.4)), Part(Tz(.25, .04, .62, -.72, .31), mt('#FFD257', metal=.3))], dict(pitch=14, yaw=22)
+
+
 # ---- Facilities: little dioramas on a base, each bigger and brighter than the last
 def facility_1():
     P = lawn(.98, .84) + [Part(union(B(.62, .38, .5, 0, .38, -.06, r=.04), at(prism([(-.6, 0), (0, .42), (.6, 0)], .48, .02), 0, .74, -.06)), pl('#D9A15C')),
@@ -534,7 +542,7 @@ def batch_large():
 
 
 SCENES = {n: globals()[n] for n in ('process_t1 process_t2 process_t3 process_t4 assembly_t1 assembly_t2 assembly_t3 assembly_t4 assembly_t5 track_silicon track_process track_radio track_display track_cells track_assembly '
-    'future_silicon future_process future_radio future_display future_cells future_assembly bay_idle bay_busy bay_done surcharge facility_1 facility_2 facility_3 facility_4 facility_5 '
+    'future_silicon future_process future_radio future_display future_cells future_assembly bay_idle bay_busy bay_done surcharge ledger facility_1 facility_2 facility_3 facility_4 facility_5 '
     'lab_level_1 lab_level_2 lab_level_3 lab_level_4 lab_level_5 lab_level_6 venue_none venue_garage venue_booth venue_hall venue_arena market_none market_flyers market_posters market_billboards '
     'focus_free focus_panel focus_study focus_trial loan_small loan_medium loan_large loan_investor overdraft expo_none expo_small expo_large batch_small batch_medium batch_large').split()}
 

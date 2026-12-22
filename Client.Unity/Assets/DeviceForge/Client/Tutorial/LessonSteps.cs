@@ -6,6 +6,7 @@ using DeviceForge.Client.SetPieces;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace DeviceForge.Client.Tutorial
 {
@@ -30,6 +31,9 @@ namespace DeviceForge.Client.Tutorial
         /// <summary>Weeks the lesson ran in this step; N: a step's own small number (set piece seen, offers at the start).</summary>
         public int Weeks, N;
         public float Since, T, HopAt;
+        /// <summary>Seconds since the last touch; and in a step that leaves the player free: he waits, or pressed play on a clock that stands. Say it again.</summary>
+        public float Idle;
+        public bool Nudge;
 
         public void Bind(Game g)
         {
@@ -68,6 +72,13 @@ namespace DeviceForge.Client.Tutorial
         public Gesture Gesture = Gesture.Tap;
         /// <summary>The hand shows only after this many seconds without a touch (0: at once).</summary>
         public float HandAfterIdle;
+        /// <summary>For a step without Lock: where it is done. On any other screen its rail button is lit, with a short line.</summary>
+        public ScreenId? Back;
+        public string BackLine = "";
+        /// <summary>Things to look at, not to touch: lit as well.</summary>
+        public Func<LessonContext, string[]> Show;
+        /// <summary>Where on a target the fingertip goes (0 to 1), so the hand does not cover its number. Null: the middle.</summary>
+        public Func<string, Vector2> HandAt;
         /// <summary>False: the step does not apply now and is left out (it may come later).</summary>
         public Func<LessonContext, bool> When;
         public Func<LessonContext, bool> Done;
@@ -139,8 +150,35 @@ namespace DeviceForge.Client.Tutorial
         // first the tags or crates, then the button too (with the choice still open)
         private static string[] PriceTargets(LessonContext c) { return c.TappedAny(Tags) ? Names("price-ok", Tags[0], Tags[1], Tags[2]) : Tags; }
         private static string[] PriceHands(LessonContext c) { return c.TappedAny(Tags) ? Names("price-ok") : Tags; }
-        private static string[] OrderTargets(LessonContext c) { return c.TappedAny(Crates) ? Names("order-commit", Crates[0], Crates[1], Crates[2]) : Crates; }
+        private static string[] OrderTargets(LessonContext c) { return c.TappedAny(Crates) ? Names("order-commit", Crates[0], Crates[1], Crates[2], "order-pay") : Crates; }
         private static string[] OrderHands(LessonContext c) { return Names(c.TappedAny(Crates) ? "order-commit" : Crates[1]); }
+
+        // a card's number is in the middle: tap beside it
+        private static Vector2 BesideNumber(string name) { return name.StartsWith("batch-") || Array.IndexOf(Tags, name) >= 0 ? new Vector2(0.78f, 0.34f) : new Vector2(0.5f, 0.5f); }
+
+        /// <summary>The crowd and its coins: the board's panel under the tags.</summary>
+        private static string[] PriceShow(LessonContext c)
+        {
+            var root = c.Shell.TopModal;
+            if (root == null) return Nothing;
+            if (root.Q("price-crowd") == null)
+            {
+                var head = root.Q(Tags[0])?.parent;
+                var board = head?.parent;
+                int i = board != null ? board.IndexOf(head) + 1 : 0;
+                if (i > 0 && i < board.childCount && string.IsNullOrEmpty(board[i].name)) board[i].name = "price-crowd";
+            }
+            return Names("price-crowd");
+        }
+
+        /// <summary>The shelf bar is amber or red by now (as on the Home card), so "low" is what the player sees.</summary>
+        private static bool LooksLow(LessonContext c) { return c.P.Stock <= 0 || c.G.WeeksOfStock(c.P) < c.G.LeadTime(10000, false) + 2; }
+
+        private static string RestockLine(LessonContext c)
+        {
+            if (LooksLow(c)) return "Boxes are running low! Go to Products.";
+            return c.G.WeeksOfStock(c.P).ToString("0") + " weeks left. New boxes take " + c.G.LeadTime(10000, false) + ". Order early!";
+        }
 
         private static bool LowOnBoxes(LessonContext c)
         {
@@ -187,7 +225,7 @@ namespace DeviceForge.Client.Tutorial
                 },
                 new LessonStep
                 {
-                    Id = "build_it", Screen = ScreenId.Bench, On = LessonPlace.Either, Line = "Looks good! Now let's build it.", Pose = "pip_happy",
+                    Id = "build_it", Screen = ScreenId.Bench, On = LessonPlace.Either, Line = "Looks good! Let's build it.", Pose = "pip_happy",
                     Done = c => c.P != null,
                     Targets = c => Names(c.Shell.ModalOpen ? "build-commit" : "bench-build"),
                     Act = c => Build(c, c.D), ActLabel = "Build it",
@@ -244,7 +282,7 @@ namespace DeviceForge.Client.Tutorial
                     When = c => c.P != null,
                     Done = c => c.P.LaunchCommitted || c.P.LaunchWeek >= 0 || c.Tapped("price-ok"),
                     Ensure = c => Flows.OpenLaunch?.Invoke(c.Shell, c.P.Id),
-                    Tapped = TapPrice, Targets = PriceTargets, Hands = PriceHands,
+                    Tapped = TapPrice, Targets = PriceTargets, Hands = PriceHands, Show = PriceShow, HandAt = BesideNumber,
                     Exit = c => { if (Lesson.ChosenPrice <= 0) Lesson.ChosenPrice = Price(c); },
                     ActLabel = "You pick", Act = c => Lesson.ChosenPrice = Price(c),
                 },
@@ -255,7 +293,7 @@ namespace DeviceForge.Client.Tutorial
                     Done = c => c.P.Batches.Count > 0 || c.P.Stock > 0 || c.P.LaunchWeek >= 0,
                     Enter = c => Lesson.ChosenBatch = 0,
                     Ensure = c => Flows.OpenOrder?.Invoke(c.Shell, c.P.Id),
-                    Tapped = TapCrate, Targets = OrderTargets, Hands = OrderHands,
+                    Tapped = TapCrate, Targets = OrderTargets, Hands = OrderHands, HandAt = BesideNumber,
                     Act = Order, ActLabel = "Order medium",
                 },
                 new LessonStep
@@ -312,7 +350,8 @@ namespace DeviceForge.Client.Tutorial
                 },
                 new LessonStep
                 {
-                    Id = "go_restock", Line = "Boxes are running low! Go to Products.", Pose = "pip_worried",
+                    Id = "go_restock", Line = "New boxes take time. Order early!",
+                    SayFor = RestockLine, PoseOf = c => LooksLow(c) ? "pip_worried" : "pip_point",
                     When = c => c.P != null && c.G.OnSale(c.P),
                     Done = c => c.Did(TutorialStep.Restock) || c.P.Batches.Count > 0 || c.At(ScreenId.Products),
                     Targets = c => Names("rail-Products"),
@@ -324,7 +363,7 @@ namespace DeviceForge.Client.Tutorial
                     When = c => c.P != null && c.G.OnSale(c.P),
                     Done = c => c.Did(TutorialStep.Restock) || c.P.Batches.Count > 0,
                     Enter = c => Lesson.ChosenBatch = 0,
-                    Tapped = TapCrate,
+                    Tapped = TapCrate, HandAt = BesideNumber,
                     Targets = c => c.Shell.ModalOpen ? OrderTargets(c) : Names("product-restock"),
                     Hands = c => c.Shell.ModalOpen ? OrderHands(c) : Names("product-restock"),
                     Act = Order, ActLabel = "Order medium",
@@ -348,6 +387,7 @@ namespace DeviceForge.Client.Tutorial
                 new LessonStep
                 {
                     Id = "answer_deal", On = LessonPlace.Either, Lock = false, Line = "Accept, or ask a little more. Hearts show patience.", Pose = "pip_think",
+                    Back = ScreenId.Offers, BackLine = "They are still on the phone. Go back!",
                     When = c => c.G.OpenOffers() > 0,
                     Enter = c => { c.N = c.G.OpenOffers(); if (!c.At(ScreenId.Offers)) c.Shell.Show(ScreenId.Offers); },
                     Done = c => c.N > 0 && c.G.OpenOffers() < c.N,
@@ -383,11 +423,13 @@ namespace DeviceForge.Client.Tutorial
                 new LessonStep
                 {
                     Id = "build_next", Lock = false, Dim = false, HandAfterIdle = 8,
-                    SayFor = c => c.T < 12 ? "Change anything you like. Then build it." : "",
-                    PoseOf = c => c.T < 12 ? "pip_think" : "",
+                    Line = "Change anything you like. Then build it.", Back = ScreenId.Bench, BackLine = "Back to the bench. Build phone two!",
+                    SayFor = c => c.T < 12 || c.Nudge ? "Change anything you like. Then build it." : "",
+                    PoseOf = c => c.T < 12 || c.Nudge ? "pip_think" : "",
                     When = c => c.Next != null || c.Built >= 2,
                     Done = c => c.Built >= 2,
                     Targets = c => Names("bench-build"),
+                    Act = c => Build(c, c.Next), ActLabel = "Build it",
                 },
                 new LessonStep
                 {

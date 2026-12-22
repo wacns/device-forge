@@ -49,6 +49,7 @@ namespace DeviceForge.Client.Screens
         // body
         private VisualElement _viewHost, _btnXray, _bodyControls;
         private Kit.Stepper _stW, _stH, _stT;
+        private VisualElement _sizes, _paints, _btnPaint;   // phones: the colours take the place of the sizes
         private readonly List<Kit.BenchSwatch> _swatches = new List<Kit.BenchSwatch>();
         // screen
         private VisualElement _screenControls, _displayTile, _inputRow;
@@ -72,6 +73,7 @@ namespace DeviceForge.Client.Screens
             _tabs = _compactTabs = null;
             _pages = null;
             _choice = null;
+            _sizes = _paints = _btnPaint = null;
             for (int i = 0; i < 3; i++) _inputLocked[i] = false;
         }
 
@@ -128,7 +130,7 @@ namespace DeviceForge.Client.Screens
             if (wide)
             {
                 var models = Kit.Card(12);
-                models.style.width = 232;
+                models.style.width = 256;
                 models.style.flexShrink = 0;
                 models.style.marginRight = t.Gap;
                 models.Add(_pages[TabModels]);
@@ -165,14 +167,22 @@ namespace DeviceForge.Client.Screens
             _pages = new VisualElement[5];
             MakeBin();
             _pages[TabParts] = _bin;
-            _pages[TabBody] = BuildBodyPage(width);
-            _pages[TabScreen] = BuildScreenPage(width);
-            _pages[TabCheck] = BuildCheckPage(width);
+            float pad = Layout.Compact ? 4 : 8;
+            _pages[TabBody] = BuildBodyPage(width - 2 * pad);
+            _pages[TabScreen] = BuildScreenPage(width - 2 * pad);
+            _pages[TabCheck] = BuildCheckPage(width - 2 * pad);
             _pages[TabModels] = BuildModelsPage();
             foreach (int id in ids)
             {
                 _pages[id].style.flexGrow = 1;
                 _pages[id].style.minHeight = 0;
+                if (id != TabParts)
+                {
+                    // a quiet dark plate, so that the room behind does not show between the controls
+                    _pages[id].style.backgroundColor = new Color(Theme.Well.r, Theme.Well.g, Theme.Well.b, 0.55f);
+                    Kit.Radius(_pages[id], Theme.T.RadiusCtl);
+                    Kit.Pad(_pages[id], pad);
+                }
                 host.Add(_pages[id]);
             }
             return panel;
@@ -181,6 +191,7 @@ namespace DeviceForge.Client.Screens
         private void ShowPage(int page)
         {
             _tab = page;
+            if (page == TabBody) ShowPaints(false);
             int at = Array.IndexOf(_tabPages, page);
             if (at < 0) return;
             _tabs.Select(at, false);
@@ -404,8 +415,10 @@ namespace DeviceForge.Client.Screens
         /// <summary>The phone in 3D, large, beside its three sizes and twelve colours.</summary>
         private VisualElement BuildBodyPage(float width)
         {
-            float steps = 48 + 2 * Theme.T.Stepper + (Layout.Compact ? 64 : 80) + 10;
-            bool side = width - steps - 8 >= 100;
+            bool compact = Layout.Compact;
+            float figure = compact ? 50 : 80;
+            float steps = 48 + 2 * Theme.T.Stepper + figure + (compact ? 6 : 10);
+            bool side = width - steps - 6 >= 88;
             var page = new VisualElement();
             var view = BuildTurntable();
             var scroll = Kit.Scroll();
@@ -414,7 +427,7 @@ namespace DeviceForge.Client.Screens
                 page.style.flexDirection = FlexDirection.Row;
                 view.style.flexGrow = 1;
                 view.style.flexBasis = 0;
-                view.style.marginRight = 8;
+                view.style.marginRight = 6;
                 scroll.style.width = steps;
                 scroll.style.flexGrow = 0;
                 scroll.style.flexShrink = 0;
@@ -427,18 +440,57 @@ namespace DeviceForge.Client.Screens
                 scroll.Add(view);
                 page.Add(scroll);
             }
-            var c = new VisualElement();
-            _bodyControls = c;
-            _stW = SizeRow(c, "parts/size_width", new Kit.Stepper(0, 0, 1, 1, v => v.ToString("0"), v => Chassis("width", () => _d.W = Math.Round(v))),
+            var all = new VisualElement();
+            _bodyControls = all;
+            var c = _sizes = new VisualElement();
+            all.Add(c);
+            _stW = SizeRow(c, "parts/size_width", new Kit.Stepper(0, 0, 1, 1, v => v.ToString("0"), v => Chassis("width", () => _d.W = Math.Round(v)), 0, figure),
                 () => "Width: " + _d.W.ToString("0") + " mm. A wider phone has room for more battery and stays cooler, but it is heavier and costs more. " + Bench.Cols(_d) + " cells fit across.");
-            _stH = SizeRow(c, "parts/size_height", new Kit.Stepper(0, 0, 1, 1, v => v.ToString("0"), v => Chassis("height", () => _d.H = Math.Round(v))),
+            _stH = SizeRow(c, "parts/size_height", new Kit.Stepper(0, 0, 1, 1, v => v.ToString("0"), v => Chassis("height", () => _d.H = Math.Round(v)), 0, figure),
                 () => "Height: " + _d.H.ToString("0") + " mm. A taller phone has room for more battery. " + Bench.Rows(_d) + " cells fit along it. Better ways of building allow taller ones.");
-            _stT = SizeRow(c, "parts/size_thick", new Kit.Stepper(0, 0, 1, 0.5f, v => v.ToString("0.#"), v => Chassis("thickness", () => _d.T = Math.Round(v * 2) / 2.0)),
+            _stT = SizeRow(c, "parts/size_thick", new Kit.Stepper(0, 0, 1, 0.5f, v => v.ToString("0.#"), v => Chassis("thickness", () => _d.T = Math.Round(v * 2) / 2.0), 0, figure),
                 () => "Thickness: " + _d.T.ToString("0.0") + " mm. Thicker holds more battery and stays cooler. Every millimetre over " + Defs.TRef(G.Year).ToString("0") + " makes it feel clumsier (4% off its build).");
             _stT[_stT.childCount - 1].name = "body-thicker";
-            c.Add(BuildColours(null, Layout.Compact ? 30 : 32));
-            scroll.Add(c);
+            _paints = BuildColours(null, 32);
+            all.Add(_paints);
+            scroll.Add(all);
+            if (compact && side)
+            {
+                // no room for both beside the phone: one button swaps the sizes for the twelve colours
+                _stT.parent.style.marginBottom = 0;
+                _btnPaint = Kit.BenchTool("parts/size_width", () => ShowPaints(_paints.style.display == DisplayStyle.None), () => "Its colour, or its size.");
+                var dots = new VisualElement { name = "paint-dots", pickingMode = PickingMode.Ignore };
+                dots.style.flexDirection = FlexDirection.Row;
+                dots.style.flexWrap = Wrap.Wrap;
+                dots.style.width = 30; dots.style.height = 30;
+                foreach (int i in new[] { FirstColours[0], FirstColours[1], FirstColours[2], FirstColours[5] })
+                {
+                    var dot = new VisualElement { pickingMode = PickingMode.Ignore };
+                    dot.style.width = dot.style.height = 13;
+                    dot.style.marginLeft = dot.style.marginTop = dot.style.marginRight = dot.style.marginBottom = 1;
+                    dot.style.backgroundColor = Theme.Shells[i];
+                    Kit.Radius(dot, 6.5f);
+                    dots.Add(dot);
+                }
+                _btnPaint.Add(dots);
+                _btnPaint.style.position = Position.Absolute;
+                _btnPaint.style.left = 0; _btnPaint.style.bottom = 0;
+                view.Q("bench-front").style.display = DisplayStyle.None;   // it faces front by itself, and a double tap does it too
+                _btnXray.style.right = 0; _btnXray.style.bottom = 0;
+                view.Add(_btnPaint);
+                ShowPaints(false);
+            }
             return page;
+        }
+
+        /// <summary>Phones: the colours or the sizes beside the phone. Elsewhere both are there.</summary>
+        private void ShowPaints(bool on)
+        {
+            if (_btnPaint == null) return;
+            _paints.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
+            _sizes.style.display = on ? DisplayStyle.None : DisplayStyle.Flex;
+            _btnPaint.Q<Picture>().style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
+            _btnPaint.Q("paint-dots").style.display = on ? DisplayStyle.None : DisplayStyle.Flex;
         }
 
         private Kit.Stepper SizeRow(VisualElement c, string pic, Kit.Stepper st, Func<string> tip)
@@ -518,8 +570,9 @@ namespace DeviceForge.Client.Screens
             });
             _viewHost.RegisterCallback<PointerUpEvent>(e => { if (_viewHost.HasPointerCapture(e.pointerId)) _viewHost.ReleasePointer(e.pointerId); });
 
-            var front = Kit.BenchTool(Kit.BenchGlyph.Front, () => { var pv = GameApp.I != null ? GameApp.I.Preview : null; if (pv != null) pv.FaceFront(); }, () => "Face it front. Drag the phone to turn it.");
+            var front = Kit.BenchTool(Kit.BenchGlyph.Front, () => { var pv = GameApp.I != null ? GameApp.I.Preview : null; if (pv != null) pv.FaceFront(0.6f, true); }, () => "Face it front. Drag the phone to turn it.");
             _btnXray = Kit.BenchTool("parts/phone_exploded", ToggleXray, () => "Look inside" + (Layout.Touch ? "." : " (X)."), 34);
+            front.name = "bench-front";
             front.style.position = Position.Absolute; front.style.left = 4; front.style.bottom = 4;
             _btnXray.style.position = Position.Absolute; _btnXray.style.right = 4; _btnXray.style.bottom = 4;
             _btnXray.style.backgroundColor = _xray ? Theme.AmberDeep : Theme.Raised2;
@@ -687,9 +740,12 @@ namespace DeviceForge.Client.Screens
                 var card = new Kit.PicCard(BenchModel.PresetPic[i], BenchModel.PresetNames[i], null, () => NewFromPreset(idx), false, 56);
                 card.name = "preset-" + i;
                 card.style.flexGrow = 1; card.style.flexBasis = 0; card.style.minWidth = 0;
-                Kit.Pad(card, 3);
+                Kit.Pad(card, 2);
+                card.style.backgroundColor = Theme.Raised2;
+                Kit.Border(card, Theme.Raised2, 2);
                 card.Title.style.fontSize = Theme.T.FsTiny;
-                if (i > 0) card.style.marginLeft = 6;
+                card.Title.style.whiteSpace = WhiteSpace.NoWrap;
+                if (i > 0) card.style.marginLeft = 4;
                 var plus = new Kit.BenchGlyphIcon(Kit.BenchGlyph.Plus, 22, Theme.Amber);
                 plus.style.position = Position.Absolute; plus.style.right = 2; plus.style.top = 2;
                 card.Add(plus);

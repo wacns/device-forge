@@ -120,7 +120,7 @@ namespace DeviceForge.Core
                 case TutorialStep.ReadReview: t.Screen = "Review"; t.Line = "The critics tried it. What do they say?"; break;
                 case TutorialStep.Restock:
                     t.Screen = "Products"; t.Wait = !RunningLow(p);
-                    t.Line = t.Wait ? "Your boxes are selling. Keep an eye on them." : "Boxes are running low! New ones need four weeks."; break;
+                    t.Line = t.Wait ? "Your boxes are selling. Keep an eye on them." : "New boxes need four weeks. Order early."; break;
                 case TutorialStep.NextPhone:
                 {
                     var next = SuccessorOnBench(p.Design.Id);

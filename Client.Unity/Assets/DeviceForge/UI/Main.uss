@@ -59,8 +59,11 @@
 
 /* ---- sliders */
 .df-slider { margin: 0; }
-.df-slider #unity-tracker { background-color: rgb(20, 18, 43); border-width: 0; height: 10px; margin-top: -5px; border-radius: 5px; }
-.df-slider #unity-dragger { background-color: rgb(255, 176, 46); border-width: 0; width: 22px; height: 22px; margin-top: -11px; border-radius: 11px; }
+/* the runtime theme leaves this box without a height: the bar then sits at the top of the row and only its thin line takes a touch */
+.df-slider #unity-drag-container { flex-grow: 1; height: 24px; }
+.df-compact .df-slider #unity-drag-container, .df-regular .df-slider #unity-drag-container, .df-touch .df-slider #unity-drag-container { height: 44px; }
+.df-slider #unity-tracker { background-color: rgb(20, 18, 43); border-width: 0; height: 10px; top: 50%; margin-top: -5px; border-radius: 5px; }
+.df-slider #unity-dragger { background-color: rgb(255, 176, 46); border-width: 0; width: 22px; height: 22px; top: 50%; margin-top: -11px; border-radius: 11px; }
 .df-slider #unity-dragger-border { display: none; }
 .df-slider > .unity-base-field__label { display: none; }
 
@@ -74,6 +77,11 @@
 .df-scroll .unity-scroller--vertical .unity-base-slider__dragger { background-color: rgba(255, 248, 236, 0.35); border-width: 0; border-radius: 4px; width: 6px; }
 .df-scroll .unity-scroller--vertical .unity-base-slider__tracker { background-color: rgba(0, 0, 0, 0); border-width: 0; }
 .df-scroll .unity-scroller__low-button, .df-scroll .unity-scroller__high-button { display: none; }
+
+/* sideways */
+.df-scroll .unity-scroller--horizontal { height: 8px; }
+.df-scroll .unity-scroller--horizontal .unity-base-slider__dragger { background-color: rgba(255, 248, 236, 0.35); border-width: 0; border-radius: 4px; height: 6px; }
+.df-scroll .unity-scroller--horizontal .unity-base-slider__tracker { background-color: rgba(0, 0, 0, 0); border-width: 0; }
 
 /* ---- list rows */
 .df-row { flex-direction: row; align-items: center; padding: 10px 12px; border-radius: 12px; }
@@ -113,6 +121,9 @@
 
 .df-compact .df-scroll .unity-scroller--vertical { width: 4px; }
 .df-compact .df-scroll .unity-scroller--vertical .unity-base-slider__dragger { width: 4px; }
+
+.df-compact .df-scroll .unity-scroller--horizontal { height: 4px; }
+.df-compact .df-scroll .unity-scroller--horizontal .unity-base-slider__dragger { height: 4px; }
 
 /* ---- shell bits */
 .df-iconbtn { background-color: rgba(0, 0, 0, 0); transition-property: background-color; transition-duration: 0.12s; }

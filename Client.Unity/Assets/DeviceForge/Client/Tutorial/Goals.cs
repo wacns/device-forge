@@ -32,7 +32,7 @@ namespace DeviceForge.Client.Tutorial
         private static Shell _shell;
         private static Game _game;
         private static bool _off;
-        private static Goal _current, _next;
+        private static Goal _current;
         private static float _progress, _readyAt, _lookedAt;
         private static int _row;
         private static readonly List<WeakReference<VisualElement>> Views = new List<WeakReference<VisualElement>>();
@@ -226,7 +226,7 @@ namespace DeviceForge.Client.Tutorial
         private static void Enter(Game g)
         {
             _game = g;
-            _current = _next = null;
+            _current = null;
             _row = 0;
             _off = false;
             if (g == null) return;
@@ -256,8 +256,6 @@ namespace DeviceForge.Client.Tutorial
             if (_current != null && list.Contains(_current)) cur = _current;
             if (cur != _current) _row = _current == null ? _row : 0;
             _current = cur;
-            _next = null;
-            foreach (var x in list) if (x != cur) { _next = x; break; }
             _progress = cur != null ? Mathf.Clamp01(cur.Progress(g)) : 0;
             Refresh();
             if (cur == null || _progress < 1) return;
@@ -278,7 +276,10 @@ namespace DeviceForge.Client.Tutorial
             foreach (var v in Live())
                 if (LessonTargets.Usable(v))
                 {
-                    Reward.Pop(v, goal.Picture, goal.Words, Theme.Lime);
+                    // over the room, so the words of the card stay readable
+                    var room = _shell.Content.Q("home-lab");
+                    if (LessonTargets.Usable(room)) Reward.Pop(room, goal.Picture, goal.Words, Theme.Lime, 56, true);
+                    else Reward.Pop(v, goal.Picture, goal.Words, Theme.Lime);
                     var sticker = v.Q("todo-pic");
                     if (sticker != null) Reward.Stamp(sticker);
                 }
@@ -316,6 +317,10 @@ namespace DeviceForge.Client.Tutorial
             card.userData = "";
             Views.Add(new WeakReference<VisualElement>(card));
             card.RegisterCallback<AttachToPanelEvent>(_ => { card.userData = ""; Fill(card); });
+            card.RegisterCallback<GeometryChangedEvent>(e =>
+            {
+                if (e.newRect.width > 1 && e.newRect.width < 250 && card.Q("todo-words") != null) card.schedule.Execute(() => Narrow(card));
+            });
             Fill(card);
             return card;
         }
@@ -330,12 +335,13 @@ namespace DeviceForge.Client.Tutorial
             bool folded = LessonStore.Has("todo.folded");
             string number = "";
             try { number = _current.Number(Session.G); } catch (Exception e) { Debug.LogException(e); }
-            string sig = _current.Id + "|" + number + "|" + _progress.ToString("0.000") + "|" + folded + "|" + (_next != null ? _next.Id : "") + "|" + Layout.Generation;
+            string sig = _current.Id + "|" + number + "|" + _progress.ToString("0.000") + "|" + folded + "|" + Layout.Generation;
             if (sig.Equals(card.userData)) return;
             bool same = card.userData is string && ((string)card.userData).StartsWith(_current.Id + "|", StringComparison.Ordinal);
             card.userData = sig;
             card.Clear();
             card.style.flexDirection = FlexDirection.Row;
+            card.style.flexWrap = Wrap.NoWrap;
             card.style.alignItems = Align.Center;
 
             var pic = Kit.PicTile(_current.Picture, folded ? 40 : 56);
@@ -351,7 +357,7 @@ namespace DeviceForge.Client.Tutorial
             }
             else
             {
-                var col = new VisualElement { pickingMode = PickingMode.Ignore };
+                var col = new VisualElement { name = "todo-words", pickingMode = PickingMode.Ignore };
                 col.style.flexGrow = 1; col.style.flexShrink = 1; col.style.marginLeft = 10;
                 var title = Kit.Display(_current.Words, Theme.Fs, Theme.Text, true);
                 title.pickingMode = PickingMode.Ignore;
@@ -369,14 +375,6 @@ namespace DeviceForge.Client.Tutorial
                 row.Add(n);
                 col.Add(row);
                 card.Add(col);
-                if (_next != null)
-                {
-                    // what comes after, as a small dark picture
-                    var hint = Kit.Pic(_next.Picture, 28);
-                    hint.style.opacity = 0.35f;
-                    hint.style.marginLeft = 8;
-                    card.Add(hint);
-                }
             }
             var fold = new VisualElement();
             Kit.Click(fold, () =>
@@ -388,12 +386,52 @@ namespace DeviceForge.Client.Tutorial
             fold.style.alignItems = Align.Center;
             fold.style.justifyContent = Justify.Center;
             fold.style.flexShrink = 0;
-            fold.Add(new Icon(folded ? IconKind.Plus : IconKind.Close, 20));
+            fold.Add(new FoldMark(folded));
             Kit.Tip(fold, () => folded ? "Open the goal" : "Fold the goal");
             fold.name = "todo-fold";
             fold.RegisterCallback<ClickEvent>(e => e.StopPropagation());
             card.Add(fold);
+            if (!folded && card.layout.width < 250) Narrow(card);   // not laid out yet: the callback below does it
             if (!same) Tween.PopIn(card, 0.3f);
+        }
+
+        /// <summary>A chevron: down on a folded card (it opens), up on an open one (it folds).</summary>
+        private sealed class FoldMark : Drawn
+        {
+            private readonly bool _down;
+            public FoldMark(bool down)
+            {
+                _down = down;
+                pickingMode = PickingMode.Ignore;
+                style.width = style.height = 20;
+                style.flexShrink = 0;
+            }
+
+            protected override void Draw(Painter2D p, Rect r)
+            {
+                float y = _down ? 0.35f : 0.65f;
+                p.strokeColor = Theme.TextDim; p.lineWidth = 3; p.lineCap = LineCap.Round; p.lineJoin = LineJoin.Round;
+                p.BeginPath();
+                p.MoveTo(new Vector2(r.x + r.width * 0.18f, r.y + r.height * y));
+                p.LineTo(new Vector2(r.center.x, r.y + r.height * (1 - y)));
+                p.LineTo(new Vector2(r.x + r.width * 0.82f, r.y + r.height * y));
+                p.Stroke();
+            }
+        }
+
+        /// <summary>A narrow card (big text): the picture and the fold button on one line, the words under them on the whole width.</summary>
+        private static void Narrow(VisualElement card)
+        {
+            var words = card.Q("todo-words");
+            if (words == null || card.style.flexWrap == Wrap.Wrap) return;
+            card.style.flexWrap = Wrap.Wrap;
+            words.style.width = Length.Percent(100);
+            words.style.flexShrink = 0;
+            words.style.marginLeft = 0;
+            words.style.marginTop = 4;
+            words.BringToFront();
+            var fold = card.Q("todo-fold");
+            if (fold != null) fold.style.marginLeft = StyleKeyword.Auto;
         }
 
         /// <summary>Tapped: to the place where the goal is reached, with a ring round it.</summary>

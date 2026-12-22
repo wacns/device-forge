@@ -86,8 +86,8 @@ namespace DeviceForge.Client
         }
 
         /// <summary>
-        /// Painted plastic with a clear-coat feel (high smoothness, little metal); pale neutral shells
-        /// read as satin metal paint.
+        /// Painted plastic with a soft sheen; pale neutral shells read as satin metal paint. Smoother than this, the flat
+        /// back mirrors the key light and flashes white at some angles.
         /// </summary>
         public static void Shell(Material m, Color shell, float alpha = 1f)
         {
@@ -97,7 +97,7 @@ namespace DeviceForge.Client
             var c = shell; c.a = alpha;
             m.SetColor(BaseColor, c);
             m.SetFloat(Metallic, metal ? 0.55f : 0.08f);
-            m.SetFloat(Smoothness, metal ? 0.7f : 0.78f);
+            m.SetFloat(Smoothness, metal ? 0.58f : 0.54f);
         }
 
         /// <summary>Keys contrast with the shell: silver rubber on dark shells, graphite rubber on light ones.</summary>

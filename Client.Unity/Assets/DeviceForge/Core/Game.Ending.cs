@@ -13,6 +13,7 @@ namespace DeviceForge.Core
         public double Score;     // as the reviewer's card shows it, 1 to 10
     }
 
+    [Serializable]
     public sealed class RivalTally
     {
         public int Rival;
@@ -21,10 +22,26 @@ namespace DeviceForge.Core
         public double Share;     // of everything sold there
     }
 
+    [Serializable]
     public sealed class EraMark
     {
         public string Key, Title, Detail;
         public bool Done;
+    }
+
+    /// <summary>
+    /// The verdict on the garage years as it stood the week they ended. Kept in the save, so nothing that happens later
+    /// changes it. An empty grade means there is none yet (Unity's serializer has no null).
+    /// </summary>
+    [Serializable]
+    public sealed class EraRecord
+    {
+        public int Points;
+        public string Grade = "", Headline = "";
+        public bool Bankrupt;
+        public double Cash, NetWorth;
+        public List<EraMark> Marks = new List<EraMark>();
+        public List<RivalTally> Rivals = new List<RivalTally>();   // strongest first
     }
 
     /// <summary>The story years on one page (see <see cref="Game.Summary"/>).</summary>
@@ -65,6 +82,16 @@ namespace DeviceForge.Core
             S.EraEnd = keepPlaying ? EraEndState.KeptPlaying : EraEndState.Closed;
         }
 
+        private bool HasEraRecord { get { return S.EraResult != null && !string.IsNullOrEmpty(S.EraResult.Grade); } }
+
+        /// <summary>Keeps the verdict of the garage years once they are over; does nothing before that, or a second time.</summary>
+        private void KeepEraResult()
+        {
+            if (S.EraEnd == EraEndState.NotYet || HasEraRecord) return;
+            var e = Summary(FirstEraEnd);
+            S.EraResult = new EraRecord { Points = e.Points, Grade = e.Grade, Headline = e.Headline, Bankrupt = e.Bankrupt, Cash = e.Cash, NetWorth = e.NetWorth, Marks = e.Marks, Rivals = e.Rivals };
+        }
+
         /// <summary>
         /// The company's years up to and including a year, on one page. Works at any time: before the year is over it shows
         /// how things stand. A pure query.
@@ -72,7 +99,7 @@ namespace DeviceForge.Core
         public EraSummary Summary(int endYear = FirstEraEnd)
         {
             int endWeek = (endYear + 1 - Defs.StartYear) * Defs.WeeksPerYear;   // first week after it
-            var e = new EraSummary { FromYear = Defs.StartYear, EndYear = endYear, Finished = S.Week >= endWeek, Bankrupt = S.Bankrupt, Cash = S.Cash, NetWorth = NetWorth() };
+            var e = new EraSummary { FromYear = Defs.StartYear, EndYear = endYear, Finished = S.Week >= endWeek, Bankrupt = S.Bankrupt && S.Week <= endWeek /* a later one is not theirs */, Cash = S.Cash, NetWorth = NetWorth() };
 
             // ---- phones
             double ratings = 0;
@@ -159,18 +186,29 @@ namespace DeviceForge.Core
                 if (Year == endYear) lastProfit = soFar;
             }
 
+            if (endYear == FirstEraEnd && S.EraEnd != EraEndState.NotYet && HasEraRecord)
+            {
+                // judged already: the page keeps saying what it said that week
+                var r = S.EraResult;
+                e.Points = r.Points; e.Grade = r.Grade; e.Headline = r.Headline; e.Bankrupt = r.Bankrupt; e.Cash = r.Cash; e.NetWorth = r.NetWorth;
+                e.Marks = new List<EraMark>(r.Marks);
+                e.Rivals = new List<RivalTally>(r.Rivals);
+                e.Toughest = e.Rivals.Count > 0 ? e.Rivals[0] : null;
+                return e;
+            }
+
             // ---- marks and grade
             double top = e.Best != null ? e.Best.Review.R : 0;
-            bool loved = top >= 7, inBlack = lastProfit > 0 && !S.Bankrupt;
+            bool loved = top >= 7, inBlack = lastProfit > 0 && !e.Bankrupt;
             e.Marks.Add(new EraMark { Key = "loved", Title = "Loved", Done = loved, Detail = e.Best == null ? "No phone yet" : e.Best.Name + " scored " + top.ToString("0.0") + (loved ? "" : ". 7.0 would do it") });
             e.Marks.Add(new EraMark { Key = "profit", Title = "In the black", Done = inBlack, Detail = (lastProfit >= 0 ? "Earned " : "Lost ") + Money(Math.Abs(lastProfit)) + " in " + endYear });
             e.Marks.Add(new EraMark { Key = "outsold", Title = "Giant slayer", Done = beaten != null, Detail = beaten != null ? "Outsold " + beaten : "No rival outsold in a year" });
             double pts = 35 * Rating.Clamp((top - 4.5) / 4, 0, 1) + 15 * Rating.Clamp((e.AverageRating - 4.5) / 3, 0, 1)
                 + (inBlack ? 15 : 0) + (beaten != null ? 15 : 0) + 10 * Rating.Clamp(e.NetWorth / 35_000_000, 0, 1) + Math.Min(10, 2.5 * e.Awards.Count);
-            if (S.Bankrupt) pts = Math.Min(pts, 30);
+            if (e.Bankrupt) pts = Math.Min(pts, 30);
             e.Points = (int)Math.Round(pts);
             e.Grade = e.Points >= 88 ? "A+" : e.Points >= 75 ? "A" : e.Points >= 58 ? "B" : e.Points >= 40 ? "C" : "D";
-            e.Headline = S.Bankrupt ? "It ended too soon" : e.Launches == 0 ? "The garage that dreamed" : e.Points >= 88 ? "The garage that changed phones"
+            e.Headline = e.Bankrupt ? "It ended too soon" : e.Launches == 0 ? "The garage that dreamed" : e.Points >= 88 ? "The garage that changed phones"
                 : e.Points >= 75 ? "Everybody knows your name" : e.Points >= 58 ? "A real phone company" : e.Points >= 40 ? "Still standing" : "A brave little garage";
             return e;
         }

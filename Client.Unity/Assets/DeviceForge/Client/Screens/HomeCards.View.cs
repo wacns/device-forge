@@ -32,10 +32,32 @@ namespace DeviceForge.Client.Screens
         public void Mount(VisualElement host)
         {
             var goal = Goals.BuildCard();   // hides and refreshes itself
+            _first = true;
+            if (HomeScreen.Strip)
+            {
+                // side by side: the goal over what is on its way, the phone, what waits for an answer, the other phones
+                var left = new VisualElement();
+                left.style.flexShrink = 0; left.style.flexGrow = 1; left.style.flexBasis = Layout.Wide ? 340 : 260;
+                goal.style.marginBottom = Theme.T.Gap;
+                left.Add(goal);
+                left.Add(_cards[3].Root);
+                host.Add(left);
+                Side(host, _cards[1].Root, Layout.Wide ? 480 : 350);
+                Side(host, _cards[0].Root, -1);   // as wide as its pictures
+                Side(host, _cards[2].Root, 3 * (Theme.T.TilePic + 6) + 4);
+                _cards[2].Root.style.flexGrow = 0;
+                return;
+            }
             goal.style.marginBottom = Theme.T.Gap;
             host.Add(goal);
             foreach (var c in _cards) host.Add(c.Root);
-            _first = true;
+        }
+
+        private static void Side(VisualElement host, VisualElement card, float basis)
+        {
+            card.style.flexGrow = 1; card.style.flexBasis = basis < 0 ? new StyleLength(StyleKeyword.Auto) : basis;
+            card.style.marginLeft = Theme.T.Gap;
+            host.Add(card);
         }
 
         public void Refresh(Game g)
@@ -123,9 +145,10 @@ namespace DeviceForge.Client.Screens
 
         protected override void Fill(VisualElement host, Game g)
         {
+            if (HomeScreen.Strip) host.style.flexDirection = FlexDirection.Row;
             if (g.S.Cash < 0)
             {
-                var c = Scene("home-money", "scenes/ev_moneylow", "In the red", () => Shell.Show(ScreenId.Finance), "icons/cash", gg => Game.Money(gg.S.Cash), gg => gg.BelowFloor);
+                var c = Scene(host, "home-money", "scenes/ev_moneylow", "In the red", () => Shell.Show(ScreenId.Finance), "icons/cash", gg => Game.Money(gg.S.Cash), gg => gg.BelowFloor);
                 Kit.Tip(c, () =>
                 {
                     var n = Session.G;
@@ -139,7 +162,7 @@ namespace DeviceForge.Client.Screens
             {
                 var card = d;
                 var def = Cards.Of((DilemmaType)d.Type);
-                var c = Scene("home-card", ArtKeys.Choice(def.Picture), def.Title, () => DilemmaModal.Open(Shell, card.Id), "icons/stat_time",
+                var c = Scene(host, "home-card", ArtKeys.Choice(def.Picture), def.Title, () => DilemmaModal.Open(Shell, card.Id), "icons/stat_time",
                     gg => HomeCards.Weeks(Math.Max(0, card.Deadline + 1 - gg.S.Week)), gg => card.Deadline <= gg.S.Week);
                 Kit.Tip(c, () => card.Text + " Answer by " + Game.DateString(card.Deadline) + ", or the last choice happens by itself.");
                 host.Add(c);
@@ -147,18 +170,24 @@ namespace DeviceForge.Client.Screens
             if (g.S.ExpoInviteOpen)
             {
                 int deadline = ExpoInvite.DeadlineWeek(g);
-                var c = Scene("home-expo", "scenes/ev_expo", "Expo " + g.Year, () => ExpoInvite.Open(Shell), "icons/stat_time",
+                var c = Scene(host, "home-expo", "scenes/ev_expo", "Expo " + g.Year, () => ExpoInvite.Open(Shell), "icons/stat_time",
                     gg => HomeCards.Weeks(Math.Max(0, deadline + 1 - gg.S.Week)), gg => deadline <= gg.S.Week);
                 Kit.Tip(c, () => "The Pocket Expo wants an answer by " + Game.DateString(deadline) + ": a stand, or none this year.");
                 host.Add(c);
             }
         }
 
-        private VisualElement Scene(string name, string picture, string title, Action open, string key, Func<Game, string> value, Func<Game, bool> urgent)
+        private VisualElement Scene(VisualElement host, string name, string picture, string title, Action open, string key, Func<Game, string> value, Func<Game, bool> urgent)
         {
-            var h = Kit.SceneHeader(picture, title, Layout.Compact ? 96 : Layout.Regular ? 130 : 160);
+            var h = Kit.SceneHeader(picture, title, Layout.Compact ? 60 : Layout.Regular ? 130 : 160);   // on a phone the Restock button must stay in view under it
             h.name = name;
             h.style.marginBottom = Theme.T.Gap;
+            if (HomeScreen.Strip)
+            {
+                h.style.height = StyleKeyword.Auto; h.style.marginBottom = 0;
+                h.style.flexGrow = 1; h.style.width = Layout.Wide ? 260 : 190; h.style.minWidth = Layout.Wide ? 260 : 190;
+                if (host.childCount > 0) h.style.marginLeft = Theme.T.Gap;
+            }
             Kit.Border(h, Theme.Amber, 3);
             var strip = h.Q("strip");
             strip.style.flexDirection = FlexDirection.Row;
@@ -200,7 +229,7 @@ namespace DeviceForge.Client.Screens
         protected override string Sig(Game g)
         {
             var p = Pick(g);
-            return p == null ? "none" : p.Id + ":" + p.Name + ":" + p.Stage + ":" + g.OnSale(p) + ":" + p.LaunchCommitted + ":" + (p.Batches.Count > 0) + ":" + (p.Stock > 0) + ":" + Low(g, p) + ":" + p.Price;
+            return p == null ? "none" : p.Id + ":" + p.Name + ":" + p.Stage + ":" + g.OnSale(p) + ":" + p.LaunchCommitted + ":" + (p.Batches.Count > 0) + ":" + (p.Stock > 0) + ":" + Low(g, p) + ":" + p.Price + ":" + g.S.CompanyName + ":" + g.S.CompanyColor;   // the picture carries the name and colour
         }
 
         /// <summary>0 fine, 1 time to order, 2 it will run out before new boxes arrive.</summary>
@@ -217,15 +246,16 @@ namespace DeviceForge.Client.Screens
         protected override void Fill(VisualElement host, Game g)
         {
             var t = Theme.T;
-            var card = Kit.Card(12);
+            var card = Kit.Card(Layout.Compact ? 8 : 12);
             card.name = "home-phone";
-            card.style.marginBottom = t.Gap;
+            card.style.marginBottom = HomeScreen.Strip ? 0 : t.Gap;
+            if (HomeScreen.Strip) { card.style.flexGrow = 1; card.style.justifyContent = Justify.Center; }
             host.Add(card);
             var p = Pick(g);
             if (p == null)
             {
                 card.style.alignItems = Align.Center;
-                var pic = Kit.Pic("parts/phone_unfinished", Layout.Compact ? 120 : 180);
+                var pic = Kit.Pic("parts/phone_unfinished", Layout.Compact || HomeScreen.Strip ? 120 : 180);
                 Kit.Bob(pic);
                 card.Add(pic);
                 var b = Kit.ActionButton("Finish it", "icons/nav_bench", () => Shell.Show(ScreenId.Bench), Kit.BtnKind.Primary);
@@ -237,16 +267,27 @@ namespace DeviceForge.Client.Screens
             }
             int id = p.Id;
             bool sale = g.OnSale(p);
-            float ph = Layout.Compact ? 92 : Layout.Regular ? 130 : 170;
+            float ph = Layout.Compact ? 84 : Layout.Regular ? 150 : 180;
             var top = Kit.Row(0);
             top.name = "home-phone-open";
             top.style.minHeight = t.MinTarget;
+            // the phone on a bright tile: a dark phone would vanish on the dark card
+            float pw = Mathf.Round(ph * 0.72f);
+            var tile = new VisualElement { pickingMode = PickingMode.Ignore };
+            tile.style.width = pw; tile.style.height = ph;
+            tile.style.flexShrink = 0;
+            tile.style.marginRight = Layout.Compact ? 10 : 16;
+            tile.style.overflow = Overflow.Hidden;
+            Kit.Radius(tile, 14);
+            Kit.PaintGradient(tile, Theme.Hex(0xFF9F5A), Theme.Hex(0xC4487A));
             var thumb = ProductThumb.Make(p.Design, ph, ph);
-            thumb.style.marginLeft = -ph * 0.14f; thumb.style.marginRight = -ph * 0.08f;
-            top.Add(thumb);
+            thumb.style.position = Position.Absolute;
+            thumb.style.left = (pw - ph) / 2; thumb.style.top = 0;
+            tile.Add(thumb);
+            top.Add(tile);
             var col = new VisualElement { pickingMode = PickingMode.Ignore };
             col.style.flexGrow = 1; col.style.flexShrink = 1; col.style.minWidth = 0;
-            var name = Kit.Display(p.Name, Theme.FsBig, Theme.Text, true);
+            var name = Kit.Display(p.Name, Layout.Compact ? Theme.Fs : Theme.FsBig, Theme.Text, true);
             name.pickingMode = PickingMode.Ignore;
             name.AddToClassList("df-ellipsis");
             name.style.whiteSpace = WhiteSpace.NoWrap; name.style.overflow = Overflow.Hidden; name.style.textOverflow = TextOverflow.Ellipsis;
@@ -257,6 +298,18 @@ namespace DeviceForge.Client.Screens
             col.Add(pills);
             top.Add(col);
             card.Add(top);
+            if (HomeScreen.Strip)
+            {
+                // a wide card: the picture on the left, everything else beside it
+                card.style.flexDirection = FlexDirection.Row;
+                card.style.alignItems = Align.Center;
+                top.style.flexShrink = 0;
+                var side = new VisualElement();
+                side.style.flexGrow = 1; side.style.flexShrink = 1; side.style.flexBasis = 0; side.style.minWidth = 0;
+                side.Add(col);
+                card.Add(side);
+                card = side;
+            }
             Kit.Click(top, () => Open(id));
             Func<string, string, Kit.StatPill> pill = (key, v) =>
             {
@@ -415,7 +468,7 @@ namespace DeviceForge.Client.Screens
         private static bool SoldOut(Product p) { return p.Stage == (int)ProductStage.OnSale && p.Stock <= 0; }
 
         public override bool Visible(Game g) { return Rest(g).Count > 0; }
-        protected override string Sig(Game g) { string s = ""; foreach (var p in Rest(g)) s += p.Id + (SoldOut(p) ? "!" : "") + ","; return s; }
+        protected override string Sig(Game g) { string s = g.S.CompanyName + ":" + g.S.CompanyColor + ":"; foreach (var p in Rest(g)) s += p.Id + (SoldOut(p) ? "!" : "") + ","; return s; }
 
         protected override void Fill(VisualElement host, Game g)
         {

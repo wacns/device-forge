@@ -29,6 +29,7 @@ namespace DeviceForge.Core
             TutorialTick();
 
             S.Week++;
+            KeepEraResult();
             SaveRng();
         }
 

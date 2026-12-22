@@ -43,7 +43,7 @@ namespace DeviceForge.Client.UI
         public static readonly World Products = Make("products", 0x7A3A1E, 0x3A1B26, 0x7A3F2A, 0xFF8A4C, "scenes/bg_products");
         public static readonly World Deals = Make("deals", 0x7A2450, 0x351536, 0x74305C, 0xFF6FA8, "scenes/bg_deals");
         public static readonly World Company = Make("company", 0x2B5E2F, 0x142F2C, 0x2F5F3C, 0x8EDB5A, "scenes/bg_company");
-        public static readonly World Money = Make("money", 0x66500F, 0x2E2418, 0x5E4A1C, 0xFFCB3D, "scenes/bg_money");
+        public static readonly World Money = Make("money", 0x8A5A12, 0x2E2418, 0x74481A, 0xFFCB3D, "scenes/bg_money");
         public static readonly World Sheet = Make("sheet", 0x2C2A5E, 0x17173A, 0x343368, 0x8FA2FF, "scenes/bg_sheet");
         public static readonly World Stage = Make("stage", 0x2A1F5C, 0x0E0C26, 0x332A66, 0xFFB02E, null);
 

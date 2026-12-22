@@ -72,6 +72,7 @@ namespace DeviceForge.Client.Screens
         {
             var two = Kit.Row(0, Align.FlexStart);
             float w = Mathf.Min(Width - 56, Layout.Safe.width - 2 * Theme.T.Pad) * (Layout.Compact ? 0.52f : 0.55f);
+            w = Mathf.Round(w);   // a broken width can hide the last line of a wrapped text
             float h = w * 9 / 16f;
             if (Layout.Compact) h = Mathf.Clamp(Layout.Safe.height - Theme.T.SheetHeader - 2 * Theme.T.Pad, 200, Mathf.Max(h, 290));   // all the height there is
             art = Kit.SceneHeader(scene, "", h);
@@ -80,8 +81,10 @@ namespace DeviceForge.Client.Screens
             art.style.flexShrink = 0;
             var strip = art.Q("strip");
             strip.Clear();
+            strip.style.flexShrink = 0;
             var text = Kit.Text(story, Theme.Fs, Theme.Text);
             text.name = "story";
+            text.style.flexShrink = 0;
             strip.Add(text);
             two.Add(art);
             right = new VisualElement();
@@ -107,12 +110,14 @@ namespace DeviceForge.Client.Screens
                 fuse.Set(d.CreatedWeek, d.Deadline, g.S.Week);
                 fuse.style.position = Position.Absolute;
                 fuse.style.left = 8; fuse.style.top = 8;
+                fuse.name = "card-fuse";
                 art.Add(fuse);
                 var p = g.ProductById(d.ProductId);
                 string more = Context(g, d, p);
                 if (more.Length > 0)
                 {
                     var why = Kit.Why(() => more);
+                    why.name = "card-why";
                     why.style.position = Position.Absolute;
                     why.style.right = 4; why.style.top = 6;
                     art.Add(why);
@@ -160,7 +165,14 @@ namespace DeviceForge.Client.Screens
                 var t = Kit.Display(o.Short, Layout.Compact ? Theme.Fs : Theme.FsBig, Theme.Text, true);
                 t.pickingMode = PickingMode.Ignore;
                 col.Add(t);
-                col.Add(Kit.EffectChips(o.Effects));
+                if (Nothing(o.Effects))
+                {
+                    var same = Kit.Text("No change", Theme.FsSmall, Theme.TextDim);
+                    same.pickingMode = PickingMode.Ignore;
+                    same.style.marginTop = 4;
+                    col.Add(same);
+                }
+                else col.Add(Kit.EffectChips(o.Effects));
                 row.Add(col);
                 Add(row);
                 if (!o.Available) Kit.Locked(tile, true);
@@ -197,6 +209,14 @@ namespace DeviceForge.Client.Screens
             }
         }
 
+        /// <summary>No effect at all: words say that better than a cloud.</summary>
+        private static bool Nothing(List<CardEffect> effects)
+        {
+            if (effects == null || effects.Count == 0) return true;
+            foreach (var e in effects) if (ArtKeys.Effect(e.Kind) != "icons/fx_nothing") return false;
+            return true;
+        }
+
         /// <summary>The numbers behind the story, for the "?".</summary>
         private static string Context(Game g, Dilemma d, Product p)
         {
@@ -228,6 +248,9 @@ namespace DeviceForge.Client.Screens
             }
             Sfx.Stamp();
             var r = g.LastCardOutcome;
+            // answered: no more time running
+            card?.Q("card-fuse")?.RemoveFromHierarchy();
+            card?.Q("card-why")?.RemoveFromHierarchy();
             using (Theme.Use(World.Deals)) ShowOutcome(shell, card, right, r.Text, r.Neutral ? "pip_think" : r.Good ? "pip_cheer" : "pip_worried", r.Effects);
             if (r.Good && !r.Neutral) Reward.Confetti(24, 1f);
             Session.Changed();
@@ -238,6 +261,11 @@ namespace DeviceForge.Client.Screens
             right.Clear();
             right.name = "card-outcome";
             right.style.alignItems = Align.Center;
+            right.style.justifyContent = Justify.Center;
+            right.style.alignSelf = Align.Stretch;
+            right.style.backgroundColor = Theme.W.Card;   // words on a card, not on the backdrop
+            Kit.Radius(right, Theme.T.Radius);
+            Kit.Pad(right, Layout.Compact ? 10 : 18);
             var pip = Kit.Pic("people/" + pose, Layout.Compact ? 104 : 170);
             right.Add(pip);
             Tween.PopIn(pip, 0.35f);
@@ -246,7 +274,7 @@ namespace DeviceForge.Client.Screens
             l.style.unityTextAlign = TextAnchor.MiddleCenter;
             l.style.marginTop = 4;
             right.Add(l);
-            if (effects != null && effects.Count > 0)
+            if (!Nothing(effects))
             {
                 var row = Kit.Row(0);
                 row.style.flexWrap = Wrap.Wrap;

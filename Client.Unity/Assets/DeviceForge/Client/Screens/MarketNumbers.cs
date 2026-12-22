@@ -582,7 +582,7 @@ namespace DeviceForge.Client.Screens
             var dash = new VisualElement();
             dash.style.width = 22; dash.style.height = 0; dash.style.borderTopWidth = 2; dash.style.borderTopColor = new Color(1, 1, 1, 0.5f);
             line.Add(dash);
-            var lt = Kit.Dim(mode == 0 ? (Layout.Compact ? "median value" : "median value: above it, more score per dollar") : "median " + AxisWord[mode - 1] + " in this band", Theme.FsTiny);
+            var lt = Kit.Dim(mode == 0 ? (Layout.Compact ? "fair price" : "fair price: above the line you get more for the money") : "median " + AxisWord[mode - 1] + " in this band", Theme.FsTiny);
             lt.style.marginLeft = 6;
             line.Add(lt);
             _legend.Add(line);

@@ -3,6 +3,26 @@
 Each `## vX.Y.Z` entry becomes the notes of that release (tools/release_notes.py). Add the entry for
 the version in `VERSION` before running `python tools/release.py`.
 
+## v0.2.0
+
+The picture update: a new look, a real tutorial and an ending.
+
+- Everything has a picture now: parts, research, people, rivals, shops, events and buttons, all drawn
+  for this game. Every screen has its own colours and far fewer words. Tap a "?" for the details.
+- A hands-on lesson with Pip: place the last part of your first phone, switch it on, set the price,
+  launch it, read the reviews and answer your first deal. You can skip it, or play it again from
+  Settings.
+- Goals on the home screen, so there is always something to aim for.
+- A lively garage with your team at work, which changes as you move to bigger places.
+- 14 new events across 2000, 2001 and 2002, each with its own scene and choices.
+- An ending after 2002: your phones on a shelf, a grade and your toughest rival. Then keep playing or
+  start again. Your best phones stay on the title screen.
+- Fairer scores: $1 more or less no longer changes the review by a big step, and a giant body is no
+  longer a free win. In a game you already started, sales may shift a little.
+- A bulk order warns you when you will not have enough boxes.
+
+Tip: start a new company to see the lesson.
+
 ## v0.1.1
 
 - Undo on the Bench, and a Before button: hold it to see the design as it was when you opened it.

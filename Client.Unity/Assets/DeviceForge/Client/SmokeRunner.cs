@@ -284,6 +284,7 @@ namespace DeviceForge.Client
                     if (!_done.Contains(need)) _checks.Add("FAIL never reached: " + need);
             }
 
+            if (extras) yield return Guarded(RoomsPart(shell, p));
             if (ending) Session.Save("smoke_late");
             if (extras) yield return Round2(shell, p.Id);
             if (extras)

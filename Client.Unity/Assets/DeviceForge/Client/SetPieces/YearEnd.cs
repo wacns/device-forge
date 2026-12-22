@@ -253,7 +253,7 @@ namespace DeviceForge.Client.SetPieces
                     dotEls[k].style.opacity = k == i ? 1f : 0.4f;
                     dotEls[k].style.scale = new Scale(Vector3.one * (k == i ? 1.15f : 0.85f));
                 }
-                back.style.visibility = i == 0 ? Visibility.Hidden : Visibility.Visible;
+                back.style.visibility = i == 0 ? new StyleEnum<Visibility>(Visibility.Hidden) : new StyleEnum<Visibility>(StyleKeyword.Null);
                 next.text = i == pages.Count - 1 ? "Done" : "Next";
                 if (!stage.Relaying) Sfx.Whoosh();
             };

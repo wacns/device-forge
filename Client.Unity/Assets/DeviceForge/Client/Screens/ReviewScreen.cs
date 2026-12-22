@@ -15,7 +15,7 @@ namespace DeviceForge.Client.Screens
     /// </summary>
     public static class ReviewView
     {
-        private const float SheetWidth = 1100;
+        private static float SheetWidth { get { return SellUi.CardW(960); } }
 
         [AppInit]
         private static void Init(Shell shell)
@@ -39,7 +39,7 @@ namespace DeviceForge.Client.Screens
             }
         }
 
-        private static float BodyH { get { return Layout.Compact ? Layout.Safe.height - Theme.T.SheetHeader - 2 * Theme.T.Pad : Mathf.Clamp(Layout.Safe.height - 320, 300, 560); } }
+        private static float BodyH { get { return Layout.Compact ? Layout.Safe.height - Theme.T.SheetHeader - 2 * Theme.T.Pad : Mathf.Clamp(Layout.Safe.height - 230, 300, 410); } }
 
         // ---------------------------------------------------------------- before the launch
 
@@ -93,11 +93,11 @@ namespace DeviceForge.Client.Screens
             }
             outer.Add(bar);
 
-            float h = BodyH - (Layout.Compact ? 52 : 48) - Theme.T.Gap;
+            float h = BodyH - (Layout.Compact ? 60 : 50) - Theme.T.Gap;
             panes.Add(Faces(shell, f, h, () => panes.Select(2)));
             ReviewWaterfall wf;
             panes.Add(Why(f, h, out wf));
-            panes.Add(Next(shell, f, close));
+            panes.Add(Next(shell, f, h, close));
             panes.Add(Shelf(g, f, h));
             outer.Add(panes.Host);
 
@@ -213,10 +213,11 @@ namespace DeviceForge.Client.Screens
 
         // ---------------------------------------------------------------- Next
 
-        private static VisualElement Next(Shell shell, ReviewFacts f, Action close)
+        private static VisualElement Next(Shell shell, ReviewFacts f, float h, Action close)
         {
             var row = SellUi.Flex(true, Align.Stretch);
             row.name = "review-moves";
+            if (!Layout.Compact) row.style.minHeight = h;   // the card keeps its size from tab to tab
             var cfs = f.P.Owner < 0 ? f.Counterfactuals(3) : new List<ReviewFacts.Counterfactual>();
             if (cfs.Count == 0)
             {
@@ -226,7 +227,7 @@ namespace DeviceForge.Client.Screens
             }
             for (int i = 0; i < cfs.Count; i++)
             {
-                var c = ReviewKit.TryCard(shell, f, cfs[i], close, i == 0 && cfs[i].Free);
+                var c = ReviewKit.TryCard(shell, f, cfs[i], close, i == 0 && cfs[i].Free, Mathf.Clamp(h - 152, 64, 150));
                 c.style.flexGrow = 1; c.style.flexShrink = 1; c.style.flexBasis = 0; c.style.minWidth = 0;
                 c.style.maxWidth = 360;
                 if (i > 0) c.style.marginLeft = Theme.T.Gap;

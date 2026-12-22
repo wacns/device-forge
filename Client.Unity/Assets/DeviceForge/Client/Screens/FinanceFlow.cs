@@ -14,7 +14,7 @@ namespace DeviceForge.Client.Screens
     public sealed class MoneyFlow : VisualElement
     {
         private static readonly string[] OutKeys = { "research/batch_medium", "icons/nav_company", "icons/nav_research", "icons/stat_reach", "icons/nav_home" };
-        private static readonly string[] OutWords = { "Phones", "Team", "Research", "Ads", "House" };
+        private static readonly string[] OutWords = { "Factory", "Team", "Research", "Ads", "House" };
         private static readonly string[] OutTips =
         {
             "What the sold phones cost to build. Boxes are paid when you order them and when they come; this counts them as they sell.",
@@ -41,13 +41,13 @@ namespace DeviceForge.Client.Screens
             style.minHeight = page ? (Layout.Wide ? 400 : 290) : 5 * 44;
             float pic = Layout.Wide ? 48 : page ? 40 : 36;
 
-            var ins = Col(narrow ? 106 : Layout.Compact ? 150 : page && !Layout.Wide ? 112 : 180);
+            var ins = Col(narrow ? 106 : Layout.Compact ? 126 : page && !Layout.Wide ? 112 : 146);
             _phoneArt = new VisualElement();
             _phoneArt.style.width = pic; _phoneArt.style.height = pic * 1.35f;
             _phoneArt.style.alignItems = Align.Center;
             _phoneArt.style.justifyContent = Justify.Center;
             _phoneArt.style.flexShrink = 0;
-            _rows[0] = Item(ins, _phoneArt, "Phones", out _in[0], () => "Phones sold, after the shops keep their 25%. " + _tip);
+            _rows[0] = Item(ins, _phoneArt, "Sales", out _in[0], () => "Phones sold, after the shops keep their 25%. " + _tip);
             _rows[1] = Item(ins, Kit.Pic("icons/nav_deals", pic), "Deals", out _in[1], () => "Money from deals. " + _tip);
             Add(ins);
 
@@ -178,7 +178,8 @@ namespace DeviceForge.Client.Screens
                 var color = _in ? Theme.Lime : Theme.Hex(0xFF8A6B);
                 float pigY = r.center.y;
                 var pts = new List<KeyValuePair<Vector2, Vector2>>();
-                // first all the pipes, then the coins on them
+                var full = new List<int>();
+                // first the empty pipes, then the full ones over them, then the coins
                 for (int i = 0; i < _n; i++)
                 {
                     float y = r.yMin + r.height * (i + 0.5f) / _n;
@@ -189,9 +190,14 @@ namespace DeviceForge.Client.Screens
                     var a = _in ? row : pig; var b = _in ? pig : row;
                     pts.Add(new KeyValuePair<Vector2, Vector2>(a, b));
                     bool on = _v[i] > 0.0001f;
-                    float w = on ? Mathf.Lerp(5, most, Mathf.Sqrt(_v[i])) : 3;
-                    Curve(p, a, b, new Color(Theme.Well.r, Theme.Well.g, Theme.Well.b, on ? 0.9f : 0.5f), w + 5);
-                    if (on) Curve(p, a, b, color, w);
+                    if (!on) Curve(p, a, b, new Color(Theme.Well.r, Theme.Well.g, Theme.Well.b, 0.5f), 8);
+                    if (on) full.Add(i);
+                }
+                foreach (int i in full)
+                {
+                    float w = Mathf.Lerp(5, most, Mathf.Sqrt(_v[i]));
+                    Curve(p, pts[i].Key, pts[i].Value, Theme.Well, w + 5);
+                    Curve(p, pts[i].Key, pts[i].Value, color, w);
                 }
                 if (Tween.ReduceMotion) return;
                 for (int i = 0; i < _n; i++)
@@ -209,16 +215,18 @@ namespace DeviceForge.Client.Screens
 
             private static void Curve(Painter2D p, Vector2 a, Vector2 b, Color c, float w)
             {
-                float m = (a.x + b.x) / 2;
-                p.strokeColor = c; p.lineWidth = w; p.lineCap = LineCap.Butt;
-                p.BeginPath(); p.MoveTo(a);
-                p.BezierCurveTo(new Vector2(m, a.y), new Vector2(m, b.y), b);
+                // round ends that stay inside the box
+                float m = (a.x + b.x) / 2, inset = Mathf.Min(18, (b.x - a.x) * 0.2f);
+                p.strokeColor = c; p.lineWidth = w; p.lineCap = LineCap.Round;
+                p.BeginPath(); p.MoveTo(new Vector2(a.x + inset, a.y));
+                p.BezierCurveTo(new Vector2(m, a.y), new Vector2(m, b.y), new Vector2(b.x - inset, b.y));
                 p.Stroke();
             }
 
             private static Vector2 Point(Vector2 a, Vector2 b, float t)
             {
-                float m = (a.x + b.x) / 2, u = 1 - t;
+                float m = (a.x + b.x) / 2, inset = Mathf.Min(18, (b.x - a.x) * 0.2f), u = 1 - t;
+                a.x += inset; b.x -= inset;
                 return u * u * u * a + 3 * u * u * t * new Vector2(m, a.y) + 3 * u * t * t * new Vector2(m, b.y) + t * t * t * b;
             }
         }

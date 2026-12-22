@@ -156,7 +156,20 @@ namespace DeviceForge.Client.SetPieces
             // ---- the name on top
             var name = SetPiece.Headline(p.Name, Theme.FsHuge, Theme.Text);
             name.style.whiteSpace = WhiteSpace.NoWrap;
-            var nameBox = SetPiece.Centered(name, 0, st.SkipReserve);
+            VisualElement nameBox;
+            if (st.Compact)
+            {
+                // low screens: the antenna reaches the middle of the top, so the name gets its own plate in the corner
+                nameBox = StageKit.Panel(8);
+                nameBox.pickingMode = PickingMode.Ignore;
+                nameBox.Add(name);
+                StageKit.Put(nameBox, 4, 8);
+                nameBox.style.maxWidth = st.W * 0.3f;
+                name.style.fontSize = Theme.FsTitle;
+                name.style.overflow = Overflow.Hidden;
+                name.style.textOverflow = TextOverflow.Ellipsis;
+            }
+            else nameBox = SetPiece.Centered(name, 0, st.SkipReserve);
             safe.Add(nameBox);
 
             // ---- left: its best parts as pictures; right: the price and who hears of it
@@ -265,7 +278,8 @@ namespace DeviceForge.Client.SetPieces
             }
 
             // full: about 6 s
-            name.style.opacity = 0;
+            var title = st.Compact ? nameBox : name;   // the plate comes with its words
+            title.style.opacity = 0;
             curtain.Open(0);
             devBox.style.opacity = 0;
             Sfx.Thump();
@@ -274,7 +288,7 @@ namespace DeviceForge.Client.SetPieces
             {
                 Tween.PopIn(devBox, 0.5f);
                 SetPiece.TurnPreview(-170, 1.6f, true);
-                Tween.PopIn(name, 0.4f, 0.2f);
+                Tween.PopIn(title, 0.4f, 0.2f);
                 crowd.Hop(1);
                 Sfx.Chime();
             });

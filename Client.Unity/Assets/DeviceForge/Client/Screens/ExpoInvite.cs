@@ -92,7 +92,7 @@ namespace DeviceForge.Client.Screens
                 // the trophy: bright when it can be won, dark and crossed out when not
                 var cup = new VisualElement { pickingMode = PickingMode.Ignore };
                 cup.style.marginTop = 6;
-                var tp = Kit.Pic("icons/trophy_device", Layout.Compact ? 36 : 48);
+                var tp = Kit.Pic("icons/trophy_device", Layout.Compact ? 46 : 60);
                 tp.style.opacity = i == 0 ? 0.35f : 1;
                 cup.Add(tp);
                 var mark = Kit.Pic(i == 0 ? "icons/state_bad" : "icons/state_ok", 20);
@@ -150,11 +150,11 @@ namespace DeviceForge.Client.Screens
             w.style.alignItems = Align.Center;
             w.style.minHeight = Theme.T.MinTarget;
             w.style.paddingRight = 10;
-            if (mine != null) w.Add(ProductThumb.Make(mine.Design, 40, 40)); else w.Add(Kit.Pic("parts/phone_unfinished", 36));
+            if (mine != null) w.Add(ProductThumb.Make(mine.Design, 52, 52)); else w.Add(Kit.Pic("parts/phone_unfinished", 36));
             w.Add(Score(mine != null ? mine.Review.R.ToString("0.0") : "?"));
             if (rival != null)
             {
-                var vs = Kit.Pic(ArtKeys.Boss(rival.Owner), 36);
+                var vs = Kit.Pic(ArtKeys.Boss(rival.Owner), 44);
                 vs.style.marginLeft = 14;
                 w.Add(vs);
                 w.Add(Score(rival.Review.R.ToString("0.0")));

@@ -17,6 +17,7 @@ namespace DeviceForge.Client.Tutorial
 
         private readonly List<Rect> _targets = new List<Rect>();   // what may be touched
         private readonly List<Rect> _goal = new List<Rect>();      // where the holes go (grown, overlapping ones joined)
+        private int _ringCount;                                    // the first holes are targets; the rest only show something
         private readonly List<Rect> _shown = new List<Rect>();     // where they are
         private readonly List<Rect> _from = new List<Rect>();
         private readonly List<VisualElement> _rings = new List<VisualElement>();
@@ -51,8 +52,8 @@ namespace DeviceForge.Client.Tutorial
             return base.ContainsPoint(p);
         }
 
-        /// <summary>Lights these rects (own coordinates). fresh = a new step: the holes glide there; otherwise they stick to their targets.</summary>
-        public void Light(List<Rect> targets, bool dim, bool ring, bool fresh)
+        /// <summary>Lights these rects (own coordinates). fresh = a new step: the holes glide there; otherwise they stick to their targets. show = things to look at only: lit, without a ring and closed to touches.</summary>
+        public void Light(List<Rect> targets, bool dim, bool ring, bool fresh, List<Rect> show = null)
         {
             _targets.Clear(); _targets.AddRange(targets);
             var next = new List<Rect>();
@@ -68,6 +69,16 @@ namespace DeviceForge.Client.Tutorial
                     }
                 next.Add(r);
             }
+            _ringCount = next.Count;
+            if (show != null)
+                foreach (var t in show)
+                {
+                    // holes must not overlap (they would cancel out): this one starts where the target above it ends
+                    var r = t;
+                    for (int i = 0; i < next.Count; i++)
+                        if (next[i].Overlaps(r)) r = next[i].center.y < r.center.y ? Rect.MinMaxRect(r.xMin, next[i].yMax, r.xMax, r.yMax) : Rect.MinMaxRect(r.xMin, r.yMin, r.xMax, next[i].yMin);
+                    if (r.width > 8 && r.height > 8) next.Add(r);
+                }
             if (fresh || next.Count != _goal.Count)
             {
                 _from.Clear();
@@ -130,7 +141,7 @@ namespace DeviceForge.Client.Tutorial
         // the rings are elements, so their breathing does not redraw the dimmed screen
         private void Rings(float now)
         {
-            int n = _ringOn ? _shown.Count : 0;
+            int n = _ringOn ? Mathf.Min(_ringCount, _shown.Count) : 0;
             while (_rings.Count < n)
             {
                 var ring = new VisualElement { pickingMode = PickingMode.Ignore };

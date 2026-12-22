@@ -421,6 +421,7 @@ namespace DeviceForge.Core
         public List<string> Seen = new List<string>();         // client: introductions already shown
         public List<string> Goals = new List<string>();        // client: goals already stamped
         public EraEndState EraEnd;                             // the 2002 ending: not yet, waiting, kept playing or closed
+        public EraRecord EraResult = new EraRecord();          // its verdict, kept from the week it came; an empty grade: none
         public List<CardRecord> CardLog = new List<CardRecord>();   // every event card answered, oldest first
         public double PartsFactor;                             // batch price factor of a parts bargain, until PartsUntil
         public int PartsUntil;
