@@ -55,7 +55,7 @@ namespace DeviceForge.Core.Tests.Harness
                 case BotKind.OnlyStronger: p.FirstStep = StepKind.Stronger; p.OnlyStep = true; break;
                 case BotKind.OnlyLeaner: p.FirstStep = StepKind.Leaner; p.OnlyStep = true; break;
                 case BotKind.NoResearch: p.ResearchUntilYear = 2006; break;
-                case BotKind.Slow: p.Hires = 0.5; p.Cadence = 60; break;
+                case BotKind.Slow: p.Hires = 0.6; p.Cadence = 60; break;
                 case BotKind.Cautious:
                     p.Price = PriceRule.Ref; p.AllBands = false; p.BatchWeeks = 6; p.Reserve = 600_000; p.ExpoStand = false; break;
                 case BotKind.Careless:
@@ -224,7 +224,7 @@ namespace DeviceForge.Core.Tests.Harness
         /// </summary>
         private bool BuyBest()
         {
-            Upgrade best = null, now = null;
+            Upgrade best = null, now = null, goal = null;
             double top = 0, topNow = 0;
             bool lead = S.Tech.Projects.Count < G.ProjectCap && HasLead();
             foreach (var u in Choices())
@@ -235,15 +235,26 @@ namespace DeviceForge.Core.Tests.Harness
                 if (u.Big && Wanted(u) == 0 && w * 3 * Margin * Math.Max(10e6, G.TrailingRevenue()) < u.Cash) continue;      // it has to earn its money back in three years
                 double score = w / u.Rp;
                 if (P.FirstStep.HasValue && !u.Big && u.Extra < 0 && u.Kind == P.FirstStep.Value) score *= 1000;
+                if (u.Key == _goal) goal = u;
                 if (score > top) { top = score; best = u; }
                 if (u.CanBuy && score > topNow) { topNow = score; now = u; }
             }
+            if (goal != null && goal.WeeksAway < 6) best = goal;       // what it has been saving for
+            _goal = "";
             if (best == null) return false;
             if (best.CanBuy) return Buy(best);
-            if (best.WeeksAway < 6) return false;
+            if (best.WeeksAway < 6) { _goal = best.Key; return false; }
             return now != null && Buy(now);
         }
 
+        /// <summary>What it could buy this week and what it thinks of it, for looking into one game.</summary>
+        public string Explain()
+        {
+            return string.Join("\n", Choices().Where(u => u.OpensWeek < 0).Select(u => new { u, w = WorthOf(u) }).OrderByDescending(x => x.w / x.u.Rp).Select(x =>
+                "   " + x.u.Key.PadRight(16) + " rp " + x.u.Rp.ToString("0") + " cash " + Game.Money(x.u.Cash) + " worth " + x.w.ToString("0.000") + " in " + x.u.WeeksAway.ToString("0.0") + " wk" + (x.u.CanBuy ? " CAN" : "") + (x.u.Cash > Spare ? " no cash" : "") + (x.u.Key == _goal ? " GOAL" : "")));
+        }
+
+        private string _goal = "";
         private const double Margin = 0.25;       // of sales, before research
 
         private IEnumerable<Upgrade> Choices()

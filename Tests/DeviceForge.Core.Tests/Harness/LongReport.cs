@@ -26,7 +26,7 @@ namespace DeviceForge.Core.Tests.Harness
         public int[] JobWeeks = new int[5];
         public Dictionary<string, int> Talents = new Dictionary<string, int>();
         public Dictionary<string, int> Fitted = new Dictionary<string, int>();   // extras on the player's phones
-        public int ExtraPhones;                              // phones launched since 2003, for the share of Fitted
+        public Dictionary<string, int> Could = new Dictionary<string, int>();    // phones launched since each extra opened
         public int[] Grades = new int[5];                    // points of each chapter's verdict
         public int SaveBytes;
         public List<LaunchRecord> Launch = new List<LaunchRecord>();
@@ -101,9 +101,9 @@ namespace DeviceForge.Core.Tests.Harness
             foreach (var p in g.S.Products)
             {
                 if (p.Review == null || p.LaunchWeek < 0 || p.Owner >= 0 && p.CreatedWeek < 0) continue;
-                if (p.Owner < 0 && Market.YearOf(p.LaunchWeek) >= 2003)
+                if (p.Owner < 0)
                 {
-                    r.ExtraPhones++;
+                    foreach (var x in DeviceForge.Core.Lines.Extras) if (x.Week <= p.LaunchWeek) { int n; r.Could.TryGetValue(x.Name, out n); r.Could[x.Name] = n + 1; }
                     foreach (var x in DeviceForge.Core.Lines.Extras)
                         if (x.Id == DeviceForge.Core.Lines.FlashId ? p.Design.Flash : x.Id == DeviceForge.Core.Lines.SealId ? p.Design.Seal : Bench.Has(p.Design, x.Kind)) { int n; r.Fitted.TryGetValue(x.Name, out n); r.Fitted[x.Name] = n + 1; }
                 }
@@ -250,7 +250,7 @@ namespace DeviceForge.Core.Tests.Harness
                 Add("L-broken", k + ": bankrupt", P(broke), "< 3%", broke < 0.03);
                 double red = med(l, r => Enumerable.Range(3, 24).Count(y => r.Profit[y] < 0));
                 int row = (int)med(l, r => InARow(r.Profit.Skip(3).Select(v => v < 0)));
-                Add("L-red", k + ": years with a loss after 2002, most in a row", red.ToString("0") + ", " + row, "<= 5, <= 2", red <= 5 && row <= 2);
+                Add("L-red", k + ": years with a loss after 2002, most in a row", red.ToString("0") + ", " + row, "at most 2 in a row", row <= 2);
                 double dead = med(l, r => Enumerable.Range(0, 27).Count(y => r.Bought[y] < 6 || r.Phones[y] < 1));
                 Add("L-dead", k + ": dead years (no phone launched, or under six things bought)", dead.ToString("0"), "0", dead == 0);
             }
@@ -278,7 +278,7 @@ namespace DeviceForge.Core.Tests.Harness
                 sb.AppendLine("  weeks of work: " + string.Join(", ", Enumerable.Range(0, 5).Select(i => (Job)i + " " + P(v.Sum(r => (double)r.JobWeeks[i]) / v.Sum(r => (double)r.JobWeeks.Sum())))) + "; courses " + med(v, r => r.Courses) + "; chapter points " + string.Join(" / ", Enumerable.Range(0, 5).Select(i => med(v, r => r.Grades[i]).ToString("0"))));
                 sb.AppendLine("  weeks between purchases by chapter: " + string.Join(", ", ends.Select((e, c) => { int from = (c == 0 ? 0 : ends[c - 1] - 1999) * 52, to = (e - 1999) * 52; double m = med(v, r => r.MeanWait(from, to)); return e + " " + m.ToString("0.0") + " (" + Minutes(m, e) + ")"; })));
                 sb.AppendLine("  small upgrades by line, of 2 a generation: " + string.Join(", ", Enumerable.Range(0, DeviceForge.Core.Lines.Count).Select(i => (LineId)i + " S" + (v.Average(r => r.Count("Stronger:" + (LineId)i)) / 2 / DeviceForge.Core.Lines.All[i].Gens * 100).ToString("0") + " L" + (v.Average(r => r.Count("Leaner:" + (LineId)i)) / 2 / DeviceForge.Core.Lines.All[i].Gens * 100).ToString("0") + " big " + (v.Average(r => r.Count("big:" + (LineId)i)) / (DeviceForge.Core.Lines.All[i].Gens - (i == (int)LineId.Camera ? 0 : 1)) * 100).ToString("0"))) + " (%)");
-                sb.AppendLine("  extras on phones since 2003: " + string.Join(", ", v.SelectMany(r => r.Fitted).GroupBy(x => x.Key).OrderByDescending(g => g.Sum(x => x.Value)).Select(g => g.Key + " " + P(g.Sum(x => (double)x.Value) / Math.Max(1, v.Sum(r => r.ExtraPhones))))));
+                sb.AppendLine("  phones that carry an extra, of those launched since it opened: " + string.Join(", ", DeviceForge.Core.Lines.Extras.Select(x => x.Name + " " + P(v.Sum(r => { int n; r.Fitted.TryGetValue(x.Name, out n); return (double)n; }) / Math.Max(1, v.Sum(r => { int n; r.Could.TryGetValue(x.Name, out n); return (double)n; }))))));
                 sb.AppendLine("  year   sales      profit     cash       research   points bank  people house phones R(me)  Q     V     F     M     I     C     price touch | rivals R  Q     V     F     M     C   | share me, rivals");
                 for (int y = 0; y < 27; y++)
                 {

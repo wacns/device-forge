@@ -122,7 +122,9 @@ namespace DeviceForge.Core
 
             // A band the rival cannot build for (its best try is far below the band's medians) is
             // skipped for the next-best band it sells in: a premium house does not ship a 0.7 Flagship.
-            if ((bestD == null || !bestHits && bestQx < RivalMinQx) && cloneOf == null)
+            // Nor one that would be poor value even at the lowest price of the top band, in the years when hardly anybody can build one.
+            bool cannot = bestD == null || !bestHits && bestQx < RivalMinQx || band == Band.Flagship && y < Drafting.OldPartsFrom && ValueAt(bestB, Market.Lo(band, y)) < RivalMinTopValue;
+            if (cannot && cloneOf == null)
             {
                 bandScore[(int)band] = -1;
                 int next = -1;
@@ -138,7 +140,7 @@ namespace DeviceForge.Core
             if (double.IsInfinity(hi)) hi = 2 * Market.Ref(Band.Flagship, y);
             price = Math.Max(lo, Math.Min(hi, price));
             double x = ValueAt(bestB, price);
-            double ceiling = band == Band.Flagship ? Math.Max(RivalFlagshipCeiling, def.ValueCeiling) : def.ValueCeiling;
+            double ceiling = band == Band.Flagship ? Math.Max(y < Drafting.OldPartsFrom ? 1 : RivalFlagshipCeiling, def.ValueCeiling) : def.ValueCeiling;
             if (x < def.ValueFloor) price = PriceForValue(bestB, def.ValueFloor, lo, price);
             else if (x > ceiling) price = PriceForValue(bestB, ceiling, price, hi);   // no rival leaves that much margin on the table
             if (cloneOf != null) price = Math.Min(price, cloneOf.Price * 0.9);
@@ -250,7 +252,7 @@ namespace DeviceForge.Core
         }
 
         /// <summary>A rival only builds for a band if its designer can reach this quality index there (§7.5 builder call, tuned in M1).</summary>
-        public const double RivalMinQx = 0.80;
+        public const double RivalMinQx = 0.80, RivalMinTopValue = 0.88;
 
         private static double[] MedFallback(Band b, int year)
         {

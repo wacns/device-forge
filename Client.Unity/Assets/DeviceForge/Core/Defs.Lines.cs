@@ -239,10 +239,13 @@ namespace DeviceForge.Core
         private static double CatchUp(GenDef g, int week) { return 1 - 0.15 * Math.Max(0, Math.Min(4, (week - g.Week) / 52)); }
 
         /// <summary>
-        /// Money for old news falls faster, 30% a full year down to a twentieth: a small company that fell behind has points to spare
+        /// Money for old news falls faster, 40% a full year down to a twentieth: a small company that fell behind has points to spare
         /// and no cash, and must be able to come back (tuned by the bots).
         /// </summary>
-        private static double CatchUpCash(GenDef g, int week) { return Math.Max(0.05, Math.Pow(0.7, Math.Max(0, (week - g.Week) / 52))); }
+        private static double CatchUpCash(GenDef g, int week) { return Math.Max(0.05, Math.Pow(0.6, Math.Max(0, (week - g.Week) / 52))); }
+
+        /// <summary>From 2015 a breakthrough costs this much more money for each year, so that a rich company still has to choose (tuned by the bots).</summary>
+        private const double LateCash = 0.05;
 
         /// <summary>First price in points, before the catch-up discount; 0 for what the company starts with.</summary>
         private static double FullRp(LineId line, int gen)
@@ -261,7 +264,7 @@ namespace DeviceForge.Core
         {
             var g = Gen(line, gen);
             if (g == null) return 0;
-            double full = Line(line).CashK * Math.Pow(FullRp(line, gen), 1.5) * Math.Pow(1.02, g.Year - Defs.StartYear);
+            double full = Line(line).CashK * Math.Pow(FullRp(line, gen), 1.5) * Math.Pow(1.02, g.Year - Defs.StartYear) * (1 + LateCash * Math.Max(0, g.Year - 2014));
             return Math.Round(full * CatchUpCash(g, week) / 1000) * 1000;
         }
 
@@ -272,13 +275,21 @@ namespace DeviceForge.Core
             return g == null ? 0 : 24 + 4 * (g.Year - Defs.StartYear);
         }
 
-        private static readonly double[] SmallShare = { 0.20, 0.25, 0.30, 0.35, 0.40, 0.50, 0.60, 0.70 };
+        private static readonly double[] SmallShare = { 0.20, 0.25, 0.30, 0.35, 0.30, 0.35, 0.40, 0.45 };
 
         /// <summary>
-        /// Small upgrades cost their plain share of the next breakthrough in 2000 and more of it later, when many people think:
-        /// so a good company still has to choose (tuned by the bots, docs/DEPTH.md 11).
+        /// Small upgrades cost their plain share of the next breakthrough in 2000 and more of it later: most in the years when a team
+        /// grows faster than the list of things to buy, less when the breakthroughs themselves are dear (tuned by the bots,
+        /// docs/DEPTH.md 11). Straight lines between the years, by the year of the next breakthrough.
         /// </summary>
-        private static double SmallGrowth(int year) { return 1 + 0.2 * Math.Min(10, year - Defs.StartYear); }
+        private static readonly double[] GrowthYear = { 2000, 2002, 2005, 2011, 2016, 2021 }, Growth = { 1, 1.5, 2.6, 2.8, 2.3, 1.8 };
+
+        private static double SmallGrowth(int year)
+        {
+            for (int i = 1; i < Growth.Length; i++)
+                if (year <= GrowthYear[i]) return Growth[i - 1] + (Growth[i] - Growth[i - 1]) * Math.Max(0, year - GrowthYear[i - 1]) / (GrowthYear[i] - GrowthYear[i - 1]);
+            return Growth[Growth.Length - 1];
+        }
 
         /// <summary>
         /// Price of the next small upgrade of a generation. bought counts all owned in it: 0 to 3 are Stronger and Leaner,
