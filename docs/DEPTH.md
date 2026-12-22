@@ -70,7 +70,7 @@ Nobody assigned: today's build time, no polish, and the whole team of that week 
 
 ### 1.5 Growing
 
-- **Practice:** a skill in use rises one point after `12 x its value` weeks (4 to 5 in 48 weeks). On Ideas the best skill practises; on a line's work the matching one does.
+- **Practice:** a skill in use rises one point after `12 x its value` weeks (4 to 5 in 48 weeks). On Ideas the best skill practises; on a line's work the matching one does. Equal skills: Circuit, then Craft, then Code.
 - **Course:** `$8,000 x value^2 x 1.08^(years since 2000)`, once a calendar year each.
 - **Ceremony:** desk lamp, bar stamp, one line ("Nell: Circuit 5"). At skill 8 the player picks a second talent from two (seeded per person). A card, never a menu to find.
 
@@ -220,7 +220,7 @@ There are **no new score axes**: the five we have stay, so reviews stay explaina
 | Software | +10% things or apps, and points | the whole phone draws 2% less, so the hours rise |
 | Body | 0.3 mm thinner possible, +6% build | weight -6%, cooling +5% |
 
-- Stronger also adds +2% to that part's cost. **Every small upgrade changes a number on the sheet.** The script that made §4.3 checks this for all 87 generations.
+- Stronger also adds +2% to that part's cost. **Every small upgrade changes a number on the sheet**: the line's own number for Stronger (checked by script for all 87 generations), dollars, watts, hours or grams for Leaner. Costs under $5 are shown with cents.
 - The first bought in a generation costs 20% of the next breakthrough's points, then 25, 30, 35%. In January 2000 that is 8, 10, 12, 14.
 - **Refine:** with all four bought and the next generation still in the future, up to four more open: that part 3% cheaper each, at 40, 50, 60, 70%. They keep late years alive and are not counted in any total below.
 - **A breakthrough starts a fresh, empty generation.** It is x1.40 (Battery x1.18, Body by table). From two Stronger the jump is +16%, from none +40%. So waiting is a strategy, not a mistake; the drawer says "replaces 2 small ones" before you pay.
@@ -889,7 +889,7 @@ public sealed class SpecRow
     public string Before, Now, Next;         // "8.6 h", "14 h", "14.7 h"; "" when there is none
     public int Change;                       // -1 worse, 0 same, +1 better than Before
     public double Cost, Heat, Draw;          // of this line in this design
-    public Upgrade Best;                    // the step to suggest, or null
+    public Upgrade Best;                     // the step to suggest, or null
     public bool Expected, Missing;           // a must-have hangs on it
 }
 
@@ -948,7 +948,7 @@ public sealed partial class Game
 // ---- added to Bench (Bench.cs)
 public static class Bench
 {
-    public static double CellMm(int input);          // 8 for keypads, 12 for touch and fold
+    public static double CellMm(int input);          // 8 for keypads, 14 for touch and fold
     public static double ZoneMm(int input);
     public static int HingeRow(Design d);            // -1 none
     public static void Footprint(PartKind k, Design d, List<int> miniPicks, out int w, out int h);
