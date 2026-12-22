@@ -52,7 +52,7 @@ namespace DeviceForge.Core.Tests
             Assert.Equal(46.6, g.Rp, 6);
             Assert.Equal(new[] { 0, 1, 2 }, g.Drops.Select(d => d.Person));
             Assert.All(g.Drops, d => { Assert.Equal(2.2, d.Amount, 6); Assert.Equal(RpSource.Desk, d.Source); });
-            Assert.Equal(79, P(g, 1).Energy, 9); Assert.Equal(99.3, P(g, 2).Energy, 9);
+            Assert.Equal(79, P(g, 1).Energy, 9); Assert.Equal(100, P(g, 2).Energy, 9);
         }
 
         [Fact]
@@ -405,6 +405,8 @@ namespace DeviceForge.Core.Tests
             Assert.Equal(1, g.BuildWeeksSaved(two)); Assert.Equal(0, g.BuildWeeksSaved(new List<int> { 1 })); Assert.Equal(1, g.BuildWeeksSaved(new List<int> { 0, 1, 2 }));
             P(g, 0).Skill[2] = 8;
             Assert.Equal(2, g.BuildWeeksSaved(new List<int> { 0, 1, 2 }));
+            P(g, 1).Talent = Defs.TalentIndex("Night Owl");
+            Assert.Equal(3, g.BuildWeeksSaved(new List<int> { 0, 1, 2 })); Assert.Equal(1, g.BuildWeeksSaved(new List<int> { 1 }));
             Assert.Equal(0, g.WorkPerWeek(null, LineId.Chip)); Assert.Equal(new double[3], g.TeamPoints(null));
             Assert.Equal(0, g.PreviewJob(55, Job.Ideas, 0).WeeksAfter);
         }

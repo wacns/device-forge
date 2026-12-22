@@ -251,7 +251,7 @@ namespace DeviceForge.Core
 
         private void PersonWeek(Person p, double learn)
         {
-            double before = p.Energy, tires = Has(p, Defs.TalentIndex("Long Breath")) ? 0.7 : 1;
+            double before = p.Energy, tires = Has(p, Defs.TalentIndex("Long Breath")) ? 0 : 1;
             switch ((Job)p.Job)
             {
                 case Job.Ideas:
@@ -674,12 +674,12 @@ namespace DeviceForge.Core
             return sum;
         }
 
-        /// <summary>Weeks a build gets shorter: 1 when the builders' best skills add up to 8, 2 at 16.</summary>
+        /// <summary>Weeks a build gets shorter: 1 when the builders' best skills add up to 8, 2 at 16, and 1 more with a Night Owl among them.</summary>
         public int BuildWeeksSaved(List<int> people)
         {
-            int sum = 0;
-            if (people != null) foreach (int id in people) { var p = PersonById(id); if (p != null) sum += BestValue(p); }
-            return sum >= 16 ? 2 : sum >= 8 ? 1 : 0;
+            int sum = 0, owl = 0;
+            if (people != null) foreach (int id in people) { var p = PersonById(id); if (p != null) { sum += BestValue(p); if (Has(p, Defs.TalentIndex("Night Owl"))) owl = 1; } }
+            return (sum >= 16 ? 2 : sum >= 8 ? 1 : 0) + owl;
         }
 
         /// <summary>

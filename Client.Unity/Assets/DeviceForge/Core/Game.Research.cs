@@ -362,7 +362,7 @@ namespace DeviceForge.Core
             return true;
         }
 
-        /// <summary>Skill-weeks done in a week: the people's work, and 10% less to do with a Chief and with a Finisher on it.</summary>
+        /// <summary>Skill-weeks done in a week: the people's work, 10% less to do with a Chief and 20% less with a Finisher on it.</summary>
         private double Pace(List<int> people, LineId line)
         {
             double w = WorkPerWeek(people, line);
@@ -372,7 +372,7 @@ namespace DeviceForge.Core
                 foreach (int id in people)
                 {
                     var p = PersonById(id);
-                    if (p != null && (p.Talent == finisher || p.Talent2 == finisher)) { w /= 0.9; break; }
+                    if (p != null && (p.Talent == finisher || p.Talent2 == finisher)) { w /= 0.8; break; }
                 }
             return w;
         }

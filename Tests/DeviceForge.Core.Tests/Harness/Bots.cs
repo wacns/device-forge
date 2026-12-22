@@ -10,6 +10,7 @@ namespace DeviceForge.Core.Tests.Harness
         Greedy, Cautious, Careless, Focused, Random, AcceptAll, JudgeEach,          // the first three years
         Sensible, AllIdeas, AllPhone, Stronger, Leaner, NoResearch, Slow,          // all the way to 2026 (docs/DEPTH.md 11)
         OnlyStronger, OnlyLeaner,                                                  // never buy the other kind at all
+        From2007, From2016,                                                        // sensible, in a company that opens later
     }
 
     public enum ResearchRule { CheapestFirst, Focused, None, Random }
@@ -33,6 +34,7 @@ namespace DeviceForge.Core.Tests.Harness
         public bool OnlyStep;                     // and never the other kind
         public int PhonePeople = 1;               // people on each phone
         public double Hires = 1;                  // part of the building it fills with people
+        public int StartYear = 2000;
         public bool Long;                         // several lines of phones, ads and orders that grow with the market
         public OfferRule Offers = OfferRule.Sensible;
         public double Reserve = 250_000;          // cash kept back from research and upgrades
@@ -54,6 +56,8 @@ namespace DeviceForge.Core.Tests.Harness
                 case BotKind.Leaner: p.FirstStep = StepKind.Leaner; break;
                 case BotKind.OnlyStronger: p.FirstStep = StepKind.Stronger; p.OnlyStep = true; break;
                 case BotKind.OnlyLeaner: p.FirstStep = StepKind.Leaner; p.OnlyStep = true; break;
+                case BotKind.From2007: p.StartYear = 2007; break;
+                case BotKind.From2016: p.StartYear = 2016; break;
                 case BotKind.NoResearch: p.ResearchUntilYear = 2006; break;
                 case BotKind.Slow: p.Hires = 0.6; p.Cadence = 60; break;
                 case BotKind.Cautious:

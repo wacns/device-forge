@@ -253,7 +253,7 @@ namespace DeviceForge.Core.Tests
             Assert.Equal(chip, g.Big(LineId.Chip, null).Rp);
             g.PersonById(Nell(g)).Talent = Defs.TalentIndex("Finisher");
             g.SetBadge(0, 0);
-            Assert.Equal((int)Math.Ceiling(24 * 0.9 * 0.9 / 4 - 1e-9), g.WeeksFor(LineId.Battery, team));
+            Assert.Equal((int)Math.Ceiling(24 * 0.9 * 0.8 / 4 - 1e-9), g.WeeksFor(LineId.Battery, team));
             Assert.True(g.WeeksFor(LineId.Battery, team) < weeks);
         }
 

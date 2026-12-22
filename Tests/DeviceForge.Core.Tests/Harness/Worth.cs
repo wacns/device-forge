@@ -70,6 +70,23 @@ namespace DeviceForge.Core.Tests.Harness
             }
         }
 
+        /// <summary>Small changes to a phone for a while, keeping one extra in or out.</summary>
+        private static Design Redesign(Design d, ExtraDef x, TechContext tc, Drafting.TypicalResult usual, Band band, int week)
+        {
+            Func<Design, bool> has = y => x.Id == Lines.FlashId ? y.Flash : x.Id == Lines.SealId ? y.Seal : Bench.Has(y, x.Kind);
+            bool keep = has(d);
+            var t = Drafting.World(week, 0.5); var rng = new Rng(77, (ulong)x.Id);
+            double s; BenchResult b; double top = Sales(d, tc, usual, band, week, out s, out b);
+            for (int i = 0; i < 600; i++)
+            {
+                var c = Drafting.Change(d, t, band, tc, rng);
+                if (c == null || has(c) != keep) continue;
+                double v = Sales(c, tc, usual, band, week, out s, out b);
+                if (v > top) { top = v; d = c; }
+            }
+            return d;
+        }
+
         public static List<StepWorth> All(Band band)
         {
             var l = new List<StepWorth>();
@@ -128,6 +145,7 @@ namespace DeviceForge.Core.Tests.Harness
                 else if (Bench.PartRule(x.Kind, with) != null) continue;
                 else with.Parts.Add(new Placement { Kind = (int)x.Kind });
                 if (!Bench.AutoArrange(without, tc) || !Bench.AutoArrange(with, tc)) continue;
+                without = Redesign(without, x, tc, usual, band, week); with = Redesign(with, x, tc, usual, band, week);   // each phone laid out for what is in it
                 double s0, s1; BenchResult b0, b1;
                 double a = Best(without, tc, usual, band, week, out s0, out b0), b = Best(with, tc, usual, band, week, out s1, out b1);
                 if (a <= 0 || b1 == null) continue;
@@ -152,6 +170,123 @@ namespace DeviceForge.Core.Tests.Harness
                 var none = all.Where(x => x.Gain < Pointless).ToList();
                 sb.AppendLine("  " + Defs.BandNames[(int)band] + ": " + none.Count + " of " + all.Count + " gain under " + Pc(Pointless) + ": " + string.Join(", ", none.GroupBy(x => x.Line + " " + x.Kind).Select(g => g.Key + " " + string.Join("/", g.Select(x => x.Kind == "Extra" ? x.Name : x.Gen.ToString())))));
             }
+            return sb.ToString();
+        }
+
+        // ---------------------------------------------------------------- talents
+
+        public sealed class TalentWorth { public string Name, What; public double Without, With; public double Profit, Points; public string Note = ""; }
+
+        private static Game Company(int year, string talent, bool everybody = false)
+        {
+            var g = Game.NewGame(new NewGameOptions { Seed = 11, Tutorial = false, StartYear = year });
+            foreach (var p in g.Team()) { p.Talent = -1; p.Talent2 = -1; p.Frugal = -1; p.Badge = -1; }
+            var who = g.Team()[1];
+            who.Talent = Defs.TalentIndex(talent);
+            if (talent == "Frugal") who.Frugal = (int)LineId.Screen;
+            return g;
+        }
+
+        /// <summary>
+        /// One number each talent moves, in the same company with and without it, in a year. Profit: more weekly profit as a share;
+        /// Points: more research points as a share of the team's. Both are estimates by the rules, not from whole games.
+        /// </summary>
+        public static List<TalentWorth> Talents(int year)
+        {
+            var l = new List<TalentWorth>();
+            int week = (year - 2000) * 52;
+            var usual = Drafting.Typical(Band.Mainstream, week);
+            var none = Company(year, "");
+            double team = none.RpPerWeek();
+            foreach (var t in Defs.Talents)
+            {
+                var g = Company(year, t.Name);
+                var w = new TalentWorth { Name = t.Name };
+                var who = g.Team()[1]; double mine = g.IdeasIf(who) / team;
+                var d = usual.Design.Clone(); var b0 = none.Evaluate(d); var b1 = g.Evaluate(d);
+                double margin = d.PlannedPrice * (1 - Defs.ChannelCut) - b0.UnitCost;
+                double s0, s1; BenchResult x0, x1;
+                switch (t.Name)
+                {
+                    case "Night Owl":
+                        w.What = "mood lost in a crunch"; w.Without = none.CrunchRpMorale; w.With = g.CrunchRpMorale; w.Points = (w.Without - w.With) * 12 / 52; w.Note = "a year with one crunch";
+                        int saved = g.BuildWeeksSaved(new List<int> { who.Id }) - none.BuildWeeksSaved(new List<int> { none.Team()[1].Id });
+                        if (saved > 0) { w.Note += "; a phone they build " + saved + " week sooner"; w.Profit = saved / 40.0; }
+                        break;
+                    case "Thermal Whisperer":
+                    {
+                        w.What = "cooling, watts"; w.Without = b0.Cooling; w.With = b1.Cooling;
+                        double most = 0;
+                        for (int h = 6; h < 54; h += 4) for (int band = 1; band < 3; band++)
+                        {
+                            var u = Drafting.Typical((Band)band, h * 26); var a = TechContext.Basic(2000 + h / 2); var c = a; c.CoolingBonus = 0.08;
+                            double gain = Best(u.Design, c, u, (Band)band, h * 26, out s1, out x1) / Best(u.Design, a, u, (Band)band, h * 26, out s0, out x0) - 1;
+                            w.Profit += gain / 24; most = Math.Max(most, gain);
+                        }
+                        w.Note = "middle and top phones 2003 to 2026, at most +" + Pc(most); break;
+                    }
+                    case "Packer":
+                    {
+                        w.What = "battery cells on the usual phones";
+                        double p0 = 0, p1 = 0; int n = 0;
+                        for (int h = 6; h < 54; h++) for (int band = 0; band < 3; band++)
+                        {
+                            var u = Drafting.Typical((Band)band, h * 26); var a = u.Design.Clone(); var c = u.Design.Clone(); var tc = TechContext.Basic(2000 + h / 2);
+                            Bench.AutoArrange(a, tc); tc.Packer = true; Bench.AutoArrange(c, tc);
+                            var ba = Bench.Evaluate(a, tc); var bc = Bench.Evaluate(c, tc);
+                            w.Without += ba.BatteryCells / 144.0; w.With += bc.BatteryCells / 144.0; n++;
+                            double q0; BenchResult y0; double v0 = Sales(a, tc, u, (Band)band, h * 26, out q0, out y0), v1 = Sales(c, tc, u, (Band)band, h * 26, out q0, out y0);
+                            p0 += 1; p1 += v0 > 0 && v1 > 0 ? v1 / v0 : 1;
+                        }
+                        w.Profit = p1 / p0 - 1; w.Note = "for boards packed by the button"; break;
+                    }
+                    case "Frugal": w.What = "cost of a phone, $ (Screen)"; w.Without = b0.UnitCost; w.With = b1.UnitCost; w.Profit = (b0.UnitCost - b1.UnitCost) / margin; break;
+                    case "Perfectionist":
+                    case "Steady Hands":
+                        // a phone with new parts, as most are
+                        Array.Clear(g.S.Tech.Units, 0, g.S.Tech.Units.Length); Array.Clear(none.S.Tech.Units, 0, none.S.Tech.Units.Length);
+                        w.What = "defects, all parts new, %"; w.Without = 100 * none.DefectRate(d, b0); w.With = 100 * g.DefectRate(d, b1);
+                        w.Profit = (w.Without - w.With) / 100 * (b0.UnitCost + Defs.ReturnExtraCost) / margin; break;
+                    case "Showman": w.What = "people reached a week at a booth, %"; w.Without = 100 * Defs.Venues[2].P; w.With = 100 * (Defs.Venues[2].P + 0.02); w.Profit = 0.02 * 4 * 0.5 / 2; w.Note = "first weeks of each phone"; break;
+                    case "Ex-Kobbel": w.What = "weeks Kobbel's launch is known before"; w.With = Game.ExKobbelWarning; w.Note = "news only"; break;
+                    case "Battery Heart": case "Pixel Eye": case "Tidy Coder":
+                    {
+                        var lines = t.Name == "Battery Heart" ? new[] { LineId.Battery } : t.Name == "Pixel Eye" ? new[] { LineId.Screen, LineId.Camera } : new[] { LineId.Software };
+                        w.What = "points for one small upgrade";
+                        w.Without = none.Small(lines[0], StepKind.Leaner, null).Rp; w.With = g.Small(lines[0], StepKind.Leaner, null).Rp;
+                        w.Points = 0.15 * lines.Length / 9.0; w.Note = "if points go to all lines alike"; break;
+                    }
+                    case "Long Breath":
+                        w.What = "weeks between two rests on Ideas"; w.Without = RestAfter(year, ""); w.With = RestAfter(year, t.Name);
+                        w.Points = mine * (3 / (w.Without + 3) - (w.With >= 999 ? 0 : 3 / (w.With + 3))); break;
+                    case "Spark": w.What = "points of this person in 6 weeks"; w.Without = 6 * none.IdeasIf(none.Team()[1]); w.With = 7 * g.IdeasIf(who); w.Points = mine / 6; break;
+                    case "Teacher": w.What = "weeks the others need for skill 6 to 7"; w.Without = 120; w.With = 96; w.Points = 0.25 / 120 * 52 / 6; w.Note = "each year more, while people still learn"; break;
+                    case "Finisher":
+                    {
+                        w.What = "weeks for a breakthrough, alone";
+                        w.Without = Weeks(none); w.With = Weeks(g); w.Points = mine * (1 - w.With / Math.Max(1, w.Without)) * 0.2; w.Note = "and it comes sooner"; break;
+                    }
+                }
+                l.Add(w);
+            }
+            return l;
+        }
+
+        private static double Weeks(Game g) { g.S.Cash = 1e9; g.GainRp(1e5, RpSource.Card); string err; var who = g.Team()[1].Id; for (int i = 0; i < Lines.Count && g.S.Tech.Projects.Count == 0; i++) g.StartBreakthrough((LineId)i, new List<int> { who }, out err); return g.S.Tech.Projects.Count > 0 ? g.WeeksLeft(g.S.Tech.Projects[0]) : 0; }
+
+        private static double RestAfter(int year, string talent)
+        {
+            var g = Company(year, talent); var who = g.Team()[1]; who.Energy = 100;
+            for (int w = 0; w < 400; w++) { if (who.Job == (int)Job.Rest) return w; foreach (var p in g.Team()) if (p != who) p.Energy = 100; g.Tick(); g.S.Cash = 1e8; }
+            return 999;
+        }
+
+        public static string TalentTable(int year)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("WHAT EACH TALENT CHANGES in the company that starts in " + year + " (estimates by the rules)");
+            foreach (var t in Talents(year))
+                sb.AppendLine(string.Format("  {0,-18} {1,-40} {2,8:0.00} -> {3,8:0.00}   profit {4,6}  points {5,6}  {6}", t.Name, t.What, t.Without, t.With, "+" + Pc(t.Profit), "+" + Pc(t.Points), t.Note));
             return sb.ToString();
         }
 

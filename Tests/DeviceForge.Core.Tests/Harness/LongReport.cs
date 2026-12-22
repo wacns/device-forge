@@ -15,7 +15,7 @@ namespace DeviceForge.Core.Tests.Harness
         public string Bot;
         public ulong Seed;
         public bool Bankrupt;
-        public int EndWeek;
+        public int EndWeek, Start = 2000;
         // by year from 2000
         public double[] Sales = new double[27], Cash = new double[27], NetWorth = new double[27], Research = new double[27], Profit = new double[27], Points = new double[27], Bank = new double[27];
         public int[] Facility = new int[27], Phones = new int[27], People = new int[27], Bought = new int[27], OutOfStock = new int[27];
@@ -52,7 +52,7 @@ namespace DeviceForge.Core.Tests.Harness
     /// <summary>The gates of docs/DEPTH.md 11 that need whole games.</summary>
     public sealed class LongReport
     {
-        public static readonly BotKind[] Bots = { BotKind.Sensible, BotKind.AllIdeas, BotKind.AllPhone, BotKind.Stronger, BotKind.Leaner, BotKind.NoResearch, BotKind.Slow, BotKind.OnlyStronger, BotKind.OnlyLeaner };
+        public static readonly BotKind[] Bots = { BotKind.Sensible, BotKind.AllIdeas, BotKind.AllPhone, BotKind.Stronger, BotKind.Leaner, BotKind.NoResearch, BotKind.Slow, BotKind.OnlyStronger, BotKind.OnlyLeaner, BotKind.From2007, BotKind.From2016 };
         public const int Weeks = 27 * 52;
 
         public readonly List<TargetLine> Lines = new List<TargetLine>();
@@ -61,14 +61,15 @@ namespace DeviceForge.Core.Tests.Harness
 
         public static LongRun Play(BotKind kind, ulong seed, int weeks = Weeks, Action<Game> each = null, Action<BotPolicy> change = null)
         {
-            var g = Game.NewGame(seed);
             var policy = BotPolicy.For(kind);
             change?.Invoke(policy);
+            var g = policy.StartYear > 2000 ? Game.NewGame(new NewGameOptions { Seed = seed, Tutorial = false, StartYear = policy.StartYear }) : Game.NewGame(seed);
             var bot = new Bot(g, policy, seed);
             var r = new LongRun { Bot = kind.ToString(), Seed = seed };
             double earned = 0;
             int seen = 0;
-            for (int w = 0; w < weeks; w++)
+            r.Start = policy.StartYear;
+            for (int w = g.S.Week; w < weeks; w++)
             {
                 int y = w / 52;
                 bot.Week();
@@ -196,12 +197,13 @@ namespace DeviceForge.Core.Tests.Harness
                 double save = s.Max(r => r.SaveBytes) / 1e6;
                 Add("L-save", "Save after 27 years (largest)", save.ToString("0.00") + " MB", "< 4 MB", save < 4);
             }
-            foreach (var k in new[] { BotKind.Sensible, BotKind.AllPhone, BotKind.Slow })
+            foreach (var k in new[] { BotKind.Sensible, BotKind.AllPhone, BotKind.Slow, BotKind.From2007, BotKind.From2016 })
             {
                 var l = of(k);
                 if (l.Count == 0) continue;
                 foreach (int until in new[] { 2012, 2026 })
                 {
+                    if (l[0].Start > until) continue;
                     int w = (until + 1 - 2000) * 52, at;
                     double wait = med(l, r => r.Wait(w));
                     Add("L-wait", k + ": longest wait between two purchases to " + until + ": median, worst", wait.ToString("0") + ", " + l.Max(r => r.Wait(w)) + " weeks (" + Minutes(wait, until) + "), mostly in " + Market.YearOf((int)med(l, r => { r.LongestWait(out at, w); return at; })), "<= 8", wait <= 8);
@@ -209,11 +211,12 @@ namespace DeviceForge.Core.Tests.Harness
                 double broke = l.Max(r => r.LongestBroke);
                 Add("L-broke", k + ": longest time with nothing affordable (worst seed)", broke.ToString("0") + " weeks", "< 13", broke < 13);
                 double share = med(l, r => r.Count("big:") / 81.0);
-                if (k != BotKind.AllPhone) Add("L-bigs", k + ": breakthroughs bought by 2026", P(share) + " (small " + med(l, SmallOf).ToString("0") + " of 356, refine " + med(l, r => r.Count("Refine")).ToString("0") + ", extras " + med(l, r => r.Extras).ToString("0") + ")", k == BotKind.Slow ? ">= 60%" : "75% to 95%", k == BotKind.Slow ? share >= 0.6 : share >= 0.75 && share <= 0.95);
+                if (k != BotKind.AllPhone && l[0].Start == 2000) Add("L-bigs", k + ": breakthroughs bought by 2026", P(share) + " (small " + med(l, SmallOf).ToString("0") + " of 356, refine " + med(l, r => r.Count("Refine")).ToString("0") + ", extras " + med(l, r => r.Extras).ToString("0") + ")", k == BotKind.Slow ? ">= 60%" : "75% to 95%", k == BotKind.Slow ? share >= 0.6 : share >= 0.75 && share <= 0.95);
             }
-            var rival = Runs.Values.SelectMany(l => l).SelectMany(r => r.Launch.Where(x => x.Owner >= 0)).ToList();
+            var story = Runs.Values.SelectMany(l => l).Where(r => r.Start == 2000).ToList();
+            var rival = story.SelectMany(r => r.Launch.Where(x => x.Owner >= 0)).ToList();
             var ends = Game.ChapterEnds;
-            for (int c = 0; c < ends.Length; c++)
+            for (int c = 0; c < ends.Length && story.Count > 0; c++)
             {
                 int from = c == 0 ? 2000 : ends[c - 1] + 1;
                 var parts = new List<string>(); bool ok = true;
@@ -221,7 +224,7 @@ namespace DeviceForge.Core.Tests.Harness
                 {
                     var x = rival.Where(l => l.Band == b && l.Year >= from && l.Year <= ends[c]).Select(l => l.R).ToList();
                     double v = Med(x);
-                    parts.Add(v.ToString("0.00") + " (" + x.Count / Math.Max(1, seeds * Runs.Count) + ")");
+                    parts.Add(v.ToString("0.00") + " (" + x.Count / story.Count + ")");
                     if (!(Math.Abs(v - 5.5) <= 0.3)) ok = false;
                 }
                 Add("L-rival", "Rival ratings " + from + "-" + ends[c] + ", low / middle / top (launches a game)", string.Join(" / ", parts), "5.5 +/- 0.3 each", ok);
@@ -251,7 +254,7 @@ namespace DeviceForge.Core.Tests.Harness
                 double red = med(l, r => Enumerable.Range(3, 24).Count(y => r.Profit[y] < 0));
                 int row = (int)med(l, r => InARow(r.Profit.Skip(3).Select(v => v < 0)));
                 Add("L-red", k + ": years with a loss after 2002, most in a row", red.ToString("0") + ", " + row, "at most 2 in a row", row <= 2);
-                double dead = med(l, r => Enumerable.Range(0, 27).Count(y => r.Bought[y] < 6 || r.Phones[y] < 1));
+                double dead = med(l, r => Enumerable.Range(r.Start - 2000, 2027 - r.Start).Count(y => r.Bought[y] < 6 || r.Phones[y] < 1));
                 Add("L-dead", k + ": dead years (no phone launched, or under six things bought)", dead.ToString("0"), "0", dead == 0);
             }
 
@@ -267,7 +270,7 @@ namespace DeviceForge.Core.Tests.Harness
                         var l = rival.Where(x => x.Owner == i && x.Band == b && x.Year <= ends[c] && x.Year > (c == 0 ? 0 : ends[c - 1])).ToList();
                         if (l.Count == 0) continue;
                         Func<Func<LaunchRecord, double>, string> f = g => Med(l.Select(g)).ToString("0.00").PadLeft(5);
-                        sb.AppendLine(string.Format("  {0,-16} {1} {2} n {3,4:0.0} R {4} Q {5} V {6} F {7} M {8} C {9} x {10} ${11,4:0} cost {12,4:0} {13}", Defs.Rivals[i].Name, ends[c], Defs.BandNames[b].Substring(0, 4), l.Count / (double)(seeds * Runs.Count), f(x => x.R), f(x => x.Q), f(x => x.V), f(x => x.F), f(x => x.M), f(x => x.C), f(x => x.X),
+                        sb.AppendLine(string.Format("  {0,-16} {1} {2} n {3,4:0.0} R {4} Q {5} V {6} F {7} M {8} C {9} x {10} ${11,4:0} cost {12,4:0} {13}", Defs.Rivals[i].Name, ends[c], Defs.BandNames[b].Substring(0, 4), l.Count / (double)story.Count, f(x => x.R), f(x => x.Q), f(x => x.V), f(x => x.F), f(x => x.M), f(x => x.C), f(x => x.X),
                             Med(l.Select(x => x.Price)), Med(l.Select(x => x.Cost)), P(l.Count(x => x.Input >= 3) / (double)l.Count)));
                     }
             foreach (var kv in Runs)
@@ -276,7 +279,7 @@ namespace DeviceForge.Core.Tests.Harness
                 var v = kv.Value;
                 sb.AppendLine(kv.Key + ": bankrupt " + v.Count(r => r.Bankrupt) + ", dropped phones " + med(v, r => r.Dropped) + ", rivals gone " + string.Join(" ", v.SelectMany(r => r.RivalsGone).GroupBy(i => i).OrderBy(g => g.Key).Select(g => Defs.Rivals[g.Key].Name + " " + g.Count())) + ", new owners a game " + string.Join(" ", v.SelectMany(r => r.RivalRescues).GroupBy(x => x.Key).Select(g => g.Key + " " + (g.Sum(x => x.Value) / (double)v.Count).ToString("0.0"))));
                 sb.AppendLine("  weeks of work: " + string.Join(", ", Enumerable.Range(0, 5).Select(i => (Job)i + " " + P(v.Sum(r => (double)r.JobWeeks[i]) / v.Sum(r => (double)r.JobWeeks.Sum())))) + "; courses " + med(v, r => r.Courses) + "; chapter points " + string.Join(" / ", Enumerable.Range(0, 5).Select(i => med(v, r => r.Grades[i]).ToString("0"))));
-                sb.AppendLine("  weeks between purchases by chapter: " + string.Join(", ", ends.Select((e, c) => { int from = (c == 0 ? 0 : ends[c - 1] - 1999) * 52, to = (e - 1999) * 52; double m = med(v, r => r.MeanWait(from, to)); return e + " " + m.ToString("0.0") + " (" + Minutes(m, e) + ")"; })));
+                sb.AppendLine("  weeks between purchases by chapter: " + string.Join(", ", ends.Select((e, c) => { int from = Math.Max((c == 0 ? 0 : ends[c - 1] - 1999) * 52, (v[0].Start - 2000) * 52), to = (e - 1999) * 52; if (from >= to) return e + " -"; double m = med(v, r => r.MeanWait(from, to)); return e + " " + m.ToString("0.0") + " (" + Minutes(m, e) + ")"; })));
                 sb.AppendLine("  small upgrades by line, of 2 a generation: " + string.Join(", ", Enumerable.Range(0, DeviceForge.Core.Lines.Count).Select(i => (LineId)i + " S" + (v.Average(r => r.Count("Stronger:" + (LineId)i)) / 2 / DeviceForge.Core.Lines.All[i].Gens * 100).ToString("0") + " L" + (v.Average(r => r.Count("Leaner:" + (LineId)i)) / 2 / DeviceForge.Core.Lines.All[i].Gens * 100).ToString("0") + " big " + (v.Average(r => r.Count("big:" + (LineId)i)) / (DeviceForge.Core.Lines.All[i].Gens - (i == (int)LineId.Camera ? 0 : 1)) * 100).ToString("0"))) + " (%)");
                 sb.AppendLine("  phones that carry an extra, of those launched since it opened: " + string.Join(", ", DeviceForge.Core.Lines.Extras.Select(x => x.Name + " " + P(v.Sum(r => { int n; r.Fitted.TryGetValue(x.Name, out n); return (double)n; }) / Math.Max(1, v.Sum(r => { int n; r.Could.TryGetValue(x.Name, out n); return (double)n; }))))));
                 sb.AppendLine("  year   sales      profit     cash       research   points bank  people house phones R(me)  Q     V     F     M     I     C     price touch | rivals R  Q     V     F     M     C   | share me, rivals");

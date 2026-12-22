@@ -93,7 +93,7 @@ namespace DeviceForge.Core
         /// <summary>Saved as indexes: append, never reorder.</summary>
         public static readonly TalentDef[] Talents =
         {
-            new TalentDef { Name = "Night Owl", Icon = "icons/tal_owl", Effect = "Crunch hurts half as much" },
+            new TalentDef { Name = "Night Owl", Icon = "icons/tal_owl", Effect = "A phone they build is ready 1 week sooner. Crunch hurts half as much" },
             new TalentDef { Name = "Thermal Whisperer", Icon = "icons/tal_cool", Effect = "Cooling +8%" },
             new TalentDef { Name = "Packer", Icon = "icons/tal_packer", Effect = "Auto-arrange finds 1-2 more cells" },
             new TalentDef { Name = "Frugal", Icon = "icons/tal_frugal", Effect = "One part family 4% cheaper" },
@@ -104,10 +104,10 @@ namespace DeviceForge.Core
             new TalentDef { Name = "Battery Heart", Icon = "icons/tal_battery", Effect = "Battery research -15% points" },
             new TalentDef { Name = "Pixel Eye", Icon = "icons/tal_pixel", Effect = "Screen and Camera research -15% points" },
             new TalentDef { Name = "Tidy Coder", Icon = "icons/tal_code", Effect = "Software research -15% points" },
-            new TalentDef { Name = "Long Breath", Icon = "icons/tal_breath", Effect = "This person tires 30% slower" },
+            new TalentDef { Name = "Long Breath", Icon = "icons/tal_breath", Effect = "This person never has to rest" },
             new TalentDef { Name = "Spark", Icon = "icons/tal_spark", Effect = "Every sixth week on Ideas counts double" },
             new TalentDef { Name = "Teacher", Icon = "icons/tal_teacher", Effect = "Others on the same job practise 25% faster" },
-            new TalentDef { Name = "Finisher", Icon = "icons/tal_finish", Effect = "A breakthrough they work on needs 10% less work" },
+            new TalentDef { Name = "Finisher", Icon = "icons/tal_finish", Effect = "A breakthrough they work on needs 20% less work" },
         };
 
         public static int TalentIndex(string name)
@@ -141,9 +141,9 @@ namespace DeviceForge.Core
                 Rule = "Cameras are coming. They want the battery's best place.", Over = "The colour years are over" },
             new ChapterDef { Name = "Touch", FirstYear = 2007, LastYear = 2012, NetWorthGoal = 500_000_000, Picture = "scenes/chapter_touch",
                 Rule = "The keys go. The whole board is yours.", Over = "The touch years are over" },
-            new ChapterDef { Name = "Pocket cameras", FirstYear = 2013, LastYear = 2018, NetWorthGoal = 1_500_000_000, Picture = "scenes/chapter_camera",
+            new ChapterDef { Name = "Pocket cameras", FirstYear = 2013, LastYear = 2018, NetWorthGoal = 750_000_000, Picture = "scenes/chapter_camera",
                 Rule = "More lenses, more heat. Seal it and it gets warmer.", Over = "The camera years are over" },
-            new ChapterDef { Name = "Today", FirstYear = 2019, LastYear = 2026, NetWorthGoal = 4_000_000_000, Picture = "scenes/chapter_today",
+            new ChapterDef { Name = "Today", FirstYear = 2019, LastYear = 2026, NetWorthGoal = 1_300_000_000, Picture = "scenes/chapter_today",
                 Rule = "Every phone is good now. Give yours a character.", Over = "The whole story is told" },
         };
     }

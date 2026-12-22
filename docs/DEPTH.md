@@ -512,7 +512,7 @@ Missing one costs 0.6 stars, at most 1.8 [kept]. Each is announced a year ahead 
 | 5 **Today** | 2019-2026 | everything is good, so choose a character; the fold | the last page: 27 team photos, garage to campus |
 
 - **An ending is a chapter's end, not a stop.** The amber button is `[[Next chapter]]`, the other `[Close the book]`. After 2026: `[[Keep playing]]` and `[New company]`. Free play goes on; Refine still opens.
-- The verdict uses today's marks and formula with the chapter's own years. The net-worth goal is $35M, $120M, $500M, $1.5B, $4B. Each verdict is kept (`EraResults`).
+- The verdict uses today's marks and formula with the chapter's own years. The net-worth goal is $35M, $120M, $500M, $750M, $1.3B. Each verdict is kept (`EraResults`).
 - **A chapter opens** with one full picture, one rule in at most 12 words, and which of your phones will miss something and when.
 - **Year end** keeps its four pages and adds a **team photo** (the faces of that year in the room of that year, drawn from portraits) and "next year" as pictures of what opens and what shops will expect.
 - **Rivals:** the three stay. **Corvane** opens chapter 3 with a glass phone in January 2007. **Zhurav** arrives in January 2016. No other rival in 0.3.0.
