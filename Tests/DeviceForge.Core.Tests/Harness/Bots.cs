@@ -9,6 +9,7 @@ namespace DeviceForge.Core.Tests.Harness
     {
         Greedy, Cautious, Careless, Focused, Random, AcceptAll, JudgeEach,          // the first three years
         Sensible, AllIdeas, AllPhone, Stronger, Leaner, NoResearch, Slow,          // all the way to 2026 (docs/DEPTH.md 11)
+        OnlyStronger, OnlyLeaner,                                                  // never buy the other kind at all
     }
 
     public enum ResearchRule { CheapestFirst, Focused, None, Random }
@@ -28,7 +29,8 @@ namespace DeviceForge.Core.Tests.Harness
         public ResearchRule Research = ResearchRule.CheapestFirst;
         public LineId[] FocusLines = { LineId.Battery, LineId.Network };
         public int ResearchUntilYear = 9999;      // careless: no research after 2001
-        public StepKind? OnlyStep;                // all-Stronger and all-Leaner buy only this kind (then Refine)
+        public StepKind? FirstStep;               // Stronger and Leaner buy this kind before anything else that is small
+        public bool OnlyStep;                     // and never the other kind
         public int PhonePeople = 1;               // people on each phone
         public double Hires = 1;                  // part of the building it fills with people
         public bool Long;                         // several lines of phones, ads and orders that grow with the market
@@ -48,8 +50,10 @@ namespace DeviceForge.Core.Tests.Harness
             {
                 case BotKind.AllIdeas: p.PhonePeople = 0; break;
                 case BotKind.AllPhone: p.PhonePeople = 3; break;
-                case BotKind.Stronger: p.OnlyStep = StepKind.Stronger; break;
-                case BotKind.Leaner: p.OnlyStep = StepKind.Leaner; break;
+                case BotKind.Stronger: p.FirstStep = StepKind.Stronger; break;
+                case BotKind.Leaner: p.FirstStep = StepKind.Leaner; break;
+                case BotKind.OnlyStronger: p.FirstStep = StepKind.Stronger; p.OnlyStep = true; break;
+                case BotKind.OnlyLeaner: p.FirstStep = StepKind.Leaner; p.OnlyStep = true; break;
                 case BotKind.NoResearch: p.ResearchUntilYear = 2006; break;
                 case BotKind.Slow: p.Hires = 0.5; p.Cadence = 60; break;
                 case BotKind.Cautious:
@@ -81,9 +85,9 @@ namespace DeviceForge.Core.Tests.Harness
         private readonly Rng _rng;
         public int OffersSeen, OffersAccepted, Asks, Walks;
         public double OfferCash;
-        /// <summary>Weeks in which something was bought with points, and weeks in a row with nothing affordable.</summary>
-        public readonly List<int> Bought = new List<int>();
-        public int Broke, LongestBroke, Bigs, Steps, Extras;
+        /// <summary>What was bought with points: "week key price". And the most weeks in a row with nothing affordable.</summary>
+        public readonly List<string> Buys = new List<string>();
+        public int Broke, LongestBroke, Extras, Courses;
 
         public Bot(Game g, BotPolicy p, ulong seed)
         {
@@ -97,6 +101,7 @@ namespace DeviceForge.Core.Tests.Harness
         public void Week()
         {
             if (S.Bankrupt) return;
+            if (G.EraEndDue) G.AnswerEraEnd(true);
             Offers();
             Dilemmas();
             Research();
@@ -208,8 +213,76 @@ namespace DeviceForge.Core.Tests.Harness
             if (G.CanBuyCount() == 0) LongestBroke = Math.Max(LongestBroke, ++Broke); else Broke = 0;
             if (G.Year > P.ResearchUntilYear) return;
             if (P.Research == ResearchRule.Random && !Rand(0.3)) return;
-            for (int guard = 0; guard < 12 && BuyOne(); guard++) Bought.Add(S.Week);
+            for (int guard = 0; guard < 12 && (P.Long ? BuyBest() : BuyOne()); guard++) { }
         }
+
+        // ---- the long games: what the cards say about the newest phone decides
+
+        /// <summary>
+        /// Buys what gives this company's newest phone most for its points, as the cards show it: stars and dollars, and more when the
+        /// shops wait for it. Saves up to six weeks for something better. False when nothing was bought.
+        /// </summary>
+        private bool BuyBest()
+        {
+            Upgrade best = null, now = null;
+            double top = 0, topNow = 0;
+            bool lead = S.Tech.Projects.Count < G.ProjectCap && HasLead();
+            foreach (var u in Choices())
+            {
+                if (u.OpensWeek >= 0 || u.Big && (!lead || u.Cash > Spare)) continue;
+                double w = WorthOf(u);
+                if (w <= 0) continue;
+                if (u.Big && Wanted(u) == 0 && w * 3 * Margin * Math.Max(10e6, G.TrailingRevenue()) < u.Cash) continue;      // it has to earn its money back in three years
+                double score = w / u.Rp;
+                if (P.FirstStep.HasValue && !u.Big && u.Extra < 0 && u.Kind == P.FirstStep.Value) score *= 1000;
+                if (score > top) { top = score; best = u; }
+                if (u.CanBuy && score > topNow) { topNow = score; now = u; }
+            }
+            if (best == null) return false;
+            if (best.CanBuy) return Buy(best);
+            if (best.WeeksAway < 6) return false;
+            return now != null && Buy(now);
+        }
+
+        private const double Margin = 0.25;       // of sales, before research
+
+        private IEnumerable<Upgrade> Choices()
+        {
+            for (int i = 0; i < DeviceForge.Core.Lines.Count; i++)
+            {
+                var line = (LineId)i;
+                var b = G.Big(line, null);
+                if (b != null && !S.Tech.Projects.Any(p => p.Line == (int)line)) yield return b;
+                foreach (var k in new[] { StepKind.Stronger, StepKind.Leaner, StepKind.Refine })
+                {
+                    if (P.OnlyStep && k != StepKind.Refine && k != P.FirstStep.Value) continue;
+                    var u = G.Small(line, k, null);
+                    if (u != null) yield return u;
+                }
+            }
+            foreach (var x in G.ExtraOffers(null)) yield return x;
+        }
+
+        private readonly Dictionary<string, KeyValuePair<int, double>> _worth = new Dictionary<string, KeyValuePair<int, double>>();
+
+        /// <summary>More weekly profit as a share, read off the card (kept for eight weeks).</summary>
+        private double WorthOf(Upgrade u)
+        {
+            string key = u.Key + ":" + G.BestGen(u.Line);
+            KeyValuePair<int, double> known;
+            if (_worth.TryGetValue(key, out known) && S.Week - known.Key < 8) return known.Value;
+            var on = Newest() != null ? Newest().Design : S.Designs[0];
+            var card = u.Extra >= 0 ? G.ExtraOffers(on).First(x => x.Extra == u.Extra) : u.Big ? G.Big(u.Line, on) : G.Small(u.Line, u.Kind, on);
+            var bench = G.Evaluate(on);
+            double profit = Math.Max(0.1 * on.PlannedPrice, on.PlannedPrice * (1 - Defs.ChannelCut) - bench.UnitCost);
+            double w = 0.9 * card.DStars - card.DCost / profit;
+            if (u.Big) w += 0.05;                         // and everything behind it
+            if (Wanted(u) > 0) w = Math.Max(w, 0) + 0.5;
+            _worth[key] = new KeyValuePair<int, double>(S.Week, w);
+            return w;
+        }
+
+        // ---- the first three years: cheapest first
 
         private double Spare { get { return S.Cash - (P.Kind == BotKind.Random ? 0 : P.Reserve + CommittedSpend() + StockNeed()); } }
 
@@ -228,7 +301,6 @@ namespace DeviceForge.Core.Tests.Harness
                 if (b != null && b.OpensWeek < 0 && !S.Tech.Projects.Any(p => p.Line == i) && b.Cash <= Spare) bigs.Add(b);
                 foreach (var k in new[] { StepKind.Stronger, StepKind.Leaner, StepKind.Refine })
                 {
-                    if (P.OnlyStep.HasValue && k != StepKind.Refine && k != P.OnlyStep.Value) continue;
                     var u = G.Small(line, k, null);
                     if (u != null) small.Add(u);
                 }
@@ -258,21 +330,27 @@ namespace DeviceForge.Core.Tests.Harness
             return 0;
         }
 
-        private bool HasLead() { return G.SuggestTeam(LineId.Chip, 99).Count > P.PhonePeople; }
+        /// <summary>Every character of the long games opens alike, so that they differ by what they do later and not by a week.</summary>
+        private int PhonePeople { get { return P.Long && P.PhonePeople > 1 && !S.Products.Any(p => p.Owner < 0 && p.LaunchWeek >= 0) ? 1 : P.PhonePeople; } }
+
+        private bool HasLead() { return G.SuggestTeam(LineId.Chip, 99).Count > PhonePeople; }
 
         private bool Buy(Upgrade u)
         {
             string err;
-            if (u.Extra >= 0) { Extras++; return G.BuyExtra(u.Extra, out err); }
-            if (!u.Big) { Steps++; return G.BuyStep(u.Line, u.Kind, out err); }
-            int n = Math.Max(1, Math.Min(3, (G.SuggestTeam(u.Line, 99).Count - P.PhonePeople) / Math.Max(1, G.ProjectCap - S.Tech.Projects.Count)));
-            var team = G.SuggestTeam(u.Line, n);
-            bool ok = G.StartBreakthrough(u.Line, team, out err) || G.StartBreakthrough(u.Line, G.SuggestTeam(u.Line, 1), out err);
-            if (ok) Bigs++;
+            bool ok;
+            if (u.Extra >= 0) { ok = G.BuyExtra(u.Extra, out err); if (ok) Extras++; }
+            else if (!u.Big) ok = G.BuyStep(u.Line, u.Kind, out err);
+            else
+            {
+                int n = Math.Max(1, Math.Min(3, (G.SuggestTeam(u.Line, 99).Count - PhonePeople) / Math.Max(1, G.ProjectCap - S.Tech.Projects.Count)));
+                ok = G.StartBreakthrough(u.Line, G.SuggestTeam(u.Line, n), out err) || G.StartBreakthrough(u.Line, G.SuggestTeam(u.Line, 1), out err);
+            }
+            if (ok) Buys.Add(S.Week + " " + (u.Extra >= 0 ? "extra:" + u.Extra : (u.Big ? "big:" : u.Kind + ":") + u.Line + ":" + (u.Big ? G.BestGen(u.Line) + 1 : G.BestGen(u.Line))) + " " + u.Rp.ToString("0"));
             return ok;
         }
 
-        /// <summary>Somebody new when there is room, badges, talents and the lab; courses never.</summary>
+        /// <summary>Somebody new when there is room, badges, talents the lab, and in the long games one course at a time when it is small change.</summary>
         private void Staff()
         {
             string err;
@@ -282,12 +360,15 @@ namespace DeviceForge.Core.Tests.Harness
             if (G.Badge(1) == null && S.Cash > 1_000_000) G.SetBadge(G.Team().Where(x => x.Badge < 0).OrderByDescending(x => x.Skill[1]).First().Id, 1);
             if (S.Cash - Defs.LabCost(S.LabLevel) > 2 * (P.Reserve + CommittedSpend() + 0.5 * StockNeed())) G.BuyLabLevel(out err);
             foreach (var p in G.Team()) { var c = G.TalentChoices(p.Id); if (c.Length > 0) G.PickTalent(p.Id, c[0]); }
+            if (!P.Long || G.Team().Any(p => p.Job == (int)Job.Course)) return;
+            foreach (var p in G.Team().Where(p => p.Job == (int)Job.Ideas && p.LastCourseYear != G.Year && Game.BestValue(p) < Defs.SkillMax).OrderByDescending(Game.BestValue))
+                if (40 * G.CourseCost(p, Game.BestSkill(p)) < Spare && G.SendToCourse(p.Id, Game.BestSkill(p), out err)) { Courses++; break; }
         }
 
         /// <summary>Who builds the next phone.</summary>
         private List<int> Builders()
         {
-            return P.PhonePeople == 0 ? null : G.SuggestBuilders().Take(P.PhonePeople).ToList();
+            return PhonePeople == 0 ? null : G.SuggestBuilders().Take(PhonePeople).ToList();
         }
 
         /// <summary>Cash a sensible bot keeps for its next restock: 10 weeks of the current product at its selling rate.</summary>
@@ -466,6 +547,8 @@ namespace DeviceForge.Core.Tests.Harness
                 if (c != null && (best == null || c.Score > best.Score)) best = c;
             }
             if (best == null) return;
+            // the forecast says nobody would want it: not while something else is on sale
+            if (P.Long && (best.Score <= 0 || best.Rv.R < 4.5) && S.Products.Any(p => p.Owner < 0 && p.Stage == (int)ProductStage.OnSale)) return;
             var d = G.NewDesign(best.D);
             d.PlannedPrice = best.Price;
             var last = S.Products.LastOrDefault(p => p.Owner < 0 && p.Band == (int)best.Band);

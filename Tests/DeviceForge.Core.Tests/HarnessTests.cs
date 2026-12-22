@@ -38,24 +38,42 @@ namespace DeviceForge.Core.Tests
             Assert.NotEmpty(rep.Lines);
         }
 
+        private static string Env(string name) { var v = Environment.GetEnvironmentVariable(name); return string.IsNullOrEmpty(v) ? null : v; }
+
         /// <summary>
-        /// The whole story, 2000 to 2026 (docs/DEPTH.md 11). LONG_SEEDS sets the seeds a bot (default 2, a smoke test; 200 to
-        /// tune, 1,000 to pass), LONG_BOTS picks bots by name, LONG_OUT also writes the report to a file.
+        /// The whole story, 2000 to 2026 (docs/DEPTH.md 11). Use tools/balance.ps1, which sets these: LONG_SEEDS seeds a bot (default
+        /// 1, a smoke test), LONG_BOTS picks bots by name, LONG_FROM is the first seed, LONG_DIR keeps every game as a line in a folder,
+        /// LONG_PART "2/8" plays one part of the run, LONG_PART "report" only reads the folder, LONG_OUT also writes the report to a file.
         /// </summary>
         [Fact]
         public void LongGames()
         {
-            int n;
-            if (!int.TryParse(Environment.GetEnvironmentVariable("LONG_SEEDS"), out n) || n <= 0) n = 2;
-            var names = Environment.GetEnvironmentVariable("LONG_BOTS");
-            var bots = string.IsNullOrEmpty(names) ? null : names.Split(',').Select(x => (BotKind)Enum.Parse(typeof(BotKind), x)).ToArray();
+            int n, from;
+            if (!int.TryParse(Env("LONG_SEEDS"), out n) || n <= 0) n = 1;
+            if (!int.TryParse(Env("LONG_FROM"), out from)) from = 5000;
+            var bots = Env("LONG_BOTS")?.Split(',').Select(x => (BotKind)Enum.Parse(typeof(BotKind), x)).ToArray();
+            string dir = Env("LONG_DIR"), part = Env("LONG_PART");
             var sw = Stopwatch.StartNew();
-            var rep = LongReport.Build(n, bots);
+            if (dir != null && part != "report")
+            {
+                var p = (part ?? "1/1").Split('/');
+                LongReport.PlayPart(n, bots, int.Parse(p[0]), int.Parse(p[1]), dir, from);
+                if (part != null) return;                // the report comes when every part is there
+            }
+            var rep = dir != null ? LongReport.FromFolder(dir) : LongReport.Build(n, bots);
             rep.Text.AppendLine("total " + sw.Elapsed.TotalSeconds.ToString("0.0") + " s");
             _out.WriteLine(rep.Text.ToString());
-            var path = Environment.GetEnvironmentVariable("LONG_OUT");
-            if (!string.IsNullOrEmpty(path)) File.WriteAllText(path, rep.Text.ToString());
+            if (Env("LONG_OUT") != null) File.WriteAllText(Env("LONG_OUT"), rep.Text.ToString());
             Assert.NotEmpty(rep.Lines);
+        }
+
+        /// <summary>What every step is worth alone, and what every talent changes. Set WORTH_OUT to write it to a file.</summary>
+        [Fact]
+        public void WorthOfEveryStep()
+        {
+            string text = Worth.Table();
+            _out.WriteLine(text);
+            if (Env("WORTH_OUT") != null) File.WriteAllText(Env("WORTH_OUT"), text);
         }
 
         [Fact]
