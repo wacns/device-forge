@@ -145,6 +145,7 @@ namespace DeviceForge.Core
         {
             var l = new List<Upgrade>();
             var ba = on != null ? Evaluate(on) : null;
+            var tc = on != null ? Tech() : default(TechContext);
             foreach (var x in Lines.Extras)
             {
                 if (S.Tech.Extras.Contains(x.Id)) continue;
@@ -155,7 +156,7 @@ namespace DeviceForge.Core
                     var d = on.Clone();
                     if (x.Id == Lines.FlashId) d.Flash = true;
                     else if (x.Id == Lines.SealId) d.Seal = true;
-                    else { d.Parts.Add(new Placement { Kind = (int)x.Kind, W = x.Cells, H = 1 }); if (!Bench.AutoArrange(d, Tech())) d = null; }
+                    else if (Bench.PartRule(x.Kind, d) != null || !Bench.FitPart(d, tc, x.Kind)) d = null;
                     if (d != null) { var bb = Evaluate(d); if (bb.Legal) Differences(u, on, ba, d, bb); }
                 }
                 l.Add(Offered(u));
@@ -173,13 +174,8 @@ namespace DeviceForge.Core
             d.Strong[(int)line] = S.Tech.Strong[key]; d.Lean[(int)line] = S.Tech.Lean[key]; d.Refine[(int)line] = S.Tech.Refine[key];
             if (line == LineId.Camera)
             {
-                if (!Bench.Has(d, PartKind.Camera))
-                {
-                    var packed = d.Clone();
-                    packed.Parts.Add(new Placement { Kind = (int)PartKind.Camera });
-                    if (Bench.AutoArrange(packed, Tech())) d = packed;
-                }
-                else RefitCamera(d);
+                if (Bench.Has(d, PartKind.Camera)) RefitCamera(d);
+                else Bench.FitPart(d, Tech(), PartKind.Camera);
             }
             return d;
         }

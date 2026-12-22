@@ -105,7 +105,9 @@ namespace DeviceForge.Core
             for (int i = counted.Count; i < 3; i++) xs.Add(1);   // the usual phone at the band's price
             // each phone's index was measured against buyers at its own price, so its price is weighed against theirs too
             foreach (var p in counted) xs.Add(p.Review.Qx * Market.RefAt(p.Price, Year) / Math.Max(1, p.Price));
-            return Market.Median(xs) / Market.Ref(b, Year);
+            double v = Market.Median(xs);
+            if (Year >= TypicalFrom) v = Rating.Clamp(v, 0.9, 1.10);   // held near the usual phone at the usual price, or a price war would redefine the shelf
+            return v / Market.Ref(b, Year);
         }
 
         /// <summary>
@@ -199,9 +201,8 @@ namespace DeviceForge.Core
             {
                 int g = UsedGen(d, line);
                 if (g > (line == LineId.Camera ? 0 : 1) && !S.Tech.Shipped.Contains(TechKey(line, g))) inp.FirstEverTiers++;
-                // obsolete: a generation at least 4 years old with two newer ones in the world
-                if (g > 0 && Year - Lines.Gen(line, g).Year >= 4 && Lines.Frontier(line, S.Week) >= g + 2) inp.ObsoleteParts++;
             }
+            inp.ObsoleteParts = ObsoleteParts(d, S.Week);
             if (predecessor != null)
             {
                 for (int i = 0; i < Lines.Count; i++) if (UsedGen(d, (LineId)i) > UsedGen(predecessor.Design, (LineId)i)) inp.NewTierInLine = true;
@@ -220,7 +221,7 @@ namespace DeviceForge.Core
             inp.AvgLastRatings = over > 0 ? 7 + over : 0;
             if (owner < 0)
             {
-                Dominated(inp, d, b, band);
+                Dominated(inp, d, b, band, other, part);
                 Product newest = null;
                 foreach (var p in S.Products) if (p.Owner < 0 && p.Review != null && p.Id != excludeId) newest = p;
                 inp.DefectReputation = newest != null && newest.DefectRate > 0.06;
@@ -236,20 +237,31 @@ namespace DeviceForge.Core
         /// no more money. The claim fades in as the price comes down to the rival's and as the last axis catches up, so
         /// neither a dollar nor a point ever flips a score.
         /// </summary>
-        private void Dominated(RatingInput inp, Design d, BenchResult b, Band band)
+        private void Dominated(RatingInput inp, Design d, BenchResult b, Band band, Band other, double part)
         {
             double bulk = Rating.BulkPenalty(inp.Volume, inp.PocketCm3);
-            int missing = -1;
             foreach (var q in S.Products)
             {
                 if (q.Owner < 0 || !OnSale(q) || q.Review == null || q.LaunchWeek > S.Week) continue;
                 double w = Rating.Clamp((1.10 * q.Price - inp.Price) / (0.10 * q.Price), 0, 1);
                 for (int k = 0; k < 5 && w > 0; k++) w = Math.Min(w, Rating.Clamp((b.Axis[k] / Math.Max(1e-6, q.Axis[k]) - 0.95) / 0.05, 0, 1));
-                if (w <= 0 || q.Review.Bulk > bulk + 1e-9) continue;
-                if (missing < 0) missing = Rating.MissingMustHaves(d, b, band, Year, null);
-                if (missing > 0 && missing > Rating.MissingMustHaves(q.Design, Evaluate(q.Design), band, Year, null)) continue;
+                w = Math.Min(w, Rating.Clamp(1 - 5 * (q.Review.Bulk - bulk), 0, 1));   // not when it is bigger for a pocket
+                if (w <= 0) continue;
+                if (inp.MissingMustHaves > 0) w = Math.Min(w, Rating.Clamp(1 - 3 * (inp.MissingMustHaves - Missing(q.Design, Evaluate(q.Design), band, other, part, null)), 0, 1));
                 inp.Beaten.Add(new KeyValuePair<double, double>(q.Reff, w));
             }
+        }
+
+        /// <summary>Parts reviewers call old: a generation at least 4 years old with two newer ones in the world.</summary>
+        public static int ObsoleteParts(Design d, int week)
+        {
+            int n = 0;
+            foreach (var line in PartLines)
+            {
+                int g = UsedGen(d, line);
+                if (g > 0 && Market.YearOf(week) - Lines.Gen(line, g).Year >= 4 && Lines.Frontier(line, week) >= g + 2) n++;
+            }
+            return n;
         }
 
         private static double WeeksSince(Product p, int week) { return p == null ? 999 : week - p.LaunchWeek; }

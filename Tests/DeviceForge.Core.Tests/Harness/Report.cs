@@ -34,11 +34,14 @@ namespace DeviceForge.Core.Tests.Harness
 
         private static string M(double v) { return Game.Money(v); }
 
+        /// <summary>The bots of the first three years.</summary>
+        public static readonly BotKind[] ShortBots = { BotKind.Greedy, BotKind.Cautious, BotKind.Careless, BotKind.Focused, BotKind.Random, BotKind.AcceptAll, BotKind.JudgeEach };
+
         public static Report Build(int seeds, int openingSeeds = 100, int propertyDesigns = 10000)
         {
             var rep = new Report();
             var t0 = DateTime.UtcNow;
-            foreach (BotKind k in Enum.GetValues(typeof(BotKind))) rep.Runs[k] = Runner.PlayMany(k, seeds);
+            foreach (BotKind k in ShortBots) rep.Runs[k] = Runner.PlayMany(k, seeds);
             double simSec = (DateTime.UtcNow - t0).TotalSeconds;
 
             var all = rep.Runs.Values.SelectMany(x => x).ToList();
@@ -180,7 +183,7 @@ namespace DeviceForge.Core.Tests.Harness
                     return Defs.BandNames[b] + " " + (xs.Count > 0 ? Runner.Median(xs).ToString("0.00") + " p10 " + Runner.Quantile(xs, 0.1).ToString("0.0") + " p90 " + Runner.Quantile(xs, 0.9).ToString("0.0") : "-") + " (" + xs.Count + ")";
                 })));
             sb.AppendLine("RIVAL LAUNCH TERMS (medians: R, Q, V, F, C, qx, x, price, cost, share of launches V/M/F)");
-            for (int i = 0; i < Defs.Rivals.Length; i++)
+            for (int i = 0; i < 3; i++)
             {
                 var ls = rival.Where(l => l.Owner == i).ToList();
                 if (ls.Count == 0) continue;

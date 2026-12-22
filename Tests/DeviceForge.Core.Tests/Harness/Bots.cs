@@ -5,7 +5,11 @@ using DeviceForge.Core;
 
 namespace DeviceForge.Core.Tests.Harness
 {
-    public enum BotKind { Greedy, Cautious, Careless, Focused, Random, AcceptAll, JudgeEach }
+    public enum BotKind
+    {
+        Greedy, Cautious, Careless, Focused, Random, AcceptAll, JudgeEach,          // the first three years
+        Sensible, AllIdeas, AllPhone, Stronger, Leaner, NoResearch, Slow,          // all the way to 2026 (docs/DEPTH.md 11)
+    }
 
     public enum ResearchRule { CheapestFirst, Focused, None, Random }
 
@@ -22,8 +26,12 @@ namespace DeviceForge.Core.Tests.Harness
         public double BatchWeeks = 8;             // a batch covers this many weeks of forecast sales
         public double OrderMult = 1;              // careless: 2.5
         public ResearchRule Research = ResearchRule.CheapestFirst;
-        public TrackId[] FocusTracks = { TrackId.Cells, TrackId.Radio };
+        public LineId[] FocusLines = { LineId.Battery, LineId.Network };
         public int ResearchUntilYear = 9999;      // careless: no research after 2001
+        public StepKind? OnlyStep;                // all-Stronger and all-Leaner buy only this kind (then Refine)
+        public int PhonePeople = 1;               // people on each phone
+        public double Hires = 1;                  // part of the building it fills with people
+        public bool Long;                         // several lines of phones, ads and orders that grow with the market
         public OfferRule Offers = OfferRule.Sensible;
         public double Reserve = 250_000;          // cash kept back from research and upgrades
         public int Cadence = 30;                  // weeks between launches in the same line
@@ -35,8 +43,15 @@ namespace DeviceForge.Core.Tests.Harness
         public static BotPolicy For(BotKind k)
         {
             var p = new BotPolicy { Kind = k };
+            if (k >= BotKind.Sensible) { p.Long = true; p.Offers = OfferRule.JudgeEach; p.Cadence = 40; }
             switch (k)
             {
+                case BotKind.AllIdeas: p.PhonePeople = 0; break;
+                case BotKind.AllPhone: p.PhonePeople = 3; break;
+                case BotKind.Stronger: p.OnlyStep = StepKind.Stronger; break;
+                case BotKind.Leaner: p.OnlyStep = StepKind.Leaner; break;
+                case BotKind.NoResearch: p.ResearchUntilYear = 2006; break;
+                case BotKind.Slow: p.Hires = 0.5; p.Cadence = 60; break;
                 case BotKind.Cautious:
                     p.Price = PriceRule.Ref; p.AllBands = false; p.BatchWeeks = 6; p.Reserve = 600_000; p.ExpoStand = false; break;
                 case BotKind.Careless:
@@ -66,6 +81,9 @@ namespace DeviceForge.Core.Tests.Harness
         private readonly Rng _rng;
         public int OffersSeen, OffersAccepted, Asks, Walks;
         public double OfferCash;
+        /// <summary>Weeks in which something was bought with points, and weeks in a row with nothing affordable.</summary>
+        public readonly List<int> Bought = new List<int>();
+        public int Broke, LongestBroke, Bigs, Steps, Extras;
 
         public Bot(Game g, BotPolicy p, ulong seed)
         {
@@ -186,20 +204,90 @@ namespace DeviceForge.Core.Tests.Harness
 
         private void Research()
         {
+            Staff();
+            if (G.CanBuyCount() == 0) LongestBroke = Math.Max(LongestBroke, ++Broke); else Broke = 0;
             if (G.Year > P.ResearchUntilYear) return;
-            if (!S.Bays.Any(b => b.Track < 0)) return;
-            var avail = new List<TrackId>();
-            for (int t = 0; t < Defs.TrackCount; t++) { string why; if (G.NextTierAvailable((TrackId)t, out why)) avail.Add((TrackId)t); }
-            if (P.Research == ResearchRule.Focused) avail = avail.Where(t => P.FocusTracks.Contains(t)).ToList();
-            if (avail.Count == 0) return;
-            TrackId pick;
-            if (P.Research == ResearchRule.Random) { if (!Rand(0.1)) return; pick = avail[_rng.Int(0, avail.Count)]; }
-            else pick = avail.OrderBy(t => G.ResearchCash(t, S.Tiers[(int)t] + 1)).First();
-            double cost = G.ResearchCash(pick, S.Tiers[(int)pick] + 1);
-            if (P.Kind == BotKind.Random && S.Cash < cost) return;
-            if (S.Cash - cost < P.Reserve + CommittedSpend() + StockNeed()) return;
+            if (P.Research == ResearchRule.Random && !Rand(0.3)) return;
+            for (int guard = 0; guard < 12 && BuyOne(); guard++) Bought.Add(S.Week);
+        }
+
+        private double Spare { get { return S.Cash - (P.Kind == BotKind.Random ? 0 : P.Reserve + CommittedSpend() + StockNeed()); } }
+
+        /// <summary>
+        /// Buys one thing. Breakthroughs first, the ones shops wait for before the cheapest; it saves for one that is under six
+        /// weeks away and spends on small upgrades and extras otherwise.
+        /// </summary>
+        private bool BuyOne()
+        {
+            var bigs = new List<Upgrade>(); var small = new List<Upgrade>();
+            for (int i = 0; i < DeviceForge.Core.Lines.Count; i++)
+            {
+                var line = (LineId)i;
+                if (P.Research == ResearchRule.Focused && !P.FocusLines.Contains(line)) continue;
+                var b = G.Big(line, null);
+                if (b != null && b.OpensWeek < 0 && !S.Tech.Projects.Any(p => p.Line == i) && b.Cash <= Spare) bigs.Add(b);
+                foreach (var k in new[] { StepKind.Stronger, StepKind.Leaner, StepKind.Refine })
+                {
+                    if (P.OnlyStep.HasValue && k != StepKind.Refine && k != P.OnlyStep.Value) continue;
+                    var u = G.Small(line, k, null);
+                    if (u != null) small.Add(u);
+                }
+            }
+            if (P.Research != ResearchRule.Focused) small.AddRange(G.ExtraOffers(null).Where(x => x.OpensWeek < 0));
+            if (P.Research == ResearchRule.Random) { small = small.Where(u => u.CanBuy).ToList(); return small.Count > 0 && Buy(small[_rng.Int(0, small.Count)]) || bigs.Count > 0 && Buy(bigs[_rng.Int(0, bigs.Count)]); }
+
+            var want = bigs.OrderByDescending(Wanted).ThenBy(b => b.Rp).FirstOrDefault();
+            if (want != null && S.Tech.Projects.Count < G.ProjectCap && HasLead())
+            {
+                if (want.CanBuy) return Buy(want);
+                if (want.WeeksAway < 6) return false;     // save for it
+            }
+            var next = small.Where(u => u.CanBuy).OrderByDescending(Wanted).ThenBy(u => u.Rp).FirstOrDefault();
+            return next != null && Buy(next);
+        }
+
+        /// <summary>Something shops expect, now or next year, that this brings nearer.</summary>
+        private int Wanted(Upgrade u)
+        {
+            foreach (var m in Rating.MustHaves)
+            {
+                if (m.Year > G.Year + 1) continue;
+                if (u.Extra >= 0 ? m.Extra == u.Extra : u.Big && m.Line == u.Line && m.Gen > G.BestGen(u.Line)) return 1;
+                if (u.Big && m.Name == "Touch" && u.Line == LineId.Body && G.BestGen(LineId.Body) < 6) return 1;
+            }
+            return 0;
+        }
+
+        private bool HasLead() { return G.SuggestTeam(LineId.Chip, 99).Count > P.PhonePeople; }
+
+        private bool Buy(Upgrade u)
+        {
             string err;
-            G.StartResearch(pick, out err);
+            if (u.Extra >= 0) { Extras++; return G.BuyExtra(u.Extra, out err); }
+            if (!u.Big) { Steps++; return G.BuyStep(u.Line, u.Kind, out err); }
+            int n = Math.Max(1, Math.Min(3, (G.SuggestTeam(u.Line, 99).Count - P.PhonePeople) / Math.Max(1, G.ProjectCap - S.Tech.Projects.Count)));
+            var team = G.SuggestTeam(u.Line, n);
+            bool ok = G.StartBreakthrough(u.Line, team, out err) || G.StartBreakthrough(u.Line, G.SuggestTeam(u.Line, 1), out err);
+            if (ok) Bigs++;
+            return ok;
+        }
+
+        /// <summary>Somebody new when there is room, badges, talents and the lab; courses never.</summary>
+        private void Staff()
+        {
+            string err;
+            foreach (var p in G.AtTheDoor().OrderByDescending(x => Game.BestValue(x)))
+                if (G.TeamSize < G.TeamCap * P.Hires && S.Cash - G.HireFee(p) > P.Reserve + CommittedSpend()) G.Hire(p.Id, out err);
+            if (G.Badge(0) == null && S.Cash > 1_000_000) G.SetBadge(G.Team().OrderByDescending(x => x.Skill[0]).First().Id, 0);
+            if (G.Badge(1) == null && S.Cash > 1_000_000) G.SetBadge(G.Team().Where(x => x.Badge < 0).OrderByDescending(x => x.Skill[1]).First().Id, 1);
+            if (S.Cash - Defs.LabCost(S.LabLevel) > 2 * (P.Reserve + CommittedSpend() + 0.5 * StockNeed())) G.BuyLabLevel(out err);
+            foreach (var p in G.Team()) { var c = G.TalentChoices(p.Id); if (c.Length > 0) G.PickTalent(p.Id, c[0]); }
+        }
+
+        /// <summary>Who builds the next phone.</summary>
+        private List<int> Builders()
+        {
+            return P.PhonePeople == 0 ? null : G.SuggestBuilders().Take(P.PhonePeople).ToList();
         }
 
         /// <summary>Cash a sensible bot keeps for its next restock: 10 weeks of the current product at its selling rate.</summary>
@@ -208,7 +296,7 @@ namespace DeviceForge.Core.Tests.Harness
             if (P.Kind == BotKind.Careless || P.Kind == BotKind.Random) return 0;
             double need = 0;
             foreach (var p in S.Products)
-                if (p.Owner < 0 && p.Stage == (int)ProductStage.OnSale) need = Math.Max(need, 10 * SellingRate(p) * p.UnitCost);
+                if (p.Owner < 0 && p.Stage == (int)ProductStage.OnSale) need = P.Long ? need + 5 * SellingRate(p) * p.UnitCost : Math.Max(need, 10 * SellingRate(p) * p.UnitCost);
             return need;
         }
 
@@ -227,7 +315,7 @@ namespace DeviceForge.Core.Tests.Harness
             string err;
             double buffer = P.Kind == BotKind.Cautious ? 1_500_000 : 900_000;
             if (P.Kind == BotKind.Random) { if (Rand(0.05)) G.UpgradeFacility(out err); }
-            else if (S.Cash > Defs.Facilities[Math.Min(S.Facility, Defs.Facilities.Length - 1)].Cost + buffer + CommittedSpend() + StockNeed()) G.UpgradeFacility(out err);
+            else if (S.Facility < 5 && S.Cash > Defs.Facilities[Math.Min(S.Facility, Defs.Facilities.Length - 1)].Cost + buffer + CommittedSpend() + StockNeed()) G.UpgradeFacility(out err);
             if (S.ExpoInviteOpen)
             {
                 bool want = P.Kind == BotKind.Random ? Rand(0.3) : P.ExpoStand && S.Cash > 2_000_000 + CommittedSpend() && S.Products.Any(p => p.Owner < 0 && G.OnSale(p));
@@ -244,83 +332,102 @@ namespace DeviceForge.Core.Tests.Harness
             return n;
         }
 
+        /// <summary>Weekly ads: enough to reach a good part of a band's buyers, as the market grows.</summary>
+        private double Ads(int band) { return P.Long ? Math.Max(P.Marketing, 0.25 * Market.Demand((Band)band, S.Week)) : P.Marketing; }
+
         private void Products()
         {
             string err;
             var mine = S.Products.Where(p => p.Owner < 0).ToList();
-            var pending = mine.FirstOrDefault(p => p.Stage == (int)ProductStage.Prototyping || p.Stage == (int)ProductStage.Ready);
+            var pending = mine.Where(p => p.Stage == (int)ProductStage.Prototyping || p.Stage == (int)ProductStage.Ready).ToList();
 
-            // the newest launched product retires the older ones still on sale
+            // the newest launched product retires the older ones still on sale: in its band, for a bot with several lines
             var onSale = mine.Where(p => p.Stage == (int)ProductStage.OnSale).ToList();
-            if (onSale.Count > 1)
-                for (int i = 0; i < onSale.Count - 1; i++) G.Discontinue(onSale[i].Id);
+            for (int i = 0; i < onSale.Count; i++)
+                if (onSale.Skip(i + 1).Any(q => !P.Long || q.Band == onSale[i].Band)) G.Discontinue(onSale[i].Id);
+            onSale = onSale.Where(p => p.Stage == (int)ProductStage.OnSale).ToList();
 
-            if (pending != null)
+            foreach (var p in pending)
             {
                 // first batch timed to land when the prototype is ready
-                if (pending.Batches.Count == 0 && pending.Stock == 0 && pending.ReadyWeek - S.Week <= G.LeadTime(10000, false))
+                if (p.Batches.Count == 0 && p.Stock == 0 && p.ReadyWeek - S.Week <= G.LeadTime(10000, false))
                 {
-                    int units = FirstBatch(pending);
-                    if (P.Kind != BotKind.Careless && P.Kind != BotKind.Random)
-                    {
-                        double room = S.Cash - CommittedSpend() + OverdraftUse;
-                        double unitCost = G.BatchCost(1000, pending.UnitCost, false) / 1000;
-                        units = Math.Max(Defs.MinBatch, Math.Min(units, (int)(room / Math.Max(1, unitCost) / 1000) * 1000));
-                    }
-                    if (!G.OrderBatch(pending.Id, units, false, out err))
-                        G.OrderBatch(pending.Id, Defs.MinBatch, false, out err);
+                    int units = FirstBatch(p);
+                    if (P.Kind != BotKind.Careless && P.Kind != BotKind.Random) units = Math.Max(Defs.MinBatch, Math.Min(units, Affordable(p)));
+                    if (!G.OrderBatch(p.Id, units, false, out err))
+                        G.OrderBatch(p.Id, Defs.MinBatch, false, out err);
                 }
-                if (pending.Stage == (int)ProductStage.Ready && !pending.LaunchCommitted)
+                if (p.Stage == (int)ProductStage.Ready && !p.LaunchCommitted)
                 {
                     int venue = S.Facility >= 2 && S.Cash > 1_500_000 && P.Kind != BotKind.Cautious ? 2 : 1;
-                    double mkt = P.Kind == BotKind.Random ? _rng.Range(0, 10000) : P.Marketing;
-                    if (!G.CommitLaunch(pending.Id, pending.Price, venue, mkt, out err))
-                        G.CommitLaunch(pending.Id, pending.Price, 0, 0, out err);
+                    if (P.Long) for (int v = Defs.Venues.Length - 1; v > venue; v--) if (Defs.Venues[v].MinFacility <= S.Facility && Defs.Venues[v].Cost < 0.03 * S.Cash) venue = v;
+                    double mkt = P.Kind == BotKind.Random ? _rng.Range(0, 10000) : Ads(p.Band);
+                    if (!G.CommitLaunch(p.Id, p.Price, venue, mkt, out err))
+                        G.CommitLaunch(p.Id, p.Price, 0, 0, out err);
                 }
             }
 
-            // restock the newest on sale (unless a successor is coming): stock plus batches in flight
+            // restock what is on sale (unless a successor is coming): stock plus batches in flight
             // must cover the lead time and a safety margin at the current selling rate
-            var cur = onSale.LastOrDefault();
-            int untilNext = pending != null ? Math.Max(0, pending.ReadyWeek - S.Week) + 1 : 999;
-            if (cur != null && P.Restock && untilNext > G.LeadTime(10000, false) + 1)
+            foreach (var cur in P.Long ? onSale : onSale.Skip(Math.Max(0, onSale.Count - 1)).ToList())
             {
-                int lead = G.LeadTime(10000, false);
+                var next = pending.FirstOrDefault(p => !P.Long || p.Band == cur.Band);
+                int untilNext = next != null ? Math.Max(0, next.ReadyWeek - S.Week) + 1 : 999;
+                if (!P.Restock || untilNext <= G.LeadTime(10000, false) + 1) continue;
+                if (P.Long && S.Week - cur.LaunchWeek > 90) continue;                       // it has had its day
                 double rate = SellingRate(cur);
+                int lead = G.LeadTime(P.Long ? (int)(rate * P.BatchWeeks) : 10000, false);
                 if (P.Kind == BotKind.Careless) rate = Math.Max(rate, _launchForecast.TryGetValue(cur.Id, out var lf) ? lf : 0);
                 int inFlight = cur.Batches.Sum(b => b.Units);
                 double cover = rate > 0 ? (cur.Stock - cur.BulkReserved + inFlight) / rate : 99;
                 double trigger = P.Kind == BotKind.Cautious ? lead + 2 : lead + 3;
                 if (P.Kind == BotKind.Random) trigger = _rng.Range(0, lead + 4);
                 bool allowed = P.Kind == BotKind.Careless || cur.Batches.Count == 0 || P.Kind != BotKind.Cautious && cover < lead;
-                if (allowed && cover < trigger && rate > 50)
-                {
-                    double weeks = P.Kind == BotKind.Random ? _rng.Range(2, 16) : P.BatchWeeks;
-                    if (pending != null) weeks = Math.Min(weeks, untilNext + 2);
-                    int units = (int)(Math.Round(rate * weeks * P.OrderMult / 1000) * 1000);
-                    units = Math.Max(Defs.MinBatch, Math.Min(80000, units));
-                    if (P.Kind != BotKind.Careless && P.Kind != BotKind.Random)
-                    {
-                        // a sensible bot only orders what it can pay for when it lands, allowing for what it has already promised
-                        double room = S.Cash - CommittedSpend() + OverdraftUse;
-                        double unitCost = G.BatchCost(1000, cur.UnitCost, false) / 1000;
-                        units = Math.Min(units, (int)(room / Math.Max(1, unitCost) / 1000) * 1000);
-                    }
-                    if (units >= Defs.MinBatch) G.OrderBatch(cur.Id, units, false, out err);
-                }
+                if (!allowed || cover >= trigger || rate <= 50) continue;
+                double weeks = P.Kind == BotKind.Random ? _rng.Range(2, 16) : P.BatchWeeks;
+                if (next != null) weeks = Math.Min(weeks, untilNext + 2);
+                int units = (int)(Math.Round(rate * weeks * P.OrderMult / 1000) * 1000);
+                units = Math.Max(Defs.MinBatch, Math.Min(P.Long ? 5_000_000 : 80_000, units));
+                // a sensible bot only orders what it can pay for when it lands, allowing for what it has already promised
+                if (P.Kind != BotKind.Careless && P.Kind != BotKind.Random) units = Math.Min(units, Affordable(cur));
+                if (units >= Defs.MinBatch) G.OrderBatch(cur.Id, units, false, out err);
             }
 
             // a new design
-            if (pending == null)
+            if (pending.Count < (P.Long ? G.PhoneCap : 1))
             {
                 var newest = Newest();
                 int age = newest != null && newest.LaunchWeek >= 0 ? S.Week - newest.LaunchWeek : 999;
                 bool due = newest == null || age >= P.Cadence;
                 // the first device waits for the first research project (the guided opening's Li-ion)
-                if (newest == null && P.WaitFirstResearch && S.Week < 12 && S.Bays.Any(b => b.Track >= 0)) due = false;
+                if (newest == null && P.WaitFirstResearch && S.Week < 12 && S.Tech.Projects.Count > 0) due = false;
                 if (P.Kind == BotKind.Random) due = newest == null || age >= _rng.Int(20, 60) && Rand(0.2);
-                if (due && S.Week < 150 && S.Cash > 200_000 + CommittedSpend()) NewProduct();
+                var bands = P.AllBands ? new List<Band> { Band.Value, Band.Mainstream, Band.Flagship } : new List<Band> { Band.Mainstream };
+                if (P.Kind == BotKind.Random) bands = new List<Band> { (Band)_rng.Int(0, 3) };
+                if (P.Long && newest != null)
+                {
+                    // one line of phones in the garage, two in the workshop, one a band from the studio on
+                    int lines = Math.Min(3, S.Facility);
+                    var held = mine.Where(p => p.Stage <= (int)ProductStage.OnSale).Select(p => p.Band).Distinct().ToList();
+                    bands = bands.Where(b =>
+                    {
+                        var last = mine.LastOrDefault(p => p.Band == (int)b && p.Stage <= (int)ProductStage.OnSale);
+                        if (last == null) return held.Count < lines && age >= 6;
+                        return last.LaunchWeek >= 0 && S.Week - last.LaunchWeek >= P.Cadence || last.LaunchWeek >= 0 && last.Reff < 4 && S.Week - last.LaunchWeek >= P.Cadence / 2;
+                    }).ToList();
+                    due = bands.Count > 0;
+                    // the garage may change bands
+                    if (due && lines == 1 && held.Count == 1) bands = new List<Band> { Band.Value, Band.Mainstream, Band.Flagship };
+                }
+                if (due && S.Cash > (P.Long ? 0.02 * G.TrailingRevenue() : 0) + 200_000 + CommittedSpend()) NewProduct(bands);
             }
+        }
+
+        private int Affordable(Product p)
+        {
+            double room = S.Cash - CommittedSpend() + OverdraftUse;
+            double unitCost = G.BatchCost(1000, p.UnitCost, false) / 1000;
+            return (int)(Math.Min(2e9, room / Math.Max(1, unitCost)) / 1000) * 1000;
         }
 
         private readonly Dictionary<int, double> _launchForecast = new Dictionary<int, double>();
@@ -342,7 +449,7 @@ namespace DeviceForge.Core.Tests.Harness
             _launchForecast[p.Id] = fc;
             double weeks = P.Kind == BotKind.Random ? _rng.Range(2, 20) : P.BatchWeeks;
             int units = (int)(Math.Round(fc * weeks * P.OrderMult / 1000) * 1000);
-            return Math.Max(Defs.MinBatch, Math.Min(60000, units));
+            return Math.Max(Defs.MinBatch, Math.Min(P.Long ? 5_000_000 : 60_000, units));
         }
 
         /// <summary>How far into the overdraft a sensible bot lets its batch bills take it (the floor is -$750k).</summary>
@@ -350,21 +457,21 @@ namespace DeviceForge.Core.Tests.Harness
 
         public readonly List<Candidate> Designs = new List<Candidate>();
 
-        private void NewProduct()
+        private void NewProduct(List<Band> bands)
         {
             Candidate best = null;
-            var bands = P.AllBands ? new[] { Band.Value, Band.Mainstream, Band.Flagship } : new[] { Band.Mainstream };
-            if (P.Kind == BotKind.Random) bands = new[] { (Band)_rng.Int(0, 3) };
             foreach (var band in bands)
             {
-                var c = Designer.Search(G, band, P.Price, P.XTarget, P.Goal, _rng, P.AllBands ? 120 : 200, 120);
+                var c = Designer.Search(G, band, P.Price, P.XTarget, P.Goal, _rng, P.AllBands ? 120 : 200, P.Long && G.Year >= 2003 ? 300 : 120);
                 if (c != null && (best == null || c.Score > best.Score)) best = c;
             }
             if (best == null) return;
             var d = G.NewDesign(best.D);
             d.PlannedPrice = best.Price;
+            var last = S.Products.LastOrDefault(p => p.Owner < 0 && p.Band == (int)best.Band);
+            if (P.Long && last != null) d.PredecessorId = last.Id;
             string err;
-            var prod = G.StartPrototype(d.Id, out err);
+            var prod = P.Long ? G.StartPrototype(d.Id, Builders(), out err) : G.StartPrototype(d.Id, out err);
             if (prod == null) { G.DeleteDesign(d.Id); return; }
             Designs.Add(best);
         }

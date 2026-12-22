@@ -38,6 +38,26 @@ namespace DeviceForge.Core.Tests
             Assert.NotEmpty(rep.Lines);
         }
 
+        /// <summary>
+        /// The whole story, 2000 to 2026 (docs/DEPTH.md 11). LONG_SEEDS sets the seeds a bot (default 2, a smoke test; 200 to
+        /// tune, 1,000 to pass), LONG_BOTS picks bots by name, LONG_OUT also writes the report to a file.
+        /// </summary>
+        [Fact]
+        public void LongGames()
+        {
+            int n;
+            if (!int.TryParse(Environment.GetEnvironmentVariable("LONG_SEEDS"), out n) || n <= 0) n = 2;
+            var names = Environment.GetEnvironmentVariable("LONG_BOTS");
+            var bots = string.IsNullOrEmpty(names) ? null : names.Split(',').Select(x => (BotKind)Enum.Parse(typeof(BotKind), x)).ToArray();
+            var sw = Stopwatch.StartNew();
+            var rep = LongReport.Build(n, bots);
+            rep.Text.AppendLine("total " + sw.Elapsed.TotalSeconds.ToString("0.0") + " s");
+            _out.WriteLine(rep.Text.ToString());
+            var path = Environment.GetEnvironmentVariable("LONG_OUT");
+            if (!string.IsNullOrEmpty(path)) File.WriteAllText(path, rep.Text.ToString());
+            Assert.NotEmpty(rep.Lines);
+        }
+
         [Fact]
         public void EveryBotPlaysTheSlice()
         {

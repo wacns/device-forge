@@ -23,10 +23,7 @@ namespace DeviceForge.Core
             return 0.9 * (p.Reff - 5.5) - e * Math.Log(Math.Max(1, p.Price) / refP) + loyalty + fresh + p.Bundle - handicap;
         }
 
-        private static double U0(int week)
-        {
-            return Defs.U0Mature;
-        }
+        private static double U0(int week) { return Market.Outside(week); }
 
         /// <summary>
         /// One week of sales in every band. Every product on sale is seen by the bands its price is near:
@@ -134,7 +131,7 @@ namespace DeviceForge.Core
                     var rs = S.Rivals[p.Owner];
                     double mkt = Defs.Rivals[p.Owner].MarketingShare * revenue * (p.Owner == 3 && S.Week < rs.LastReaction + LoudWeeks ? 2 : 1);
                     p.Marketing = rs.Cash > 8 * RivalBurn(p.Owner) ? mkt : 0;
-                    rs.Cash += revenue - units * p.UnitCost - p.Marketing;
+                    rs.Cash += revenue - units * p.UnitCost * (Year >= 2003 ? Defs.RivalScale : 1) - p.Marketing;
                     rs.Revenue52 = rs.Revenue52 * 51.0 / 52.0 + revenue;
                     double f; forecastNoPlayer.TryGetValue(p.Id, out f);
                     p.LastForecast = f; p.LastUnits = units;
@@ -392,7 +389,7 @@ namespace DeviceForge.Core
                 double e = Defs.Segments[bb].Elasticity;
                 double U = 0.9 * (rating - 5.5) - e * Math.Log(price / Market.Ref((Band)bb, Year)) + S.Loyalty[bb] - Market.Handicap(price, (Band)bb, Year);
                 double w = Math.Max(0.0001, awareness) * Math.Exp(U);
-                double denom = Math.Exp(Defs.U0Mature) + w;
+                double denom = Math.Exp(U0(S.Week)) + w;
                 foreach (var p in S.Products)
                 {
                     if (!OnSale(p) || p.Owner < 0) continue;

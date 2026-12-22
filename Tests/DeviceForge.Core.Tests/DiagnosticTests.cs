@@ -119,6 +119,28 @@ namespace DeviceForge.Core.Tests
             }
         }
 
+        /// <summary>The shops' typical phone of every band by year, beside the growth curve it replaces from 2003.</summary>
+        [Fact]
+        public void DiagnosticTypicalPhones()
+        {
+            if (!On) return;
+            for (int b = 0; b < 3; b++)
+            {
+                _out.WriteLine(Defs.BandNames[b]);
+                for (int y = 2000; y <= 2026; y++)
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    var t = Drafting.Typical((Band)b, (y - 2000) * 52);
+                    var d = t.Design;
+                    var r = Bench.Evaluate(d, TechContext.Basic(y));
+                    _out.WriteLine(string.Format("{0} {1} ref {2,4:0} cost {3,4:0} | {4} | curve {5} | {6,4:0.0} h {7,3:0} g {8}x{9}x{10} {11:0.0}in clock {12:0.00} heat {13:0.00} bat {14} dead {15} miss {16} gens {17} extras {18} {19} ms", y, ((InputKind)d.Input).ToString().Substring(0, 4),
+                        Market.Ref((Band)b, y), t.UnitCost, string.Join(" ", t.Axis.Select(x => x.ToString("0").PadLeft(4))), string.Join(" ", Enumerable.Range(0, 5).Select(k => Market.FallbackMedian((Band)b, k, y).ToString("0").PadLeft(5))),
+                        r.Hours, r.Mass, d.W, d.H, d.T, d.Diagonal, d.Clock, r.HeatRatio, r.BatteryCells, r.DeadCells, Rating.MissingMustHaves(d, r, (Band)b, y, null),
+                        string.Join(",", Enumerable.Range(0, 9).Select(i => Game.UsedGen(d, (LineId)i) + "/" + Lines.Frontier((LineId)i, (y - 2000) * 52 - 52))), string.Join(",", d.Parts.Where(p => p.Kind >= 2).Select(p => (PartKind)p.Kind)) + (d.Seal ? ",Seal" : ""), sw.ElapsedMilliseconds));
+                }
+            }
+        }
+
         /// <summary>The T3 ceiling: the best rating a quality-seeking design reaches at x = 1.1 and at ref, by year.</summary>
         [Fact]
         public void DiagnosticRatingCeiling()

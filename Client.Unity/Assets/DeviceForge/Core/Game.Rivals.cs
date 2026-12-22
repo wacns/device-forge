@@ -43,13 +43,18 @@ namespace DeviceForge.Core
                 }
             }
 
+            // the first folding phone is a promise: Vantine makes it as soon as it can
+            if (cloneOf == null && !starting && band != Band.Flagship && y >= 2022 && rival == 1 && !S.Products.Exists(p => p.Owner == rival && p.Design.Input == (int)InputKind.Fold)) band = Band.Flagship;
+
             // ---- tech and target
             var tc = RivalTech(rival, week);
-            var tech = Drafting.World(week, def.LagYears, def.ScreenLagYears);
         retry:
+            double lag = band == Band.Flagship && y >= Drafting.OldPartsFrom ? Defs.RivalTopLag : 1;
+            lag *= Defs.RivalSlower(y);
+            var tech = Drafting.World(week, def.LagYears * lag, def.ScreenLagYears * lag);
             var shape = cloneOf != null && !(Bench.Glass(cloneOf.Design.Input) && !tech.Glass) && !(cloneOf.Design.Input == (int)InputKind.Fold && !tech.Fold)
                 ? (Bench.Glass(cloneOf.Design.Input) ? (InputKind)cloneOf.Design.Input : InputKind.FullKeypad) : RivalShape(rival, band, week, tech);
-            var med = starting ? MedFallback(band, y) : Medians(band);
+            var med = starting && y < TypicalFrom ? MedFallback(band, y) : Medians(band);
             var omega = Market.Omega(band, Market.FracYear(Math.Max(0, week)));
             if (def.AmbitionAxis.HasValue)
             {
@@ -59,6 +64,7 @@ namespace DeviceForge.Core
                 for (int k = 0; k < 5; k++) omega[k] /= sum;
             }
             double target = (def.Ambition + rs.AmbitionBoost) * Math.Max(0.8, _rng.Normal(1, 0.06));
+            if (y >= Drafting.OldPartsFrom) target *= Defs.RivalEffort[(int)band];
             if (cloneOf != null) target = Rating.Qx(cloneOf.Axis, med, omega) * _rng.Range(0.95, 1.0);
 
             // ---- sampled search
@@ -67,7 +73,7 @@ namespace DeviceForge.Core
             Design bestD = null; BenchResult bestB = null; double bestCost = double.MaxValue, bestQx = -1; bool bestHits = false; int bestRank = -1;
             double refPrice = Market.Ref(band, y);
             // more kinds of parts from 2003 on: after the samples, small changes to the best of them
-            int samples = 90, changes = y >= Drafting.OldPartsFrom ? 110 : 0;
+            int samples = 90, changes = y >= Drafting.OldPartsFrom ? 160 : 0;
             for (int it = 0; it < samples + changes; it++)
             {
                 if (it >= samples && bestD == null) break;
@@ -76,7 +82,7 @@ namespace DeviceForge.Core
                 d.Owner = rival;
                 var b = Bench.Evaluate(d, tc);
                 if (!b.Legal) continue;
-                double qx = Drafting.BuyerQx(d, b, med, omega, band, y);
+                double qx = Drafting.BuyerQx(d, b, med, omega, band, week);
                 int rank = qx < target ? 0 : qx <= target * 1.10 ? 2 : 1;
                 bool better = rank != bestRank ? rank > bestRank
                     : rank == 2 ? b.UnitCost < bestCost
@@ -108,7 +114,7 @@ namespace DeviceForge.Core
                     if (d.Diagonal > Bench.MaxDiagonal(d, d.DisplayTier)) continue;
                     var b = Bench.Evaluate(d, tc);
                     if (!b.Legal || b.UnitCost > bestCost) continue;
-                    double qx = Drafting.BuyerQx(d, b, med, omega, band, y);
+                    double qx = Drafting.BuyerQx(d, b, med, omega, band, week);
                     if (qx < target) continue;
                     bestD = d; bestB = b; bestCost = b.UnitCost; bestQx = qx;
                 }
@@ -159,7 +165,7 @@ namespace DeviceForge.Core
                 var shelfNow = ShelfAt(price);
                 var inp = new RatingInput
                 {
-                    Price = price, Band = shelfNow.Band, FracYear = Market.FracYear(0), CompanyLaunchIndex = 99, Medians = shelfNow.Medians, Omega = shelfNow.Omega,
+                    Price = price, Band = shelfNow.Band, FracYear = Market.FracYear(Math.Max(0, week)), CompanyLaunchIndex = 99, Medians = shelfNow.Medians, Omega = shelfNow.Omega,
                     ValueMedian = shelfNow.ValueMedian, OtherBand = shelfNow.OtherBand, OtherShare = shelfNow.OtherShare, Volume = bestB.Volume, PocketCm3 = shelfNow.PocketCm3,
                 };
                 Array.Copy(bestB.Axis, inp.Axis, 5);
@@ -187,15 +193,24 @@ namespace DeviceForge.Core
         /// <summary>A Flagship board of these years is a stretch for anybody, so rivals leave a little more value in it (T1).</summary>
         private const double RivalFlagshipCeiling = 0.95;
 
+        /// <summary>Whether the next top phone of this rival should fold: Vantine from 2022, when its last top phone did not.</summary>
+        private bool FoldDue(int rival, double year)
+        {
+            if (rival != 1 || year < 2022) return false;
+            for (int i = S.Products.Count - 1; i >= 0; i--)
+                if (S.Products[i].Owner == rival && S.Products[i].Band == (int)Band.Flagship) return S.Products[i].Design.Input != (int)InputKind.Fold;
+            return true;
+        }
+
         /// <summary>
         /// The shape a rival builds: touch when its technology allows, in the top band from the start and in the others with a
-        /// chance that reaches certainty when the shops expect it. Vantine folds from 2022.
+        /// chance that reaches certainty when the shops expect it. From 2022 every other top phone of Vantine folds.
         /// </summary>
         private InputKind RivalShape(int rival, Band band, int week, DraftTech tech)
         {
             if (!tech.Glass) return InputKind.FullKeypad;
             double year = Market.FracYear(Math.Max(0, week));
-            if (rival == 1 && band == Band.Flagship && year >= 2022 && tech.Fold && _rng.Chance(0.5)) return InputKind.Fold;
+            if (band == Band.Flagship && FoldDue(rival, year) && tech.Fold) return InputKind.Fold;
             if (band == Band.Flagship) return InputKind.Touch;
             double sure = band == Band.Mainstream ? 2009 : 2011, chance = (year - 2007) / (sure - 2007);
             return chance >= 1 || _rng.Chance(chance) ? InputKind.Touch : InputKind.FullKeypad;
@@ -425,7 +440,7 @@ namespace DeviceForge.Core
                 // rival finance (§7.5 builder call)
                 double burn = RivalBurn(i);
                 rs.Cash -= 8000 + 0.015 * rs.Revenue52 / 52;
-                if (rs.Cash < 0) { if (++rs.WeeksNegative >= 26) RivalBankrupt(i); }
+                if (rs.Cash < 0) { if (++rs.WeeksNegative >= 26) { if (Chapter == 1) RivalBankrupt(i); else RivalRescued(i); } }
                 else rs.WeeksNegative = 0;
                 for (int b = 0; b < 3; b++) rs.Loyalty[b] *= Math.Pow(0.95, 1.0 / 52);
                 _ = burn;
@@ -436,6 +451,17 @@ namespace DeviceForge.Core
         {
             var rs = S.Rivals[i];
             return 8000 + 0.015 * rs.Revenue52 / 52 + Defs.Rivals[i].MarketingShare * rs.Revenue52 / 52;
+        }
+
+        /// <summary>After the garage years the named rivals stay: one that runs out of money finds a new owner.</summary>
+        private void RivalRescued(int i)
+        {
+            var rs = S.Rivals[i];
+            rs.WeeksNegative = 0;
+            rs.Cash = Math.Max(Defs.Rivals[i].StartCash, 0.2 * rs.Revenue52);
+            for (int b = 0; b < 3; b++) rs.Loyalty[b] *= 0.5;
+            Ticker(Defs.Rivals[i].Name + " is saved by a new owner", 1, i);
+            Emit(EventKind.RivalReaction, Defs.Rivals[i].Name + " has a new owner", -1, -1, i);
         }
 
         private void RivalBankrupt(int i)

@@ -612,6 +612,61 @@ namespace DeviceForge.Core
             return ok;
         }
 
+        /// <summary>
+        /// Puts one more part on a board without moving the others: the legal spot, free or taken from the battery, that leaves
+        /// the most battery. False when there is none. The battery keeps its place or moves to the largest room left.
+        /// </summary>
+        public static bool AddPart(Design d, TechContext tc, PartKind k)
+        {
+            int cols = Cols(d), rows = Rows(d), fw, fh, hinge = HingeRow(d);
+            Footprint(k, d, tc.MiniPicks, out fw, out fh);
+            var grid = new int[cols * rows];
+            for (int i = 0; i < grid.Length; i++) grid[i] = hinge >= 0 && i / cols == hinge ? -3 : -1;
+            for (int i = 0; i < d.Parts.Count; i++)
+            {
+                var p = d.Parts[i];
+                for (int y = Math.Max(0, p.Y); y < Math.Min(rows, p.Y + p.H); y++)
+                    for (int x = Math.Max(0, p.X); x < Math.Min(cols, p.X + p.W); x++) grid[y * cols + x] = i;
+            }
+            Placement best = null;
+            int most = -1, ax = -1, ay = -1;
+            for (int rot = 0; rot < (fw == fh ? 1 : 2); rot++)
+            {
+                int w = rot == 0 ? fw : fh, h = rot == 0 ? fh : fw;
+                for (int y = 0; y + h <= rows; y++)
+                    for (int x = 0; x + w <= cols; x++)
+                    {
+                        if (!Free(grid, cols, x, y, w, h) || !SpotOk(k, d, x, y, w, h, cols, rows)) continue;
+                        for (int yy = y; yy < y + h; yy++) for (int xx = x; xx < x + w; xx++) grid[yy * cols + xx] = 999;
+                        int bx, by, bw, bh, cx, cy, cw, ch;
+                        LargestFree(grid, cols, rows, 0, hinge >= 0 ? hinge : rows, out bx, out by, out bw, out bh);
+                        cx = cy = cw = ch = 0;
+                        if (hinge >= 0) LargestFree(grid, cols, rows, hinge + 1, rows, out cx, out cy, out cw, out ch);
+                        for (int yy = y; yy < y + h; yy++) for (int xx = x; xx < x + w; xx++) grid[yy * cols + xx] = -1;
+                        if (bw * bh + cw * ch <= most) continue;
+                        most = bw * bh + cw * ch;
+                        best = new Placement { Kind = (int)k, X = x, Y = y, W = w, H = h };
+                        ax = bw > 0 ? bx : cx; ay = bw > 0 ? by : cy;
+                    }
+            }
+            if (best == null) return false;
+            d.Parts.Add(best);
+            d.BatteryX = ax; d.BatteryY = ay;
+            return true;
+        }
+
+        /// <summary>AddPart, or a new arrangement of the whole board when there is no spot. False, and nothing changes, when it does not fit at all.</summary>
+        public static bool FitPart(Design d, TechContext tc, PartKind k)
+        {
+            if (AddPart(d, tc, k)) return true;
+            var all = d.Clone();
+            all.Parts.Add(new Placement { Kind = (int)k });
+            tc.Packer = false;
+            if (!AutoArrange(all, tc)) return false;
+            d.Parts = all.Parts; d.BatteryX = all.BatteryX; d.BatteryY = all.BatteryY;
+            return true;
+        }
+
         private const int PackerVariants = 16, PackerRestarts = 200;
 
         /// <summary>
@@ -628,9 +683,7 @@ namespace DeviceForge.Core
             foreach (var p in d.Parts) kinds.Add((PartKind)p.Kind);
             // order: big and constrained first
             kinds.Sort((a, b) => Order(a, d).CompareTo(Order(b, d)));
-            // on a touch board the top row belongs to the front camera and the lenses: the radio goes to the bottom
-            bool radioLow = false;
-            if (Glass(d.Input)) foreach (var k in kinds) radioLow |= k == PartKind.Camera || k == PartKind.FrontCamera || k == PartKind.FaceKey;
+            bool radioLow = Glass(d.Input);   // on a touch board the top rows belong to the cameras: the radio goes to the bottom
             var grid = new int[cols * rows];
             for (int i = 0; i < grid.Length; i++) grid[i] = -1;
             int hinge = HingeRow(d);
@@ -737,7 +790,7 @@ namespace DeviceForge.Core
             {
                 case PartKind.FrontCamera: return -4;
                 case PartKind.FaceKey: return -3;
-                case PartKind.Camera: return Glass(d.Input) ? -2 : 1;
+                case PartKind.Camera: return Glass(d.Input) ? -2 : d.CameraTier >= 7 ? -1 : 1;   // two lenses behind keys need a whole row
                 case PartKind.Radio: return 0;
                 case PartKind.Soc: return 2;
                 case PartKind.Audio: return 3;

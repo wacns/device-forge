@@ -223,7 +223,7 @@ namespace DeviceForge.Core
         public void Refresh(Design d)
         {
             if (d == null || d.Locked || d.Owner >= 0) return;
-            if (!Bench.Has(d, PartKind.Camera)) d.CameraTier = BestGen(LineId.Camera);
+            if (d.CameraTier == 0) d.CameraTier = BestGen(LineId.Camera);
             for (int i = 0; i < Lines.Count; i++)
             {
                 int key = TechKey((LineId)i, Math.Max(0, Math.Min(15, d.Gen((LineId)i))));
@@ -269,19 +269,9 @@ namespace DeviceForge.Core
             tc.MiniPicks = S.MiniPicks;
             if (HasTalent("Thermal Whisperer")) tc.CoolingBonus = 0.08;
             tc.Packer = HasTalent("Packer");
-            tc.FrugalTrack = FrugalPart();
+            var frugal = FrugalLine;
+            tc.FrugalTrack = frugal.HasValue ? TrackOf(frugal.Value) : null;
             return tc;
-        }
-
-        /// <summary>The part family that is 4% cheaper: an old lead's own, Ravi's chips, else the screen.</summary>
-        private TrackId? FrugalPart()
-        {
-            if (!HasTalent("Frugal")) return null;
-            foreach (var l in S.Leads) if (l.Trait == "Frugal") return FrugalFamily(l);
-            int talent = Defs.TalentIndex("Frugal");
-            foreach (var p in S.People.All)
-                if (p.Here && p.Talent == talent) return p.Cast >= 0 && p.Cast < Defs.Cast.Length && Defs.Cast[p.Cast].Name.StartsWith("Ravi") ? TrackId.Silicon : TrackId.Display;
-            return TrackId.Display;
         }
 
         /// <summary>What stands around a rival's design in a week: the year only. Its parts are in the design.</summary>

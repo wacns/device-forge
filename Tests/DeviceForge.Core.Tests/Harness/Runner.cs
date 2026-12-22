@@ -17,7 +17,9 @@ namespace DeviceForge.Core.Tests.Harness
         public int PeakAge;        // weeks from launch to peak (-1 if it lived under 40 weeks)
         public int Lived;
         public double Price, Cost;
-        public double Q, V, F, I, C, Qx, X;
+        public double Q, V, F, I, C, M, Qx, X;
+        public int Input;
+        public long Units;
     }
 
     /// <summary>Everything the report needs from one game.</summary>
@@ -102,7 +104,6 @@ namespace DeviceForge.Core.Tests.Harness
 
         public static List<RunResult> PlayMany(BotKind kind, int seeds, ulong firstSeed = 1000, Action<BotPolicy> change = null)
         {
-            Defs.TiersOf(TrackId.Silicon);   // build the lazy tier table before going parallel
             var res = new RunResult[seeds];
             Parallel.For(0, seeds, i => { res[i] = Play(kind, firstSeed + (ulong)i, SliceWeeks, change); });
             return res.ToList();

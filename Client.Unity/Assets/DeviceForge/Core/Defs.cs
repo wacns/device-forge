@@ -170,12 +170,12 @@ namespace DeviceForge.Core
         public static readonly double[] LineCost = { 8, 1.8, 1.2, 0, 0, 0, 10, 0, 0 };
         public static readonly double[] LineCostGrowth = { 1.10, 1.18, 1.22, 1.10, 1, 1, 1.10, 1, 1 };
         /// <summary>Factor on the part's cost, heat and draw for each Leaner.</summary>
-        public static readonly double[] LeanCost = { 0.96, 0.88, 0.88, 0.97, 0.92, 0.94, 0.96, 1, 1 };
+        public static readonly double[] LeanCost = { 0.84, 0.84, 0.84, 0.84, 0.84, 0.84, 0.84, 1, 0.84 };
         public static readonly double[] LeanHeat = { 0.90, 1, 1, 1, 0.90, 1, 0.88, 1, 1 };
         public static readonly double[] LeanDraw = { 1, 1, 1, 0.88, 1, 1, 1, 1, 1 };
         /// <summary>Factor on the line's points for each Stronger (battery: energy in the same cells; body: BUILD).</summary>
         public static readonly double[] StrongPoints = { 1.10, 1.10, 1.10, 1.10, 1.10, 1.05, 1.10, 1.10, 1.06 };
-        public const double PointsPerGen = 1.40, StrongCost = 1.02, RefineCost = 0.97;
+        public const double PointsPerGen = 1.40, StrongCost = 1.03, RefineCost = 0.97;
         /// <summary>A second memory or storage chip gives this part of the line's points again.</summary>
         public const double SecondChipShare = 0.60;
         public static readonly double[] CameraCost = { 0, 8, 9, 10, 11, 12, 13, 18, 20, 27, 30 };
@@ -185,8 +185,8 @@ namespace DeviceForge.Core
         public static readonly int[] SoftwareWants = { 0, 0, 0, 0, 2, 3, 4, 5, 6, 7, 7 };
         public const double HungrySoftware = 0.90, KeySoftwareOnTouch = 0.85;
         public const double SoftwareWattsFrom5 = 0.03;
-        /// <summary>The people who built it: +0.5% on a line for each point of the skill that serves it, at most +8%.</summary>
-        public const double PolishPerSkill = 0.005, PolishMax = 0.08;
+        /// <summary>The people who built it: +0.25% on a line for each point of the skill that serves it, at most +5%.</summary>
+        public const double PolishPerSkill = 0.0025, PolishMax = 0.05;
         public const double SealCooling = 0.85;
         public const double FoldCost = 70, FoldScreen = 1.15, FoldDefects = 1.4, FoldPocket = 1.35;
         public const double RadioPerfShare = 0.30;
@@ -351,6 +351,18 @@ namespace DeviceForge.Core
         /// <summary>The lowest a rival prices a phone, × its unit cost. Rivals keep 75% of the price, so they break even at 1 / 0.75 = 1.333.</summary>
         public const double RivalPriceFloor = 1.34;
         public static readonly double U0Mature = Math.Log(2);
+        /// <summary>
+        /// The many small makers nobody names: how much more they and "no phone this year" weigh against the named ones than
+        /// in 2000 (year, factor; straight lines between). They crowd in when phones take off and thin out later.
+        /// </summary>
+        public static readonly double[] OthersYear = { 2001, 2002, 2003, 2006, 2013, 2018, 2026 }, OthersWeight = { 1, 3.8, 6.0, 8.4, 7.4, 4.8, 0.8 };
+        /// <summary>What rivals pay for a phone, as a part of its unit cost: from 2003 they order by the million.</summary>
+        public const double RivalScale = 0.88;
+        /// <summary>From 2003: how hard rivals try in the low, middle and top band. The top one is judged beside cheaper phones with the same parts.</summary>
+        public const double RivalTopLag = 0.4;    // their best phones get new parts first: part of their usual lag
+        /// <summary>Everybody slows down when parts are all good: the rivals' lag grows from 2012 to 2020.</summary>
+        public static double RivalSlower(int year) { return 1 + 1.05 * Math.Max(0, Math.Min(1, (year - 2012) / 8.0)); }
+        public static readonly double[] RivalEffort = { 0.85, 0.91, 1.30 };
 
         // Body size (§5.4, §8.1): what a pocket takes in each band, and how reviewers mark what sticks out.
         public static readonly double[] PocketCm3 = { 127, 120, 110 };

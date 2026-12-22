@@ -23,7 +23,7 @@ namespace DeviceForge.Core
         public string Name, Number, News, Picture;   // News: what is new, "" when it is only more of the same
         /// <summary>The number of the line in its base unit: MHz, MB, nits, MP, Wh/cm3, kb/s, things or apps, mm.</summary>
         public double Value;
-        public int Week { get { return (Year - Defs.StartYear) * 52 + (Month - 1) * 52 / 12; } }
+        public int Week { get { return (Year - Defs.StartYear) * 52 + ((Month - 1) * 52 + 11) / 12; } }
     }
 
     public sealed class ExtraDef
@@ -36,7 +36,7 @@ namespace DeviceForge.Core
         public int Cells;                 // 0: no place on the board
         public EdgeRule Edge;
         public bool TouchOnly;
-        public int Week { get { return (Year - Defs.StartYear) * 52 + (Month - 1) * 52 / 12; } }
+        public int Week { get { return (Year - Defs.StartYear) * 52 + ((Month - 1) * 52 + 11) / 12; } }
     }
 
     public static class Lines
@@ -235,8 +235,14 @@ namespace DeviceForge.Core
 
         private static double BasePoints(int year) { double t = year - Defs.StartYear; return 40 + 18 * t + 1.6 * t * t; }
 
-        /// <summary>From one year after its date 10% less for each full year, down to half.</summary>
-        private static double CatchUp(GenDef g, int week) { return 1 - 0.1 * Math.Max(0, Math.Min(5, (week - g.Week) / 52)); }
+        /// <summary>From one year after its date 15% less for each full year, down to 40%.</summary>
+        private static double CatchUp(GenDef g, int week) { return 1 - 0.15 * Math.Max(0, Math.Min(4, (week - g.Week) / 52)); }
+
+        /// <summary>
+        /// Money for old news falls faster, 30% a full year down to a twentieth: a small company that fell behind has points to spare
+        /// and no cash, and must be able to come back (tuned by the bots).
+        /// </summary>
+        private static double CatchUpCash(GenDef g, int week) { return Math.Max(0.05, Math.Pow(0.7, Math.Max(0, (week - g.Week) / 52))); }
 
         /// <summary>First price in points, before the catch-up discount; 0 for what the company starts with.</summary>
         private static double FullRp(LineId line, int gen)
@@ -256,7 +262,7 @@ namespace DeviceForge.Core
             var g = Gen(line, gen);
             if (g == null) return 0;
             double full = Line(line).CashK * Math.Pow(FullRp(line, gen), 1.5) * Math.Pow(1.02, g.Year - Defs.StartYear);
-            return Math.Round(full * CatchUp(g, week) / 1000) * 1000;
+            return Math.Round(full * CatchUpCash(g, week) / 1000) * 1000;
         }
 
         /// <summary>Skill-weeks of work.</summary>
@@ -269,14 +275,21 @@ namespace DeviceForge.Core
         private static readonly double[] SmallShare = { 0.20, 0.25, 0.30, 0.35, 0.40, 0.50, 0.60, 0.70 };
 
         /// <summary>
+        /// Small upgrades cost their plain share of the next breakthrough in 2000 and more of it later, when many people think:
+        /// so a good company still has to choose (tuned by the bots, docs/DEPTH.md 11).
+        /// </summary>
+        private static double SmallGrowth(int year) { return 1 + 0.2 * Math.Min(10, year - Defs.StartYear); }
+
+        /// <summary>
         /// Price of the next small upgrade of a generation. bought counts all owned in it: 0 to 3 are Stronger and Leaner,
         /// 4 to 7 Refine. 0 when there is nothing left to buy.
         /// </summary>
         public static double SmallRp(LineId line, int gen, int bought, int week)
         {
             if (Gen(line, gen) == null || bought < 0 || bought >= SmallShare.Length) return 0;
-            double next = gen < Line(line).Gens ? BigRp(line, gen + 1, week) : Math.Round(BasePoints(AfterLastYear) * Line(line).Weight);
-            return Math.Max(1, Math.Round(next * SmallShare[bought]));
+            bool last = gen >= Line(line).Gens;
+            double next = last ? Math.Round(BasePoints(AfterLastYear) * Line(line).Weight) : BigRp(line, gen + 1, week);
+            return Math.Max(1, Math.Round(next * SmallShare[bought] * SmallGrowth(last ? AfterLastYear : Gen(line, gen + 1).Year)));
         }
 
         public static double ExtraRp(int id)

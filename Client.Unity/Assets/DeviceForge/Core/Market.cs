@@ -130,6 +130,19 @@ namespace DeviceForge.Core
             return f(fy) / f(2000);
         }
 
+        /// <summary>Weight of not buying any named phone this week (see Defs.OthersYear), as the logarithm the share model uses.</summary>
+        public static double Outside(int week)
+        {
+            double fy = FracYear(week), f = Defs.OthersWeight[0];
+            for (int i = 1; i < Defs.OthersYear.Length; i++)
+            {
+                if (fy <= Defs.OthersYear[i - 1]) break;
+                double t = Math.Min(1, (fy - Defs.OthersYear[i - 1]) / (Defs.OthersYear[i] - Defs.OthersYear[i - 1]));
+                f = Defs.OthersWeight[i - 1] + (Defs.OthersWeight[i] - Defs.OthersWeight[i - 1]) * t;
+            }
+            return Defs.U0Mature + Math.Log(f);
+        }
+
         public static double Season(int weekOfYear)
         {
             if (weekOfYear >= 40 && weekOfYear <= 50) return 1.35;

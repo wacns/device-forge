@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace DeviceForge.Core
 {
     /// <summary>The best generation of every line a maker can use in a week, the small upgrades in it, and the extras it knows.</summary>
-    public sealed class DraftTech
+    public class DraftTech
     {
         public int Week;                                 // the week it builds in
         public int[] Lag = new int[Lines.Count];         // weeks behind the calendar, by line
@@ -12,7 +12,7 @@ namespace DeviceForge.Core
         public List<int> Extras = new List<int>();
 
         /// <summary>One small upgrade for each half year since a generation opened to this maker, Stronger and Leaner in turn.</summary>
-        public void Steps(LineId line, int gen, out int strong, out int lean)
+        public virtual void Steps(LineId line, int gen, out int strong, out int lean)
         {
             var g = Lines.Gen(line, gen);
             int n = g == null ? 0 : Math.Max(0, Math.Min(4, (Week - Lag[(int)line] - g.Week) / 26));
@@ -205,12 +205,20 @@ namespace DeviceForge.Core
 
         /// <summary>
         /// The quality index a designer works to: the bench index, less what reviewers take off for a body too big for a
-        /// pocket and for things the shops miss (a rating point is worth 1 / 1.5 doublings of the index, §8.1).
+        /// pocket and for things the shops miss (a rating point is worth 1 / 1.5 doublings of the index, §8.1). From 2003 also
+        /// for old parts and for being weak somewhere.
         /// </summary>
-        public static double BuyerQx(Design d, BenchResult b, double[] med, double[] omega, Band band, int year)
+        public static double BuyerQx(Design d, BenchResult b, double[] med, double[] omega, Band band, int week)
         {
+            int year = Market.YearOf(Math.Max(0, week));
             double pocket = Defs.PocketCm3[(int)band] * (d.Input == (int)InputKind.Fold ? Defs.FoldPocket : 1);
             double marks = Rating.BulkPenalty(b.Volume, pocket) - 0.6 * Rating.MissingMustHaves(d, b, band, year, null);
+            if (year >= OldPartsFrom)
+            {
+                double weak = 0;
+                for (int k = 0; k < 5; k++) weak += omega[k] * Math.Max(0, 1 - b.Axis[k] / med[k]);
+                marks -= Math.Min(0.75, 0.25 * Game.ObsoleteParts(d, week)) + Math.Min(1.75, 4 * weak);
+            }
             return Rating.Qx(b.Axis, med, omega) * Math.Pow(2, marks / 1.5);
         }
 
@@ -250,8 +258,13 @@ namespace DeviceForge.Core
             {
                 if (!b.Legal) return double.MinValue;
                 double s = 0;
-                for (int k = 0; k < 5; k++) s += omega[k] * Math.Log(Math.Max(1e-3, b.Axis[k]));
-                s += Math.Log(2) / 1.5 * (Rating.BulkPenalty(b.Volume, Defs.PocketCm3[(int)band]) - 0.6 * Rating.MissingMustHaves(d, b, band, year, null));
+                for (int k = 0; k < 5; k++)
+                {
+                    // hours count in full up to what the band is used to, then less and less, as buyers see them
+                    double a = k == (int)Axis.Stamina ? Rating.StaminaRatio(b.Axis[k] / Market.FallbackMedian(band, k, year)) : b.Axis[k];
+                    s += omega[k] * Math.Log(Math.Max(1e-3, a));
+                }
+                s += Math.Log(2) / 1.5 * (Rating.BulkPenalty(b.Volume, Defs.PocketCm3[(int)band]) - 0.6 * Rating.MissingMustHaves(d, b, band, year, null) - Math.Min(0.75, 0.25 * Game.ObsoleteParts(d, week)));
                 return s - 6 * Math.Max(0, b.UnitCost / budget - 1);
             };
             bool glass = t.Glass && year >= (band == Band.Flagship ? 2008 : band == Band.Mainstream ? 2009 : 2011);
