@@ -93,8 +93,7 @@ namespace DeviceForge.Core
             if (gen < 1) return null;
             int strong = StepsOwned(line, gen, StepKind.Stronger), lean = StepsOwned(line, gen, StepKind.Leaner), refine = StepsOwned(line, gen, StepKind.Refine);
             if (kind == StepKind.Stronger && strong >= 2 || kind == StepKind.Leaner && lean >= 2) return null;
-            var next = Lines.Gen(line, gen + 1);
-            if (kind == StepKind.Refine && (strong < 2 || lean < 2 || refine >= 4 || next != null && next.Week <= S.Week)) return null;
+            if (kind == StepKind.Refine && (strong < 2 || lean < 2 || refine >= 4)) return null;
             var u = new Upgrade
             {
                 Key = "step:" + line + ":" + (int)kind, Line = line, Kind = kind, Title = kind.ToString(), Picture = Lines.Gen(line, gen).Picture,

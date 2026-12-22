@@ -71,7 +71,7 @@ namespace DeviceForge.Core.Tests
         [Fact]
         public void WorthOfEveryStep()
         {
-            string text = Worth.Table();
+            string text = Worth.Table() + Environment.NewLine + Worth.TalentTable(2007) + Environment.NewLine + Worth.TalentTable(2016);
             _out.WriteLine(text);
             if (Env("WORTH_OUT") != null) File.WriteAllText(Env("WORTH_OUT"), text);
         }

@@ -119,6 +119,20 @@ namespace DeviceForge.Core.Tests.Harness
                     "(diagnostic)", l2 >= 350_000 && l2 <= 650_000 && lw2 >= 8 && lw2 <= 10 && b2 >= 20 && b2 <= 32 && c2 >= 3_500_000);
             }
 
+            // ---- the opening of docs/DEPTH.md 11: Lithium and the first person who knocks
+            {
+                var low = new double[openingSeeds]; var at = new int[openingSeeds]; var later = new double[openingSeeds];
+                for (int i = 0; i < openingSeeds; i++)
+                {
+                    int k = i; low[k] = double.MaxValue;
+                    var g = OpeningTests.PlayGuided(42 + (ulong)i, 32, (x, w) => { if (x.S.Cash < low[k]) { low[k] = x.S.Cash; at[k] = w + 1; } }, true);
+                    later[k] = g.S.Cash;
+                }
+                double l = Runner.Median(low), w32 = Runner.Median(later), wk = Runner.Median(at.Select(x => (double)x));
+                int good = Enumerable.Range(0, openingSeeds).Count(i => low[i] >= 350_000 && low[i] <= 650_000 && at[i] >= 8 && at[i] <= 10 && later[i] > 1_500_000);
+                rep.Add("T7h", "Opening with Lithium and one hire: low @wk / cash in week 32", M(l) + " @" + wk.ToString("0") + " / " + M(w32) + " (" + P(good / (double)openingSeeds) + " seeds all ok)", "$0.35-0.65M @8-10 / > $1.5M", l >= 350_000 && l <= 650_000 && wk >= 8 && wk <= 10 && w32 > 1_500_000);
+            }
+
             // ---- T9 monotonicity
             var mono = Calibration.Monotonicity(propertyDesigns, 7);
             rep.Add("T9", "Monotonicity violations (points / price / parts) in " + propertyDesigns + " designs", mono.Points + " / " + mono.Price + " / " + mono.Parts + " (" + mono.Checked + " checks)", "0 / 0 / 0",

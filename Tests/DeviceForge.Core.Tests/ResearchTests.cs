@@ -108,7 +108,7 @@ namespace DeviceForge.Core.Tests
             }
             Assert.Equal(new double[] { 8, 10, 12, 14 }, paid);
             Assert.False(g.BuyStep(LineId.Battery, StepKind.Stronger, out err));
-            Assert.Null(g.Small(LineId.Battery, StepKind.Refine, null));       // the next generation is already out
+            Assert.NotNull(g.Small(LineId.Battery, StepKind.Refine, null));    // refining goes on, also when the next generation is out
             var big = g.Big(LineId.Battery, null);
             Assert.Equal(4, big.Replaces);
             Assert.True(g.StartBreakthrough(LineId.Battery, new List<int> { 0 }, out err), err);
@@ -120,7 +120,7 @@ namespace DeviceForge.Core.Tests
         }
 
         [Fact]
-        public void RefineOpensOnlyWhileTheNextGenerationIsAhead()
+        public void RefineOpensWhenAllFourAreBoughtAlsoWhenTheNextGenerationIsOut()
         {
             var g = Rich(1, 5);
             string err;

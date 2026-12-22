@@ -120,6 +120,8 @@ namespace DeviceForge.Core.Tests.Harness
         /// <summary>The five characters that must come out alike.</summary>
         public static readonly BotKind[] Characters = { BotKind.Sensible, BotKind.AllIdeas, BotKind.AllPhone, BotKind.Stronger, BotKind.Leaner };
 
+        private static bool BadPlay(LongRun r) { return (BotKind)Enum.Parse(typeof(BotKind), r.Bot) < BotKind.Sensible; }
+
         private static double SmallOf(LongRun r) { return r.Count("Stronger") + r.Count("Leaner"); }
 
         /// <summary>Real minutes at normal speed (2x: 6 seconds a week) and with the design's time for decisions (docs/DEPTH.md 5.4).</summary>
@@ -197,7 +199,7 @@ namespace DeviceForge.Core.Tests.Harness
                 double save = s.Max(r => r.SaveBytes) / 1e6;
                 Add("L-save", "Save after 27 years (largest)", save.ToString("0.00") + " MB", "< 4 MB", save < 4);
             }
-            foreach (var k in new[] { BotKind.Sensible, BotKind.AllPhone, BotKind.Slow, BotKind.From2007, BotKind.From2016 })
+            foreach (var k in new[] { BotKind.Sensible, BotKind.AllIdeas, BotKind.AllPhone, BotKind.Stronger, BotKind.Leaner, BotKind.Slow, BotKind.From2007, BotKind.From2016 })
             {
                 var l = of(k);
                 if (l.Count == 0) continue;
@@ -205,15 +207,16 @@ namespace DeviceForge.Core.Tests.Harness
                 {
                     if (l[0].Start > until) continue;
                     int w = (until + 1 - 2000) * 52, at;
-                    double wait = med(l, r => r.Wait(w));
-                    Add("L-wait", k + ": longest wait between two purchases to " + until + ": median, worst", wait.ToString("0") + ", " + l.Max(r => r.Wait(w)) + " weeks (" + Minutes(wait, until) + "), mostly in " + Market.YearOf((int)med(l, r => { r.LongestWait(out at, w); return at; })), "<= 8", wait <= 8);
+                    double wait = med(l, r => r.Wait(w)), nine = Runner.Quantile(l.Select(r => (double)r.Wait(w)).ToList(), 0.9), over = l.Count(r => r.Wait(w) > 8) / (double)l.Count;
+                    // judged on nine games in ten, not on the middle one: a rule for what a player will meet
+                    Add("L-wait", k + ": longest wait between two purchases to " + until + ": middle / nine in ten / worst", wait.ToString("0") + " / " + nine.ToString("0") + " / " + l.Max(r => r.Wait(w)) + " weeks, over 8 in " + P(over) + " (" + Minutes(wait, until) + "), mostly in " + Market.YearOf((int)med(l, r => { r.LongestWait(out at, w); return at; })), "nine in ten <= 8", nine <= 8);
                 }
                 double broke = l.Max(r => r.LongestBroke);
                 Add("L-broke", k + ": longest time with nothing affordable (worst seed)", broke.ToString("0") + " weeks", "< 13", broke < 13);
                 double share = med(l, r => r.Count("big:") / 81.0);
-                if (k != BotKind.AllPhone && l[0].Start == 2000) Add("L-bigs", k + ": breakthroughs bought by 2026", P(share) + " (small " + med(l, SmallOf).ToString("0") + " of 356, refine " + med(l, r => r.Count("Refine")).ToString("0") + ", extras " + med(l, r => r.Extras).ToString("0") + ")", k == BotKind.Slow ? ">= 60%" : "75% to 95%", k == BotKind.Slow ? share >= 0.6 : share >= 0.75 && share <= 0.95);
+                if ((k == BotKind.Sensible || k == BotKind.Slow) && l[0].Start == 2000) Add("L-bigs", k + ": breakthroughs bought by 2026", P(share) + " (small " + med(l, SmallOf).ToString("0") + " of 356, refine " + med(l, r => r.Count("Refine")).ToString("0") + ", extras " + med(l, r => r.Extras).ToString("0") + ")", k == BotKind.Slow ? ">= 60%" : "75% to 95%", k == BotKind.Slow ? share >= 0.6 : share >= 0.75 && share <= 0.95);
             }
-            var story = Runs.Values.SelectMany(l => l).Where(r => r.Start == 2000).ToList();
+            var story = Runs.Values.SelectMany(l => l).Where(r => r.Start == 2000 && !BadPlay(r)).ToList();
             var rival = story.SelectMany(r => r.Launch.Where(x => x.Owner >= 0)).ToList();
             var ends = Game.ChapterEnds;
             for (int c = 0; c < ends.Length && story.Count > 0; c++)
@@ -250,6 +253,7 @@ namespace DeviceForge.Core.Tests.Harness
                 if (k == BotKind.NoResearch) continue;
                 var l = of(k);
                 double broke = l.Count(r => r.Bankrupt) / (double)l.Count;
+                if (k < BotKind.Sensible) { Add("L-broken", k + " (plays badly on purpose): bankrupt by 2002, by 2026", P(l.Count(r => r.Bankrupt && r.EndWeek < 156) / (double)l.Count) + ", " + P(broke), "(for information)", true); continue; }
                 Add("L-broken", k + ": bankrupt", P(broke), "< 3%", broke < 0.03);
                 double red = med(l, r => Enumerable.Range(3, 24).Count(y => r.Profit[y] < 0));
                 int row = (int)med(l, r => InARow(r.Profit.Skip(3).Select(v => v < 0)));

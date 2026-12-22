@@ -11,7 +11,7 @@ namespace DeviceForge.Core.Tests
         public OpeningTests(ITestOutputHelper o) { _out = o; }
 
         /// <summary>The guided opening of §12.2: Pip 1 at $149, 10k batch, garage demo, $4k a week, Li-ion, restock under 5 weeks of stock.</summary>
-        public static Game PlayGuided(ulong seed, int weeks, Action<Game, int> perWeek = null)
+        public static Game PlayGuided(ulong seed, int weeks, Action<Game, int> perWeek = null, bool hire = false)
         {
             var g = Game.NewGame(seed);
             string err;
@@ -25,6 +25,7 @@ namespace DeviceForge.Core.Tests
                 if (g.OnSale(p) && p.Batches.Count == 0 && g.WeeksOfStock(p) < 5) g.OrderBatch(p.Id, 10000, false, out err);
                 foreach (var o in g.S.Offers.ToList()) if (!o.Accepted) g.AcceptOffer(o.Id);
                 foreach (var d in g.S.Dilemmas.ToList()) g.ChooseDilemma(d.Id, 1);
+                if (hire && g.TeamSize == 2 && g.AtTheDoor().Count > 0) Assert.True(g.Hire(g.AtTheDoor()[0].Id, out err), err);
                 g.Tick();
                 perWeek?.Invoke(g, w);
             }

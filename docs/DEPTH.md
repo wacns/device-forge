@@ -89,7 +89,7 @@ Nobody assigned: today's build time, no polish, and the whole team of that week 
 | Garage | 4 | 1 | 1 | 1.0 | - | start |
 | Workshop | 6 | 2 | 2 | 1.1 | $250k | $1M [kept] |
 | Studio | 8 | 3 | 2 | 1.2 | $2.5M | $125M |
-| Tech Building | 10 | 3 | 3 | 1.4 | $50M | $650M |
+| Tech Building | 10 | 3 | 3 | 1.4 | $70M | $650M |
 | Campus | 12 | 4 | 3 | 1.7 | $550M | $2B |
 
 - "Points x" is the support crowd drawn in the room picture. It is paid by the building's upkeep and never managed. **Never more than 12 faces beside you.**
@@ -222,7 +222,7 @@ There are **no new score axes**: the five we have stay, so reviews stay explaina
 
 - Stronger also adds +5% to that part's cost. **Every small upgrade changes a number on the sheet**: the line's own number for Stronger (checked by script for all 89 generations), dollars, watts, hours or grams for Leaner. Costs under $5 are shown with cents.
 - The first bought in a generation costs 20% of the next breakthrough's points, then 25, 30, 35%. In January 2000 that is 8, 10, 12, 14. Later it is more, by the year of that next breakthrough: x1.5 in 2002, x2.6 in 2005, x2.8 in 2011, x2.3 in 2016, x1.8 from 2021.
-- **Refine:** with all four bought and the next generation still in the future, up to four more open: that part 5% cheaper each, at 30, 35, 40, 45%. Software has no part cost, so its Refine makes the whole phone draw 1% less. They keep late years alive and are not counted in any total below. For a line's last generation the price is that of a breakthrough dated 2027.
+- **Refine:** with all four bought, up to four more open, also when the next generation is already out: that part 5% cheaper each, at 30, 35, 40, 45%. Software has no part cost, so its Refine makes the whole phone draw 1% less. They keep late years alive and are not counted in any total below. For a line's last generation the price is that of a breakthrough dated 2027.
 - **A breakthrough starts a fresh, empty generation.** It is x1.40 (Battery x1.18, Body by table). From two Stronger the jump is +16%, from none +40%. So waiting is a strategy, not a mistake; the drawer says "replaces 2 small ones" before you pay.
 
 ### 3.3 Old levels stay choosable
@@ -1182,8 +1182,8 @@ Tuning order if a gate fails: (1) `CashK` and batch capacity for money, (2) smal
 ---
 
 **Measured:** `research/TUNING.md` has the results, what misses and why. `pwsh tools/balance.ps1 -Quick` plays the bots in about a minute.
-Two gates are read more exactly than above. *Stronger* and *Leaner* bots buy their kind **first**, not only: a company that never buys half of the upgrades is
-meant to do worse. *Slow* fills 60% of its desks.
+**Proposed readings, for the owner to accept or not:** *Stronger* and *Leaner* bots buy their kind **first**, not only. Read as written above (only that kind) "No
+best way" misses by far, because such a company refuses half of all upgrades. *Slow* fills 60% of its desks. A wait counts when nine games in ten stay within 8 weeks.
 
 ## 12. Decisions that change GAME_DESIGN
 

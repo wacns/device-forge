@@ -355,7 +355,7 @@ namespace DeviceForge.Core
         /// The many small makers nobody names: how much more they and "no phone this year" weigh against the named ones than
         /// in 2000 (year, factor; straight lines between). They crowd in when phones take off and thin out later.
         /// </summary>
-        public static readonly double[] OthersYear = { 2001, 2002, 2003, 2006, 2013, 2018, 2021, 2023, 2026 }, OthersWeight = { 1, 5.0, 6.6, 8.4, 7.4, 5.6, 3.6, 2.0, 0.8 };
+        public static readonly double[] OthersYear = { 2001, 2002, 2003, 2006, 2013, 2018, 2021, 2023, 2026 }, OthersWeight = { 1, 5.0, 6.6, 8.8, 7.4, 5.6, 3.6, 2.0, 0.8 };
         /// <summary>What rivals pay for a phone, as a part of its unit cost: from 2003 they order by the million.</summary>
         public const double RivalScale = 0.88;
         /// <summary>From 2003: how hard rivals try in the low, middle and top band. The top one is judged beside cheaper phones with the same parts.</summary>
