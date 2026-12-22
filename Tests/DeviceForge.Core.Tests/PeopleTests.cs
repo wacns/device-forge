@@ -177,11 +177,12 @@ namespace DeviceForge.Core.Tests
             for (int w = 0; w < 24; w++) { g.Tick(); due |= g.Events.Any(e => e.Kind == EventKind.TalentDue && e.Id == 0); }
             Assert.True(due);
             var two = g.TalentChoices(0);
+            Assert.Same(g.Founder, Assert.Single(g.TalentsWaiting()));
             Assert.Equal(2, two.Distinct().Count());
             Assert.Equal(two, Game.FromState(CoreFeatureTests.RoundTrip(g.S)).TalentChoices(0));
             Assert.False(g.PickTalent(0, Enumerable.Range(0, 15).First(i => !two.Contains(i))));
             Assert.True(g.PickTalent(0, two[1]));
-            Assert.True(g.HasTalent(Defs.Talents[two[1]].Name));
+            Assert.True(g.HasTalent(Defs.Talents[two[1]].Name)); Assert.Empty(g.TalentsWaiting());
             Assert.Empty(g.TalentChoices(0)); Assert.False(g.PickTalent(0, two[0]));
             P(g, 1).Skill[0] = 8;
             var second = g.TalentChoices(1);

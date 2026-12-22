@@ -154,6 +154,14 @@ namespace DeviceForge.Core
             return p.Talent < 0 ? best >= Defs.TalentSkill : p.Talent2 < 0 && best >= Defs.SecondTalentSkill;
         }
 
+        /// <summary>Who waits for their talent to be picked. The event comes once; this stays until it is done.</summary>
+        public List<Person> TalentsWaiting()
+        {
+            var l = new List<Person>();
+            foreach (var p in S.People.All) if (p.Here && TalentIsDue(p)) l.Add(p);
+            return l;
+        }
+
         public bool PickTalent(int personId, int talent)
         {
             if (Array.IndexOf(TalentChoices(personId), talent) < 0) return false;
