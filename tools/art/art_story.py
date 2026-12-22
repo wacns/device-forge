@@ -28,7 +28,7 @@ def size(n):
     if n == 'scene_testphoto': return 640, 480
     if n in ('ev_course', 'ev_talent'): return 640, 360
     return 960, 432
-def limit(n): return 700_000 if size(n)[0] == 1280 else 60_000 if n.startswith('desk_') else 260_000 if size(n)[1] == 432 else 300_000 if n.startswith('card_') else 220_000
+def limit(n): return 700_000 if size(n)[0] == 1280 else 60_000 if n.startswith('desk_') else 260_000 if size(n)[1] == 432 else 220_000
 
 ICONS8 = (CORAL, GOLD, LIME, SKY, VIOLET, PINK, TEAL, '#FF9A4E', '#5B7BF0')
 def tface(kind='happy', y=.05, z=.1, c='#1E2A4A', s=1.):
