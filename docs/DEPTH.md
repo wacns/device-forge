@@ -1,7 +1,7 @@
 # Solderline 0.3.0: people, points, specs and modern phones
 
 Build spec for the depth release. It settles every open point from the two drafts. Read `docs/BUILDING.md` first.
-`docs/VISUAL.md` still rules looks, words and touch, `docs/LAYOUT.md` sizes, `docs/TESTING.md` what must pass.
+`docs/VISUAL.md` still rules looks, words and touch, `docs/LAYOUT.md` sizes, `docs/TESTING.md` what must pass (it arrives on this branch with the next merge from `main`).
 Where this file and `research/GAME_DESIGN.md` differ, **this file wins** (list in §12).
 
 **The owner's questions, answered on screen in the first five minutes**
@@ -34,7 +34,7 @@ Face, name, three skills from 1 to 10, energy 0 to 100, one talent (a second at 
 | **Code** | lime `#9BD94C` | Storage, Software, Extras |
 
 **The team on day one:** You 4/4/4 (no talent yet: at your first skill 5, about half a year in, you pick one of two). **Nell** 4/2/1, *Teacher*. **Otto** 2/4/1, *Long Breath*.
-All three start halfway to their next point. Nell starts at 80 energy, the others at 100.
+All three start at 56 of the 80 weeks to their next point, so the first level-ups come around week 24. Nell starts at 80 energy, the others at 100.
 
 ### 1.2 Five jobs
 
@@ -48,7 +48,7 @@ All three start halfway to their next point. Nell starts at 80 energy, the other
 
 - Three people with best skill 4 make **6.6 points a week**, today's figure [kept].
 - **Everybody returns to Ideas by themselves** when a phone, breakthrough, rest or course ends. Nobody is ever idle and nothing waits for a re-assignment.
-- One tap changes a job and takes effect next week. Leaving a breakthrough or phone early is allowed; its weeks are shown again.
+- One tap changes a job and takes effect next week. A breakthrough's team can change at any time; its weeks are shown again. **People on a phone stay until it is ready**, because its polish is fixed at the start (`SetJob` refuses and says how many weeks are left).
 - The question the player keeps meeting: *points now, a breakthrough sooner, or a better phone?*
 
 ### 1.3 The Phone job
@@ -70,7 +70,7 @@ Nobody assigned: today's build time, no polish, and the whole team of that week 
 
 ### 1.5 Growing
 
-- **Practice:** a skill in use rises one point after `12 x its value` weeks (4 to 5 in 48 weeks). On Ideas the best skill practises; on a line's work the matching one does. Equal skills: Circuit, then Craft, then Code.
+- **Practice:** a skill in use rises one point after `20 x its value` weeks (4 to 5 in 80 weeks; a starter reaches 10 about 2015 without courses). On Ideas the best skill practises; on a line's work the matching one does. Equal skills: Circuit, then Craft, then Code.
 - **Course:** `$8,000 x value^2 x 1.08^(years since 2000)`, once a calendar year each.
 - **Ceremony:** desk lamp, bar stamp, one line ("Nell: Circuit 5"). At skill 8 the player picks a second talent from two (seeded per person). A card, never a menu to find.
 
@@ -78,7 +78,7 @@ Nobody assigned: today's build time, no polish, and the whole team of that week 
 
 - **Pay a week:** `$900 x 1.2^(best skill - 4) x 1.03^(years since 2000)`; founder $600 [kept]. Day one: $2,400 a week [kept]. A Chief or Supply badge adds 50%.
 - **The door:** every 13 weeks three people knock (the first knock is in the lesson). At least one is best at the skill the team is weakest in. Everything is visible. Fee = 4 weeks' pay. They wait 13 weeks.
-- **They come back.** Candidates are drawn from one cast of 30 (§1.9). Someone you did not hire can knock again years later, better than before: best skill +1 for every 4 years waited, up to 8.
+- **They come back.** Candidates are drawn from one cast of 30 (§1.9). A face already used by somebody from an old save does not knock. Someone you did not hire can knock again years later, better than before: best skill +1 for every 4 years waited, up to 8.
 - **Goodbye** costs 4 weeks' pay and is a card with their history. They return to the cast.
 - **Poaching** only through the existing job-offer card, at most once a year, naming the person: match (+20% pay), a course, or wish them well (they leave; loyalty +0.02). No random losses.
 
@@ -102,7 +102,7 @@ Nobody assigned: today's build time, no polish, and the whole team of that week 
 The two lead seats become **badges** on any developer, moved with a tap: **Chief** (breakthroughs need 10% less work) and **Supply** (deliveries 1 week sooner, defects -10% [kept]).
 The Chief's old bonus on every axis goes, because the Phone job now does that. Old leads become people with their name, face, skill and talent.
 
-**Talents.** All work while the person is on the team, whatever the job, unless stated. Two of a kind do not add up.
+**Talents.** All work while the person is on the team, whatever the job, unless stated. Two of a kind do not add up. Frugal's family is fixed: Rosa Screen, Ravi Chip.
 
 | Talent | Effect | Talent | Effect |
 |---|---|---|---|
@@ -220,9 +220,9 @@ There are **no new score axes**: the five we have stay, so reviews stay explaina
 | Software | +10% things or apps, and points | the whole phone draws 2% less, so the hours rise |
 | Body | 0.3 mm thinner possible, +6% build | weight -6%, cooling +5% |
 
-- Stronger also adds +2% to that part's cost. **Every small upgrade changes a number on the sheet**: the line's own number for Stronger (checked by script for all 87 generations), dollars, watts, hours or grams for Leaner. Costs under $5 are shown with cents.
+- Stronger also adds +2% to that part's cost. **Every small upgrade changes a number on the sheet**: the line's own number for Stronger (checked by script for all 89 generations), dollars, watts, hours or grams for Leaner. Costs under $5 are shown with cents.
 - The first bought in a generation costs 20% of the next breakthrough's points, then 25, 30, 35%. In January 2000 that is 8, 10, 12, 14.
-- **Refine:** with all four bought and the next generation still in the future, up to four more open: that part 3% cheaper each, at 40, 50, 60, 70%. They keep late years alive and are not counted in any total below.
+- **Refine:** with all four bought and the next generation still in the future, up to four more open: that part 3% cheaper each, at 40, 50, 60, 70%. Software has no part cost, so its Refine makes the whole phone draw 1% less. They keep late years alive and are not counted in any total below. For a line's last generation the price is that of a breakthrough dated 2027.
 - **A breakthrough starts a fresh, empty generation.** It is x1.40 (Battery x1.18, Body by table). From two Stronger the jump is +16%, from none +40%. So waiting is a strategy, not a mistake; the drawer says "replaces 2 small ones" before you pay.
 
 ### 3.3 Old levels stay choosable
@@ -236,6 +236,8 @@ New designs open with the generations of the phone they follow. Every line that 
 
 1. Tap a line (Research sheet, bench Specs tab, review tip or rival comparison). Its **drawer** opens: picture 96 u, the number large, three cards.
 2. Tap `Stronger`, `Leaner` or `Breakthrough`. Points fly, the number rolls from before to after. No confirm for points; a breakthrough opens "Who leads?" with faces prefilled, then `[[Start]]`.
+
+**Which number?** `Lines.Number` returns the line's own number of §4.3 (nits, Wh/cm3, MHz); it is used in the map and the reveal. `SpecRow.Now` and `Upgrade.Before/After` show what the *phone* gets: hours for Battery, inches and brightness for Screen, mm of this body for Body, the line's own number for the rest. The Research screen works on the newest unlocked design; with none, on a preview of the successor of the newest phone (`PreviewSuccessor`), without creating it.
 
 Before and after are always worked out **on the player's own open design** with the bench function, never typed in. Each card shows its own number and up to three chips (cost, heat, hours). **Stars are not promised on a small upgrade**: one is worth about 0.04 stars; both Stronger on all nine lines about +0.7 [calc]. Rivals climb too.
 
@@ -253,19 +255,20 @@ Before and after are always worked out **on the player's own open design** with 
 |---|---|---|---|---|---|---|
 | - | Speaker, Buzz, Light port | start | - | 2, 1, 1 | $2, 1, 2 | [kept]; the light port is not offered on touch bodies |
 | 1 | Torch | Jun 2001 | 21 | 1, edge | $1 | |
-| 2 | Music player | May 2002 | 28 | 1 | $3 | needs Storage 2 |
-| 3 | Loudspeaker | Sep 2003 | 36 | 1, edge | $2 | |
-| 4 | Card slot | Feb 2004 | 45 | 1, edge | $2 | |
-| 5 | Flash | Jun 2006 | 64 | 0 | $1 | joins the camera |
-| 6 | Way finder | Feb 2008 | 87 | 1 | $4 | 0.03 W |
-| 7 | Front camera | Oct 2010 | 112 | 1, top row | $4 | touch only |
-| 8 | Finger key | Nov 2013 | 155 | 1, edge | $5 | |
-| 9 | Tap to pay | Dec 2014 | 171 | 1 | $2 | |
-| 10 | Splash seal | Oct 2016 | 204 | 0 | $3 | cooling -15% |
-| 11 | Air charging | Oct 2017 | 222 | 2 (2x1) | $4 | |
-| 12 | Face key | Jun 2019 | 260 | 1, top row | $6 | needs Front camera |
-| 13 | Big sound | Oct 2021 | 301 | 1, edge | $3 | |
-| 14 | Sky text | Oct 2022 | 322 | 1, edge | $6 | |
+| 2 | Music player | May 2002 | 29 | 1 | $3 | needs Storage 2 |
+| 3 | Loudspeaker | Sep 2003 | 38 | 1, edge | $2 | |
+| 4 | Card slot | Feb 2004 | 48 | 1, edge | $2 | |
+| 5 | Flash | Jun 2006 | 72 | 0 | $1 | joins the camera |
+| 6 | Way finder | Feb 2008 | 100 | 1 | $4 | 0.03 W |
+| 7 | Front camera | Oct 2010 | 133 | 1, top row | $4 | touch only |
+| 8 | Finger key | Nov 2013 | 191 | 1, edge | $5 | |
+| 9 | Tap to pay | Dec 2014 | 212 | 1 | $2 | |
+| 10 | Splash seal | Oct 2016 | 258 | 0 | $3 | cooling -15% |
+| 11 | Air charging | Oct 2017 | 283 | 2 (2x1) | $4 | |
+| 12 | Face key | Jun 2019 | 336 | 1, top row | $6 | needs Front camera |
+| 13 | Big sound | Oct 2021 | 393 | 1, edge | $3 | |
+| 14 | Sky text | Oct 2022 | 424 | 1, edge | $6 | |
+| 15 | Magnet back | Jun 2026 | 556 | 1 | $3 | |
 
 Each new extra adds **+5% to the features** of the phone, so none goes stale. The three first ones give the larger of their old points (4, 3, 6) and 4%, 3%, 5%. The price in points is `0.35 x` the year's base price.
 
@@ -275,7 +278,7 @@ Each new extra adds **+5% to the features** of the phone, so none goes stale. Th
 
 ### 4.1 One price rule
 
-- **Points of a breakthrough** dated `t` years after 2000: `(40 + 18t + t^2) x line weight`. Weight: Memory and Storage 0.6, Body 0.8, others 1.
+- **Points of a breakthrough** dated `t` years after 2000: `(40 + 18t + 1.6t^2) x line weight`. Weight: Memory and Storage 0.6, Body 0.8, others 1.
 - **Cash:** `K x points^1.5 x 1.02^t`, rounded to $1k [kept formula]. Lithium is still 40 points and $304k.
 - **Work:** `24 + 4t` skill-weeks; weeks = work / the team's matching skill, at least 3. Lithium with Nell alone: 6 weeks, as today.
 - **Catching up:** from one year after its date a breakthrough costs 10% less points and cash for each full year, down to half. Falling behind can always be repaired.
@@ -288,20 +291,20 @@ Each new extra adds **+5% to the features** of the phone, so none goes stale. Th
 
 | | Count |
 |---|---|
-| Breakthroughs | **79** |
-| Small upgrades (87 generations x 4) | **348** |
-| Extras | **14** |
-| **Total, without Refine** | **441** (55 today) |
+| Breakthroughs | **81** |
+| Small upgrades (89 generations x 4) | **356** |
+| Extras | **15** |
+| **Total, without Refine** | **452** (55 today) |
 
 **Pace [sim]**, 27 years, the final price table:
 
 | Kind of player | Breakthroughs | Small | Average wait between two purchases | Longest wait |
 |---|---|---|---|---|
-| Hires early, 70% on Ideas | 79 of 79 | 315 | 2.8 weeks | 5 weeks |
-| Same team, only 45% on Ideas | 76 | 234 | 4.1 weeks | 7 weeks |
-| Slow: 4 people in 2003, 8 in 2016 | 71 | 242 | 4.4 weeks | 6 weeks |
+| Hires early, 70% on Ideas | 79 of 81 | 314 | 3.0 weeks | 5 weeks |
+| Same team, only 45% on Ideas | 74 | 233 | 4.2 weeks | 7 weeks |
+| Slow: 4 people in 2003, 8 in 2016 | 68 | 237 | 4.4 weeks | 7 weeks |
 
-At normal speed (2x) a week is 6 seconds, and with decisions a 13-week quarter is about 5 minutes. So 7 weeks is **about 2 and a half minutes**: the target is met in the model. **Gate for the bots: no sensible bot waits more than 8 weeks.** The first player buys everything in the model; if the real bots do too, raise the prices of small upgrades after 2010, not the breakthroughs.
+At normal speed (2x) a week is 6 seconds, and with decisions a 13-week quarter is about 5 minutes. So 7 weeks is **about 2 and a half minutes**: the target is met in the model. **Gate for the bots: no sensible bot waits more than 8 weeks.** The model follows the practice rule of §1.5 and never ran out of things to buy, 2025 and 2026 included. The first player buys nearly everything; if the real bots do too, raise the prices of small upgrades after 2010, not the breakthroughs.
 
 ### 4.3 Every generation
 
@@ -314,42 +317,43 @@ Pictures: `soc_`, `display_`, `cells_`, `radio_`, `memory_`, `storage_`, `camera
 |---|---|---|---|---|---|---|---|---|
 | 1 | Mote | start | - | - | 26 MHz | 31.5 MHz | - | `soc_t1` |
 | 2 | Mote II | Jan 2000 | 40 | $379k | 52 MHz | 62.9 MHz | - | `soc_t2` |
-| 3 | Quill | Jan 2001 | 59 | $693k | 78 MHz | 94.4 MHz | - | `soc_t3` |
-| 4 | Quill II | Feb 2002 | 80 | $1.1M | 104 MHz | 126 MHz | - | `soc_t4` |
-| 5 | Arc | Jan 2004 | 128 | $2.4M | 160 MHz | 194 MHz | - | `soc_t5` |
-| 6 | Arc II | Feb 2006 | 184 | $4.2M | 260 MHz | 315 MHz | - | `soc_t6` |
-| 7 | Tern | Jan 2009 | 283 | $8.5M | 600 MHz | 726 MHz | first chip made for apps | `soc_t7` |
-| 8 | Tern Duo | Jan 2012 | 400 | $15.2M | 1.2 GHz | 1.45 GHz | two cores | `soc_t8` |
-| 9 | Kestrel | Jan 2015 | 535 | $25.0M | 1.6 GHz | 1.94 GHz | four cores | `soc_t9` |
-| 10 | Kestrel Max | May 2018 | 688 | $38.7M | 2.1 GHz | 2.54 GHz | eight cores | `soc_t10` |
-| 11 | Merlin | Jan 2021 | 859 | $57.2M | 2.7 GHz | 3.27 GHz | thinks about pictures | `soc_t11` |
-| 12 | Merlin Max | Feb 2024 | 1048 | $81.9M | 3.5 GHz | 4.24 GHz | runs the Helper by itself | `soc_t12` |
+| 3 | Quill | Jan 2001 | 60 | $711k | 78 MHz | 94.4 MHz | - | `soc_t3` |
+| 4 | Quill II | Jan 2002 | 82 | $1.2M | 104 MHz | 126 MHz | - | `soc_t4` |
+| 5 | Arc | Jan 2004 | 138 | $2.6M | 160 MHz | 194 MHz | - | `soc_t5` |
+| 6 | Arc II | Feb 2006 | 206 | $5.0M | 260 MHz | 315 MHz | - | `soc_t6` |
+| 7 | Tern | Jan 2009 | 332 | $10.8M | 600 MHz | 726 MHz | first chip made for apps | `soc_t7` |
+| 8 | Tern Duo | Jan 2012 | 486 | $20.4M | 1.2 GHz | 1.45 GHz | two cores | `soc_t8` |
+| 9 | Kestrel | Jan 2015 | 670 | $35.0M | 1.6 GHz | 1.94 GHz | four cores | `soc_t9` |
+| 10 | Kestrel Max | May 2018 | 882 | $56.1M | 2.1 GHz | 2.54 GHz | eight cores | `soc_t10` |
+| 11 | Merlin | Jan 2021 | 1124 | $85.7M | 2.7 GHz | 3.27 GHz | thinks about pictures | `soc_t11` |
+| 12 | Merlin Max | Feb 2024 | 1394 | $125.6M | 3.5 GHz | 4.24 GHz | runs the Helper by itself | `soc_t12` |
 
 **Memory** (8 generations, price x0.6, cash K 1500)
 
 | | Name | From | RP | Cash | Number shown | With 2 Stronger | New | Picture |
 |---|---|---|---|---|---|---|---|---|
 | 1 | Slip | start | - | - | 2 MB | 3 MB | - | `memory_t1` |
-| 2 | Slip 8 | Jun 2002 | 48 | $519k | 8 MB | 12 MB | second chip can go on the board | `memory_t1` |
-| 3 | Slip 32 | Mar 2005 | 93 | $1.5M | 32 MB | 48 MB | - | `memory_t2` |
-| 4 | Sheaf | Aug 2007 | 129 | $2.5M | 128 MB | 192 MB | - | `memory_t2` |
-| 5 | Sheaf 512 | Feb 2010 | 192 | $4.9M | 512 MB | 768 MB | - | `memory_t3` |
-| 6 | Ream | Jun 2013 | 266 | $8.4M | 2 GB | 3 GB | - | `memory_t3` |
-| 7 | Ream 6 | Sep 2018 | 413 | $18.0M | 6 GB | 9 GB | - | `memory_t4` |
-| 8 | Ream 12 | Mar 2023 | 590 | $33.9M | 12 GB | 18 GB | - | `memory_t4` |
+| 2 | Slip 8 | Jun 2002 | 49 | $535k | 8 MB | 12 MB | second chip can go on the board | `memory_t1` |
+| 3 | Slip 32 | Mar 2005 | 102 | $1.7M | 32 MB | 48 MB | - | `memory_t2` |
+| 4 | Sheaf | Aug 2007 | 147 | $3.1M | 128 MB | 192 MB | - | `memory_t2` |
+| 5 | Sheaf 512 | Feb 2010 | 228 | $6.3M | 512 MB | 768 MB | - | `memory_t3` |
+| 6 | Ream | Jun 2013 | 327 | $11.5M | 2 GB | 3 GB | - | `memory_t3` |
+| 7 | Ream 6 | Sep 2018 | 529 | $26.1M | 6 GB | 9 GB | - | `memory_t4` |
+| 8 | Ream 12 | Mar 2023 | 780 | $51.5M | 12 GB | 18 GB | - | `memory_t4` |
 
-**Storage** (8 generations, price x0.6, cash K 1500)
+**Storage** (9 generations, price x0.6, cash K 1500)
 
 | | Name | From | RP | Cash | Number shown | With 2 Stronger | New | Picture |
 |---|---|---|---|---|---|---|---|---|
 | 1 | Drawer | start | - | - | 1 MB | 1.5 MB | - | `storage_t1` |
-| 2 | Drawer 16 | Apr 2002 | 48 | $519k | 16 MB | 24 MB | holds songs; second chip can go on the board | `storage_t1` |
-| 3 | Drawer 128 | Aug 2004 | 77 | $1.1M | 128 MB | 192 MB | - | `storage_t2` |
-| 4 | Cabinet | Sep 2006 | 110 | $1.9M | 1 GB | 1.5 GB | - | `storage_t2` |
-| 5 | Cabinet 8 | Sep 2010 | 192 | $4.9M | 8 GB | 12 GB | - | `storage_t3` |
-| 6 | Attic | Apr 2014 | 293 | $9.9M | 32 GB | 48 GB | - | `storage_t3` |
-| 7 | Attic 128 | Jan 2018 | 413 | $18.0M | 128 GB | 192 GB | - | `storage_t4` |
-| 8 | Loft | Apr 2022 | 552 | $30.1M | 512 GB | 768 GB | - | `storage_t4` |
+| 2 | Drawer 16 | Apr 2002 | 49 | $535k | 16 MB | 24 MB | holds songs; second chip can go on the board | `storage_t1` |
+| 3 | Drawer 128 | Aug 2004 | 83 | $1.2M | 128 MB | 192 MB | - | `storage_t2` |
+| 4 | Cabinet | Sep 2006 | 123 | $2.3M | 1 GB | 1.5 GB | - | `storage_t2` |
+| 5 | Cabinet 8 | Sep 2010 | 228 | $6.3M | 8 GB | 12 GB | - | `storage_t3` |
+| 6 | Attic | Apr 2014 | 363 | $13.7M | 32 GB | 48 GB | - | `storage_t3` |
+| 7 | Attic 128 | Jan 2018 | 529 | $26.1M | 128 GB | 192 GB | - | `storage_t4` |
+| 8 | Loft | Apr 2022 | 726 | $45.4M | 512 GB | 768 GB | - | `storage_t4` |
+| 9 | Loft Wide | Mar 2026 | 954 | $74.0M | 2 TB | 3 TB | - | `storage_t4` |
 
 **Screen** (12 generations, price x1, cash K 2500)
 
@@ -357,31 +361,31 @@ Pictures: `soc_`, `display_`, `cells_`, `radio_`, `memory_`, `storage_`, `camera
 |---|---|---|---|---|---|---|---|---|
 | 1 | Mono | start | - | - | 30 nits | 36.3 nits | - | `display_t1` |
 | 2 | 4-Grey | Jan 2000 | 40 | $632k | 40 nits | 48.4 nits | four greys | `display_t2` |
-| 3 | Colour Passive | Apr 2001 | 59 | $1.2M | 60 nits | 72.6 nits | first colour | `display_t3` |
-| 4 | Colour Active | Jan 2003 | 103 | $2.8M | 90 nits | 109 nits | no smear | `display_t4` |
-| 5 | Fine Active | Jun 2005 | 155 | $5.3M | 130 nits | 157 nits | fine dots | `display_t5` |
-| 6 | Touch Glass | Jan 2007 | 215 | $9.1M | 200 nits | 242 nits | a finger works it | `display_t6` |
-| 7 | Sharp Touch | May 2010 | 320 | $17.4M | 300 nits | 363 nits | dots too small to see | `display_t7` |
-| 8 | Deep Black | Jan 2013 | 443 | $30.2M | 420 nits | 508 nits | black is truly black | `display_t8` |
-| 9 | Tall Glass | Mar 2016 | 584 | $48.4M | 600 nits | 726 nits | tall, thin edges | `display_t9` |
-| 10 | Smooth Glass | Feb 2018 | 688 | $64.4M | 850 nits | 1,029 nits | moves twice as smoothly | `display_t10` |
-| 11 | Sun Glass | Jan 2022 | 920 | $107.9M | 1300 nits | 1,573 nits | readable in full sun | `display_t11` |
-| 12 | Living Glass | Feb 2025 | 1115 | $152.7M | 2000 nits | 2,420 nits | slows down to save power | `display_t12` |
+| 3 | Colour Passive | Jan 2001 | 60 | $1.2M | 60 nits | 72.6 nits | first colour | `display_t3` |
+| 4 | Colour Active | Jan 2003 | 108 | $3.0M | 90 nits | 109 nits | no smear | `display_t4` |
+| 5 | Fine Active | Jun 2005 | 170 | $6.1M | 130 nits | 157 nits | fine dots | `display_t5` |
+| 6 | Touch Glass | Jan 2007 | 244 | $10.9M | 200 nits | 242 nits | a finger works it | `display_t6` |
+| 7 | Sharp Touch | May 2010 | 380 | $22.6M | 300 nits | 363 nits | dots too small to see | `display_t7` |
+| 8 | Deep Black | Jan 2013 | 544 | $41.0M | 420 nits | 508 nits | black is truly black | `display_t8` |
+| 9 | Tall Glass | Mar 2016 | 738 | $68.8M | 600 nits | 726 nits | tall, thin edges | `display_t9` |
+| 10 | Smooth Glass | Feb 2018 | 882 | $93.5M | 850 nits | 1,029 nits | moves twice as smoothly | `display_t10` |
+| 11 | Sun Glass | Jan 2022 | 1210 | $162.7M | 1300 nits | 1,573 nits | readable in full sun | `display_t11` |
+| 12 | Living Glass | Feb 2025 | 1490 | $235.9M | 2000 nits | 2,420 nits | slows down to save power | `display_t12` |
 
 **Camera** (10 generations, price x1, cash K 2500)
 
 | | Name | From | RP | Cash | Number shown | With 2 Stronger | New | Picture |
 |---|---|---|---|---|---|---|---|---|
-| 1 | Peep | Sep 2002 | 80 | $1.9M | 0.3 MP | 0.36 MP | first camera | `camera_t1` |
-| 2 | Peep 1 | Apr 2004 | 128 | $3.9M | 1.3 MP | 1.6 MP | - | `camera_t2` |
-| 3 | Iris | May 2006 | 184 | $7.0M | 3 MP | 3.6 MP | sharp focus | `camera_t3` |
-| 4 | Iris 5 | Jun 2009 | 283 | $14.2M | 5 MP | 6.1 MP | films | `camera_t4` |
-| 5 | Iris 8 | May 2011 | 359 | $21.1M | 8 MP | 9.7 MP | - | `camera_t5` |
-| 6 | Steady | Sep 2013 | 443 | $30.2M | 12 MP | 15 MP | no shaky pictures | `camera_t6` |
-| 7 | Twin | May 2015 | 535 | $41.6M | 16 MP | 19 MP | two lenses: soft backgrounds | `camera_t7` |
-| 8 | Night | Oct 2018 | 688 | $64.4M | 24 MP | 29 MP | sees in the dark | `camera_t8` |
-| 9 | Trio | Mar 2020 | 800 | $84.1M | 48 MP | 58 MP | three lenses: far zoom | `camera_t9` |
-| 10 | Trio Pro | Sep 2023 | 983 | $121.5M | 100 MP | 121 MP | - | `camera_t10` |
+| 1 | Peep | Sep 2002 | 82 | $1.9M | 0.3 MP | 0.36 MP | first camera | `camera_t1` |
+| 2 | Peep 1 | Apr 2004 | 138 | $4.4M | 1.3 MP | 1.6 MP | - | `camera_t2` |
+| 3 | Iris | May 2006 | 206 | $8.3M | 3 MP | 3.6 MP | sharp focus | `camera_t3` |
+| 4 | Iris 5 | Jun 2009 | 332 | $18.1M | 5 MP | 6.1 MP | films | `camera_t4` |
+| 5 | Iris 8 | May 2011 | 432 | $27.9M | 8 MP | 9.7 MP | - | `camera_t5` |
+| 6 | Steady | Sep 2013 | 544 | $41.0M | 12 MP | 15 MP | no shaky pictures | `camera_t6` |
+| 7 | Twin | May 2015 | 670 | $58.4M | 16 MP | 19 MP | two lenses: soft backgrounds | `camera_t7` |
+| 8 | Night | Oct 2018 | 882 | $93.5M | 24 MP | 29 MP | sees in the dark | `camera_t8` |
+| 9 | Trio | Mar 2020 | 1040 | $124.6M | 48 MP | 58 MP | three lenses: far zoom | `camera_t9` |
+| 10 | Trio Pro | Sep 2023 | 1300 | $184.8M | 100 MP | 121 MP | - | `camera_t10` |
 
 **Battery** (10 generations, price x1, cash K 1200)
 
@@ -389,42 +393,43 @@ Pictures: `soc_`, `display_`, `cells_`, `radio_`, `memory_`, `storage_`, `camera
 |---|---|---|---|---|---|---|---|---|
 | 1 | Nickel | start | - | - | 0.15 Wh/cm3 | 0.17 Wh/cm3 | - | `cells_t1` |
 | 2 | Lithium | Jan 2000 | 40 | $304k | 0.25 Wh/cm3 | 0.28 Wh/cm3 | much lighter | `cells_t2` |
-| 3 | Lithium II | Oct 2002 | 80 | $893k | 0.30 Wh/cm3 | 0.33 Wh/cm3 | - | `cells_t3` |
-| 4 | Slim lithium | Nov 2004 | 128 | $1.9M | 0.35 Wh/cm3 | 0.39 Wh/cm3 | flat pouch | `cells_t4` |
-| 5 | Slim II | May 2007 | 215 | $4.3M | 0.41 Wh/cm3 | 0.45 Wh/cm3 | - | `cells_t5` |
-| 6 | Dense | Aug 2011 | 359 | $10.1M | 0.48 Wh/cm3 | 0.53 Wh/cm3 | - | `cells_t5` |
-| 7 | Dense II | Sep 2014 | 488 | $17.1M | 0.57 Wh/cm3 | 0.63 Wh/cm3 | - | `cells_t6` |
-| 8 | Layered | May 2017 | 635 | $26.9M | 0.67 Wh/cm3 | 0.74 Wh/cm3 | - | `cells_t6` |
-| 9 | Layered II | Oct 2020 | 800 | $40.3M | 0.80 Wh/cm3 | 0.88 Wh/cm3 | - | `cells_t7` |
-| 10 | Silicon | Sep 2024 | 1048 | $65.5M | 0.94 Wh/cm3 | 1.04 Wh/cm3 | - | `cells_t8` |
+| 3 | Lithium II | Jan 2002 | 82 | $927k | 0.30 Wh/cm3 | 0.33 Wh/cm3 | - | `cells_t3` |
+| 4 | Slim lithium | Nov 2004 | 138 | $2.1M | 0.35 Wh/cm3 | 0.39 Wh/cm3 | flat pouch | `cells_t4` |
+| 5 | Slim II | May 2007 | 244 | $5.3M | 0.41 Wh/cm3 | 0.45 Wh/cm3 | - | `cells_t5` |
+| 6 | Dense | Aug 2011 | 432 | $13.4M | 0.48 Wh/cm3 | 0.53 Wh/cm3 | - | `cells_t5` |
+| 7 | Dense II | Sep 2014 | 606 | $23.6M | 0.57 Wh/cm3 | 0.63 Wh/cm3 | - | `cells_t6` |
+| 8 | Layered | May 2017 | 808 | $38.6M | 0.67 Wh/cm3 | 0.74 Wh/cm3 | - | `cells_t6` |
+| 9 | Layered II | Oct 2020 | 1040 | $59.8M | 0.80 Wh/cm3 | 0.88 Wh/cm3 | - | `cells_t7` |
+| 10 | Silicon | Sep 2024 | 1394 | $100.5M | 0.94 Wh/cm3 | 1.04 Wh/cm3 | - | `cells_t8` |
 
-**Network** (8 generations, price x1, cash K 1500)
+**Network** (9 generations, price x1, cash K 1500)
 
 | | Name | From | RP | Cash | Number shown | With 2 Stronger | New | Picture |
 |---|---|---|---|---|---|---|---|---|
 | 1 | Link-1 | start | - | - | 10 kb/s | 12.1 kb/s | voice | `radio_t1` |
 | 2 | Link-2 | Jan 2000 | 40 | $379k | 40 kb/s | 48.4 kb/s | text | `radio_t2` |
-| 3 | Link-3 | Jan 2002 | 80 | $1.1M | 120 kb/s | 145 kb/s | small web | `radio_t3` |
-| 4 | Link-4 | Jun 2004 | 128 | $2.4M | 400 kb/s | 484 kb/s | mail | `radio_t4` |
-| 5 | Link-5 | Nov 2006 | 184 | $4.2M | 2 Mb/s | 2.42 Mb/s | video calls | `radio_t5` |
-| 6 | Link-6 | Feb 2011 | 359 | $12.7M | 20 Mb/s | 24.2 Mb/s | maps and video anywhere | `radio_t6` |
-| 7 | Link-7 | Sep 2015 | 535 | $25.0M | 150 Mb/s | 182 Mb/s | - | `radio_t7` |
-| 8 | Link-8 | Feb 2019 | 743 | $44.3M | 1 Gb/s | 1.21 Gb/s | - | `radio_t8` |
+| 3 | Link-3 | Jan 2002 | 82 | $1.2M | 120 kb/s | 145 kb/s | small web | `radio_t3` |
+| 4 | Link-4 | Jun 2004 | 138 | $2.6M | 400 kb/s | 484 kb/s | mail | `radio_t4` |
+| 5 | Link-5 | Nov 2006 | 206 | $5.0M | 2 Mb/s | 2.42 Mb/s | video calls | `radio_t5` |
+| 6 | Link-6 | Feb 2011 | 432 | $16.7M | 20 Mb/s | 24.2 Mb/s | maps and video anywhere | `radio_t6` |
+| 7 | Link-7 | Sep 2015 | 670 | $35.0M | 150 Mb/s | 182 Mb/s | - | `radio_t7` |
+| 8 | Link-8 | Feb 2019 | 960 | $65.0M | 1 Gb/s | 1.21 Gb/s | - | `radio_t8` |
+| 9 | Link-9 | Sep 2025 | 1490 | $141.5M | 4 Gb/s | 4.84 Gb/s | no dead corners | `radio_t9` |
 
 **Software** (10 generations, price x1, cash K 1500)
 
 | | Name | From | RP | Cash | Number shown | With 2 Stronger | New | Picture |
 |---|---|---|---|---|---|---|---|---|
 | 1 | Menu | start | - | - | 4 things to do | 6 things to do | names, clock | `software_t1` |
-| 2 | Menu Plus | Aug 2001 | 59 | $693k | 8 things to do | 10 things to do | games and tunes | `software_t2` |
-| 3 | Colour Menu | Jun 2003 | 103 | $1.7M | 14 things to do | 17 things to do | pictures, themes | `software_t3` |
-| 4 | Pocket Mail | Sep 2005 | 155 | $3.2M | 22 things to do | 27 things to do | mail and web | `software_t4` |
-| 5 | Touch One | Jan 2007 | 215 | $5.4M | 36 things to do | 44 things to do | made for fingers | `software_t5` |
-| 6 | App Shop | Jun 2008 | 248 | $6.9M | 2,000 apps | 2,400 apps | other people write programs for it | `software_t6` |
-| 7 | Cloud Keep | Jul 2012 | 400 | $15.2M | 50,000 apps | 60,500 apps | nothing gets lost | `software_t7` |
-| 8 | Voice | Aug 2016 | 584 | $29.1M | 400,000 apps | 484,000 apps | it answers | `software_t8` |
-| 9 | Private Mode | Sep 2019 | 743 | $44.3M | 1 million apps | 1.21 million apps | keeps secrets | `software_t9` |
-| 10 | Helper | May 2024 | 1048 | $81.9M | 2 million apps | 2.42 million apps | does errands for you | `software_t10` |
+| 2 | Menu Plus | Aug 2001 | 60 | $711k | 8 things to do | 10 things to do | games and tunes | `software_t2` |
+| 3 | Colour Menu | Jun 2003 | 108 | $1.8M | 14 things to do | 17 things to do | pictures, themes | `software_t3` |
+| 4 | Pocket Mail | Sep 2005 | 170 | $3.7M | 22 things to do | 27 things to do | mail and web | `software_t4` |
+| 5 | Touch One | Jan 2007 | 244 | $6.6M | 36 things to do | 44 things to do | made for fingers | `software_t5` |
+| 6 | App Shop | Jun 2008 | 286 | $8.5M | 2,000 apps | 2,400 apps | other people write programs for it | `software_t6` |
+| 7 | Cloud Keep | Jul 2012 | 486 | $20.4M | 50,000 apps | 60,500 apps | nothing gets lost | `software_t7` |
+| 8 | Voice | Aug 2016 | 738 | $41.3M | 400,000 apps | 484,000 apps | it answers | `software_t8` |
+| 9 | Private Mode | Sep 2019 | 960 | $65.0M | 1 million apps | 1.21 million apps | keeps secrets | `software_t9` |
+| 10 | Helper | May 2024 | 1394 | $125.6M | 2 million apps | 2.42 million apps | does errands for you | `software_t10` |
 
 **Body** (9 generations, price x0.8, cash K 1200)
 
@@ -432,19 +437,19 @@ Pictures: `soc_`, `display_`, `cells_`, `radio_`, `memory_`, `storage_`, `camera
 |---|---|---|---|---|---|---|---|---|
 | 1 | Hand line | start | - | - | 16.0 mm | 15.4 mm | - | `assembly_t1` |
 | 2 | Fine pitch | Jan 2000 | 32 | $217k | 14.5 mm | 13.9 mm | shrink one part | `assembly_t2` |
-| 3 | Compact keys | Oct 2001 | 47 | $394k | 13.0 mm | 12.4 mm | short keypad | `assembly_t3` |
-| 4 | Tight build | Dec 2002 | 64 | $639k | 11.5 mm | 10.9 mm | shrink one part | `assembly_t4` |
-| 5 | Slider | Sep 2004 | 102 | $1.3M | 10.0 mm | 9.4 mm | keys slide away | `assembly_t5` |
-| 6 | Glass slab | Jan 2007 | 172 | $3.1M | 9.0 mm | 8.4 mm | no keys at all | `body_t6` |
-| 7 | Metal frame | Oct 2011 | 287 | $7.3M | 8.2 mm | 7.6 mm | cools better; shrink one part | `body_t7` |
-| 8 | Edge to edge | Mar 2016 | 467 | $16.6M | 7.4 mm | 6.8 mm | big screens | `body_t8` |
-| 9 | Fold | Jun 2021 | 687 | $32.8M | 6.7 mm | 6.1 mm | folds in half | `body_t9` |
+| 3 | Compact keys | Jan 2001 | 48 | $407k | 13.0 mm | 12.4 mm | short keypad | `assembly_t3` |
+| 4 | Tight build | Jan 2002 | 66 | $669k | 11.5 mm | 10.9 mm | shrink one part | `assembly_t4` |
+| 5 | Slider | Sep 2004 | 110 | $1.5M | 10.0 mm | 9.4 mm | keys slide away | `assembly_t5` |
+| 6 | Glass slab | Jan 2007 | 196 | $3.8M | 9.0 mm | 8.4 mm | no keys at all | `body_t6` |
+| 7 | Metal frame | Oct 2011 | 345 | $9.6M | 8.2 mm | 7.6 mm | cools better; shrink one part | `body_t7` |
+| 8 | Edge to edge | Mar 2016 | 590 | $23.6M | 7.4 mm | 6.8 mm | big screens | `body_t8` |
+| 9 | Fold | Jun 2021 | 899 | $49.0M | 6.7 mm | 6.1 mm | folds in half | `body_t9` |
 
 **Effects of a generation** (generation g, first = 1). Points: Chip 16 x clock, Memory 3.6, Storage 2.4, Network 20, Camera 14, Software 4, each x1.40^(g-1). Screen `(5.4 + 1.32 x area) x 1.40^(g-1)` [kept].
 Memory + Storage + Chip at generation 1 are exactly today's chip: $1.80 + $1.20 + $8.00, 3.6 + 16 speed, 2.4 features. **They count as one part for assembly cost.**
 Camera cost by generation: $8, 9, 10, 11, 12, 13, 18, 20, 27, 30. Software costs nothing a phone.
 Largest screen by Screen generation: 2.0, 2.2, 2.4, 2.6, 2.8 inches [kept], then 3.5, 4.0, 4.8, 5.5, 6.3, 6.7, 7.0.
-Breakthrough cash if you buy everything: $12M to 2002, $45M to 2006, $163M to 2012, $512M to 2018, $978M to 2026 [calc, sums per chapter].
+Breakthrough cash if you buy everything: $12M to 2002, $51M to 2006, $211M to 2012, $727M to 2018, $1.7B to 2026 [calc, sums per chapter].
 
 ---
 
@@ -458,7 +463,7 @@ Breakthrough cash if you buy everything: $12M to 2002, $45M to 2006, $163M to 20
 | **3 Touch** | Body 6 and Screen 6 (2007) | **14 mm cells, no keypad zone** | glass; 2:3, then 9:16 from Body 7, 9:19.5 from Body 8 |
 | **4 Fold** | Body 9 and Screen 9 (2021) | 14 mm cells, **one hinge row across the middle that nothing may cross** | as Touch, 9:19.5 |
 
-- **Why 14 mm:** a real slab at 8 mm would be about 140 tiny cells. At 14 mm a touch board is 4 columns by 7 to 10 rows, 28 to 40 cells: as many as today's 5 x 8, and a finger can still hit them. Footprints in cells stay the same.
+- **Why 14 mm:** a real slab at 8 mm would be about 140 tiny cells. At 14 mm a touch board is 4 columns by 7 to 10 rows, 28 to 40 cells: as many as today's 5 x 8, and a finger can still hit them. Footprints in cells stay the same. The width stops at 75 mm on purpose: always 4 columns.
 - **When touch arrives the keypad leaves the phone** in one animation, and its cells light up as yours. This is the moment of the release.
 - **Big screen phones** are Touch with Body 8: 6 inches and more.
 - **Fold:** the battery fills the largest free rectangle in **each** half. Cost +$70 (falling 14% a year), screen points x1.15, defects x1.4, pocket size x1.35 allowed. It is a slab that folds in half, on one board.
@@ -531,7 +536,7 @@ After the first lesson is finished or skipped, "New company" offers three doors:
 
 | Start | Building | Team beside you | Cash | Lines | Points |
 |---|---|---|---|---|---|
-| 2007 | Studio, lab 3 | 6 people, best skill 6 | $12M | what shops had in January 2006, 1 Stronger each | 220 |
+| 2007 | Studio, lab 3 | 6 people, best skill 6 | $12M | what shops had in January 2006, 1 Stronger each | 260 |
 | 2016 | Tech Building, lab 7 | 9 people, best skill 8 | $120M | what shops had in January 2015, 1 Stronger each | 600 |
 
 One phone is already on sale (the typical middle phone of the year, §6.1), brand 0.25 in the middle band, 0.10 elsewhere. Chapters before the start are skipped in endings and totals.
@@ -543,7 +548,7 @@ These starts are also how testers reach every era quickly.
 
 A run of today's rules to 2025 (12 seeds, one bot) showed sales peaking near $42M in 2003 and falling, every company stuck in the Workshop, and a bot that stopped research in 2001 still ending with $100M. Four rules answer that.
 
-1. **Fair expectations.** From 2003, when fewer than three phones launched in a band, the missing ones are filled by the **typical phone**: what the rival designer builds for that band with technology one year old, found once every January and July from a fixed seed. The growth curve (`FallbackMedian`) is used only up to 2002, so chapter 1 keeps its balance. Live medians are held between 0.8 and 1.25 times the typical phone.
+1. **Fair expectations.** From 2003, when fewer than three phones launched in a band, the missing ones are filled by the **typical phone**: what the rival designer builds for that band with technology one year old, found once every January and July from a fixed seed. The growth curve (`FallbackMedian`) is used only up to 2002, so the shelf of chapter 1 is judged as today (its technology did change, §12). Live medians are held between 0.8 and 1.25 times the typical phone.
 2. **Shops drop dead phones.** Appeal under 3.0 brings a notice; 8 weeks later the phone goes to sell-off by itself.
 3. **Several phones at once** (§1.7), and `[Cheaper sister]` on a product copies its board with older generations.
 4. **Nobody better may score worse.** A phone at least as good as every rival's on each axis, and no dearer, never rates below the best of them.
@@ -975,7 +980,7 @@ public List<EraRecord> EraResults = new List<EraRecord>();
 public int StartYear = 2000;                   // 2000, 2007 or 2016
 // enums
 PartKind  { ..., Memory = 5, Storage = 6, Camera = 7, Torch = 8, Music = 9, LoudSpeaker = 10, CardSlot = 11, WayFinder = 12,
-            FrontCamera = 13, FingerKey = 14, TapPay = 15, AirCharge = 16, FaceKey = 17, BigSound = 18, SkyText = 19 }
+            FrontCamera = 13, FingerKey = 14, TapPay = 15, AirCharge = 16, FaceKey = 17, BigSound = 18, SkyText = 19, MagnetBack = 20 }
 InputKind { ..., Touch = 3, Fold = 4 }
 EventKind { ..., PersonTired, PersonLevelUp, TalentDue, DoorKnock, PersonLeft, ChapterOpens, MustHaveSoon, RivalEnters, PhoneDropped }
 ```
@@ -1018,7 +1023,7 @@ Order in `Game.Migrate`: old steps, then `MigrateTech()`, then `MigratePeople()`
 | A running project | a `Project` with the same share done, its points and cash counted as paid, led by the best person. A running Process project: cash back, points to the bank |
 | `RpBank`, `ShelvedRp`, `RpPool` | the bank |
 | Engineers | Nell and Otto first, then people from the cast, best skill = the old pool skill, rounded up. **Nobody is dismissed over the new limit**; hiring waits until there is room |
-| Leads and candidates | people with the same name, talent, badge and the face the old screen showed (`ArtKeys` lead number; the client passes nothing, Core repeats the rule) |
+| Leads and candidates | people with the same name, talent and badge. Skills from the old single skill s: Chief Circuit s, others s - 2; Supply Craft s, others s - 2 (never under 1). Face: `ArtKeys.Lead(name, taken)` moves into Core word for word (first name to picture 1-12, hired leads first, a clash takes the next free one of the same group), so nobody changes face. An old Frugal keeps `FrugalFamily` |
 | `EraEnd`, `EraResult` | `ChaptersEnded` = chapters already past; the 2002 verdict becomes `EraResults[0]` |
 
 Tests: a save of 0.1.1 and 0.2.0 at weeks 0, 5, 30, 100, 157, 300 loads, ticks 52 weeks, saves and loads again; the weekly points are never lower than before; a phone on sale keeps rating and price, and its restock cost stays within 5%. The shelf file (`CompanyShelf`) goes through `Design.Repair()` and still draws.
@@ -1027,7 +1032,7 @@ Tests: a save of 0.1.1 and 0.2.0 at weeks 0, 5, 30, 100, 157, 300 loads, ticks 5
 
 Two Core engineers. **P** = people, company, story. **T** = technology, phone, market. Nobody edits the other's files; ask instead.
 
-**Step 0, P alone, one commit ("contract"), before T starts:** the types of §8.2 to §8.4, both new state files, empty methods, `State.cs` and enum additions; moves the research verbs out of `Game.Verbs.cs` into `Game.Research.cs` and the company verbs into `Game.Company.cs`, unchanged; adds the calls below to `Game.Tick.cs` and `Game.cs`. After it everything builds and all old tests pass. Unity makes the `.meta` files of new sources when it is next opened, at integration.
+**Step 0, P alone, one commit ("contract"), before T starts:** the types of §8.2 to §8.4, both new state files, empty methods, `State.cs` and enum additions; moves methods, unchanged, so that each lands in its owner's file (list below); adds the calls below to `Game.Tick.cs` and `Game.cs`. After it everything builds and all old tests pass. Unity makes the `.meta` files of new sources when it is next opened, at integration.
 
 | P owns | T owns |
 |---|---|
@@ -1038,6 +1043,19 @@ Two Core engineers. **P** = people, company, story. **T** = technology, phone, m
 | `Game.Tutorial.cs`, `Game.FirstPhone.cs`, `Game.Ending.cs`, `Shelf.cs`, `Game.Starts.cs` | |
 | Tests: `PeopleTests`, `SaveTests`, `ChapterTests`, `LessonTests`, `StoryTests`, `OpeningTests`, `CoreFeatureTests` | Tests: `SpecTests`, `ResearchTests`, `MarketTests`, `BenchTests`, `FairScoreTests`, `SuccessorTests`, `HarnessTests`, `DiagnosticTests`; the harness (`Bots`, `Designer`, `Runner`, `Report`, `Calibration`) |
 
+**Moves in step 0:**
+
+| From | Methods | To |
+|---|---|---|
+| `Game.Verbs.cs` | research verbs, shrink picks | `Game.Research.cs` (T) |
+| `Game.Verbs.cs` | staff, buildings, lab, loans, Expo stand, restructuring, `NetWorth` | `Game.Company.cs` (P) |
+| `Game.cs` | `Tech`, `RivalTech`, `Frontier`, `Evaluate`, `TiersUsed`, `UnitsWithTier`, `MasteryLevel` | `Game.Specs.cs` (T) |
+| `Game.cs` | `Counted`, `Medians`, `ValueMedian`, `ShelfAt`, `Bands`, `RatingInputFor`, `Missing`, `LiveAppeal`, `Appeal`, `RateNow` | `Game.Market.cs` (T) |
+| `Game.Tick.cs` | `Research`, `CompleteResearch` | `Game.Research.cs` (T) |
+| `Game.Tick.cs` | `Prototypes`, `Deliveries`, `GoOnSale` | `Game.Verbs.cs` (T) |
+| `Game.Tick.cs` | `WeeklyCosts`, `RpPerWeek`, `CrunchRpMorale`, candidates | `Game.People.cs`, `Game.Company.cs` (P) |
+| `Game.Sales.cs` | `HasTrait` | `Game.People.cs` (P) |
+
 `Facilities`, lead and pay constants move from `Defs.cs` to `Defs.People.cs` in step 0 (`Defs` becomes `partial`).
 
 **The seam.** Tick order: `WeeklyCosts` (P), `PeopleWeek` (P: energy, practice, ideas into the bank, `Drops`), `ResearchWeek` (T: projects), `Prototypes` (T), then as today. T calls P only through `Rp`, `SpendRp`, `GainRp`, `WorkPerWeek`, `TeamPoints`, `SuggestTeam`, `Occupy`, `Release`, `HasTalent`, `Facility`. P calls T only through `Lines`, `TypicalPhone`, `StartBreakthrough`, `Refresh` and `SpecSheet`. `ProjectCap` and `PhoneCap` read P's building table. `Setup` (P) gives a new game its 40 points. Until the other side is real, each works against the step-0 stubs: P returns fixed skills 4, T fixed prices.
@@ -1047,7 +1065,7 @@ Two Core engineers. **P** = people, company, story. **T** = technology, phone, m
 **Order of work.** Step 0; T and P in parallel; **bots to 2026 pass §11 before any screen or picture is final**; screens and art; lesson; full touch test. Fixes made to v0.2.x meanwhile are merged from `main` before the screens start.
 
 ---
-## 9. Pictures: 147 new
+## 9. Pictures: 149 new
 
 Style, sizes and tests as VISUAL §1.1 and §2. Existing pictures are reused: `soc_t1-6`, `radio_t1-5`, `display_t1-5`, `cells_t1-4`, `assembly_t1-5`, `engineer_1-2`, `lead_01-12`, `founder`, all rooms. Estimated 8 MB of PNG; hard limit for the whole build growth 25 MB.
 
@@ -1075,7 +1093,7 @@ Style, sizes and tests as VISUAL §1.1 and §2. Existing pictures are reused: `s
 | `boss_zhurav`, `boss_zhurav_angry` | Woman, 40s, pale skin, short platinum hair, bright green suit; angry: pointing |
 | `emblem_corvane`, `emblem_zhurav` | Blue bird shape of two curved blades; three green rising steps |
 
-**`parts/` 71, 256 px**
+**`parts/` 73, 256 px**
 
 | Files | Picture |
 |---|---|
@@ -1085,10 +1103,10 @@ Style, sizes and tests as VISUAL §1.1 and §2. Existing pictures are reused: `s
 | `display_t6` to `t12` (7) | Glass sheet with a fingertip ripple; the same, crisp; pure black with one bright flower; tall panel; tall with motion streaks; panel under a sun; panel with a calm wave |
 | `camera_t1` to `t10` (10) | Pin eye in a grey cube; bigger; silver ring; ring with film strip; blue glass; lens on springs; two lenses; lens with a moon; three lenses; three in a bright island |
 | `cells_t5` to `t8` (4) | Long flat pouch; dark dense block; layered block in three blues; silver-white slab with a cyan core |
-| `radio_t6` to `t8` (3) | Flat tile with wide waves; two tiles; tile with a dome of dots |
+| `radio_t6` to `t9` (4) | Flat tile with wide waves; two tiles; tile with a dome of dots; glowing globe on a tile |
 | `software_t1` to `t10` (10) | A small screen each: dots menu; dice; colour tiles; envelope; finger on tiles; shop awning; cloud; speech wave; keyhole; friendly star. No letters |
 | `body_t6` to `t9` (4) | Glass slab; metal ring frame; edge-to-edge front; half-folded phone |
-| `extra_torch`, `_music`, `_loud`, `_card`, `_flash`, `_way`, `_front`, `_finger`, `_pay`, `_seal`, `_air`, `_face`, `_big`, `_sky` (14) | One object each, readable at 40 u: torch cone, note, horn, card, spark, pin, small lens, ridged pad, coin and wave, drop on a shield, coil, face outline, two horns, dish and star |
+| `extra_torch`, `_music`, `_loud`, `_card`, `_flash`, `_way`, `_front`, `_finger`, `_pay`, `_seal`, `_air`, `_face`, `_big`, `_sky`, `_magnet` (15) | One object each, readable at 40 u: torch cone, note, horn, card, spark, pin, small lens, ridged pad, coin and wave, drop on a shield, coil, face outline, two horns, dish and star, ring magnet |
 | `input_touch`, `input_fold` (2) | A finger on glass; two halves on a hinge |
 | `board_hinge` (1) | Striped metal hinge strip, 512 x 64 |
 | `phone_corvane`, `phone_zhurav` (2) | Dark blue glass slab with one round key; bright green big phone |
@@ -1097,7 +1115,7 @@ Style, sizes and tests as VISUAL §1.1 and §2. Existing pictures are reused: `s
 
 **`scenes/` 20:** `desk_circuit`, `desk_craft`, `desk_code`, `desk_empty` (256 x 192, front view, no person); `chapter_colour`, `chapter_touch`, `chapter_camera`, `chapter_today` (1280 x 576); `scene_testphoto` (640 x 480: a lab corner with a lamp, places for four faces); `hire_door` (960 x 432); `book_photos` (last ending, 960 x 432); `ev_dropped` (960 x 432); eight event cards (960 x 540): `card_picturecraze`, `card_quiettrain`, `card_appkid`, `card_flatbattery`, `card_bentphone`, `card_oldslow`, `card_homeyear`, `card_repairday`.
 
-**Count:** 22 + 71 + 34 + 20 = **147**. Tired, resting and in-training are badges, not new faces.
+**Count:** 22 + 73 + 34 + 20 = **149**. Tired, resting and in-training are badges, not new faces.
 
 **Event cards** (P writes them in the form of the 2000 to 2002 cards; effects use existing `EffectKind`s; one a year at most):
 
@@ -1171,10 +1189,11 @@ Tuning order if a gate fails: (1) `CashK` and batch capacity for money, (2) smal
 | §4.2 | Must-haves to 2028 | The table of §5.2 |
 | §4.3 | Era charters | Not built |
 | §5.9 | Foldable on two boards | One board with a hinge row |
-| §6.1, §19 | 14+ tracks, no small steps, memory inside Silicon | Nine lines, 79 breakthroughs, 348 visible small upgrades, 14 extras |
+| §6.1, §19 | 14+ tracks, no small steps, memory inside Silicon | Nine lines, 81 breakthroughs, 356 visible small upgrades, 15 extras |
 | §6.2, §6.4 | Points flow into bays and are lost | A bank |
 | §6.5 | Sales gates, surcharge, forks | Dropped. Unit mastery stays (cost and defects) |
 | §7.5 | Ostrel, Zhurav 2021, others | Corvane 2007 and Zhurav 2016 only |
+| Chapter 1 balance | Process cut chip heat by 20% a tier; chip heat x1.25 a tier; camera impossible | Process is gone and chip heat is x1.12; memory and storage are bought apart; Software 2, Torch, Music player and Camera 1 arrive before 2003. All dates of 0.2.0 generations stay in January except Screen 5, Battery 4 and 5, Network 4 and 5, Body 5, Chip 6. The starter phone does not move, but **the 2000-2002 bot targets (rival median, first-year cash, the ending's grades) must be run again** |
 | §11.1 | Engineer headcount, six lead seats | At most 12 people beside the founder, two badges |
 | §11.2 | Staff 4 to 150, rating and revenue locks | §1.7 |
 
