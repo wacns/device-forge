@@ -99,7 +99,7 @@ jobs:
     name: Build for the simulator
     needs: [plan, export]
     if: ${{ !cancelled() && needs.plan.outputs.app == '' && (needs.export.result == 'success' || needs.plan.outputs.export != '') }}
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 75
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -116,7 +116,7 @@ jobs:
           if [ -d xcode/Il2CppOutputProject/IL2CPP/build ]; then chmod -R +x xcode/Il2CppOutputProject/IL2CPP/build; fi
           cd xcode
           xcodebuild -project Unity-iPhone.xcodeproj -scheme Unity-iPhone -configuration Release -sdk iphonesimulator \
-            -derivedDataPath "$RUNNER_TEMP/derived" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            -derivedDataPath "$RUNNER_TEMP/derived" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO build > "$RUNNER_TEMP/xcodebuild.log" 2>&1
           grep -E "error:|BUILD |Undefined symbol" "$RUNNER_TEMP/xcodebuild.log" | head -n 40
           grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/xcodebuild.log" || { tail -n 60 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
@@ -147,7 +147,7 @@ jobs:
       fail-fast: false
       matrix:
         device: [island, se]
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
