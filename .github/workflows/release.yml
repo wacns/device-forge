@@ -474,6 +474,7 @@ jobs:
     needs: [verify, ios-export]
     permissions:
       contents: read
+      actions: read
     uses: ./.github/workflows/ios-unsigned.yml
     with:
       export_artifact: ios-xcode-export
