@@ -219,6 +219,9 @@ namespace DeviceForge.Client.Screens
                 {
                     var chips = Kit.EffectChips(o.Effects);
                     for (int i = 0; i < chips.childCount && i < o.Effects.Count; i++) { var pic = chips[i].Q<Picture>(); if (pic != null) pic.Key = EffectPic(o.Effects[i].Kind); }
+                    // the whole choice is one place to tap: a chip in its middle must not answer with a tip instead
+                    chips.Query<VisualElement>().ForEach(x => x.pickingMode = PickingMode.Ignore);
+                    chips.pickingMode = PickingMode.Ignore;
                     col.Add(chips);
                 }
                 row.Add(col);

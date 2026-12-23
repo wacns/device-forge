@@ -169,6 +169,9 @@ namespace DeviceForge.Client.Tutorial
             if (i >= 0) Lesson.ChosenPrice = Lesson.PriceTags(c.G, c.P.Id)[i];
         }
 
+        /// <summary>The player looks at an upgrade or another sheet: Pip must not stand on its prices.</summary>
+        private static bool Browsing(LessonContext c) { return c.Shell.ModalOpen && c.Shell.Root.Q("build-commit") == null; }
+
         /// <summary>The player tapped "Ask more": the price and its Ask button stand where Accept was.</summary>
         private static bool Asking(LessonContext c) { return c.Shell.Root.Q("deal-ask-panel") != null; }
 
@@ -612,8 +615,8 @@ namespace DeviceForge.Client.Tutorial
                 {
                     Id = "build_next", On = LessonPlace.Either, Lock = false, Dim = false, HandAfterIdle = 8,
                     Line = "Change anything you like. Then build it.", Back = ScreenId.Bench, BackLine = "Back to the bench. Build phone two!",
-                    SayFor = c => c.T < 12 || c.Nudge ? "Change anything you like. Then build it." : "",
-                    PoseOf = c => c.T < 12 || c.Nudge ? "pip_think" : "",
+                    SayFor = c => (c.T < 12 || c.Nudge) && !Browsing(c) ? "Change anything you like. Then build it." : "",
+                    PoseOf = c => (c.T < 12 || c.Nudge) && !Browsing(c) ? "pip_think" : "",
                     When = c => c.Next != null || c.Built >= 2,
                     Done = c => c.Built >= 2,
                     Targets = c => Names("build-commit|bench-build"),

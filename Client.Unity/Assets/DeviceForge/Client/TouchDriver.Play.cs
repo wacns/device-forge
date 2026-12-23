@@ -67,6 +67,8 @@ namespace DeviceForge.Client
                 if (now - since > 20 && tries > 0 && Lesson.Step != null && Lesson.Step.Targets != null && Lesson.Step.Leave.Length == 0 && reported.Add(step + "slow")) { Fail("lesson " + step + ": " + tries + " touches in 20 s and still the same step"); yield return Shot("slow_" + step); }
                 if (Lesson.Resting) { if (now - since > 2.5f && now - acted > 1.5f) { acted = now; Log("the lesson rests: " + State()); yield return LeaveTop(); } continue; }
                 bool rush = how == "fast";
+                // a stray tap opened a sheet over the step's own button, and Pip waits: a player closes it
+                if (!Lesson.Showing && !Lesson.Resting && Lesson.Step != null && !Lesson.Step.Lock && GameApp.I.Shell.ModalOpen && now - since > 6 && now - acted > 2) { acted = now; Log("closing a sheet that hides the step"); yield return LeaveTop(); continue; }
                 if (!Lesson.Showing || (!rush && now - since < 0.8f) || now - acted < (rush ? 0.15f : 0.9f)) continue;
                 var s = Lesson.Step;
                 if (s == null) continue;

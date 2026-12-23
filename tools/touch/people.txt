@@ -31,11 +31,13 @@ clear 10
 press rail-Company
 wait 1.6
 clear 10
-press company-tab-door
+trypress company-tab-door
 shot door
 trypress hire-0
 clear 10
 press rail-Research
+wait 1.2
+clear 10
 press spec-Battery
 shot battery
 press step-strong
