@@ -27,7 +27,7 @@ namespace DeviceForge.Core
             if (S.EraResults == null) S.EraResults = new List<EraRecord>();
             S.EraResults.RemoveAll(r => r == null || string.IsNullOrEmpty(r.Grade));
             foreach (var r in S.EraResults) { if (r.Marks == null) r.Marks = new List<EraMark>(); if (r.Rivals == null) r.Rivals = new List<RivalTally>(); }
-            if (S.Years != null) foreach (var y in S.Years) if (y != null && y.Team == null) y.Team = new List<int>();
+            if (S.Years != null) foreach (var y in S.Years) if (y != null) { if (y.Team == null) y.Team = new List<int>(); y.Facility = Math.Max(1, y.Facility); }
             if (S.StartYear <= 0) S.StartYear = Defs.StartYear;
             if (S.SaveVersion >= 5 && s.All.Count > 0 && s.All[0].Id != 0) { s.All.RemoveAll(p => p.Id == 0); AddFounder(); }   // the founder is always first
             if (S.SaveVersion >= 5) { SetupPeople(); MirrorTeam(); }

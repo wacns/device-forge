@@ -38,13 +38,10 @@ namespace DeviceForge.Core
             return weeks;
         }
 
-        /// <summary>The same with these builders: their best skills added up save a week at 8 and two at 16, never under 2 weeks.</summary>
+        /// <summary>The same with these builders: their best skills added up save a week at 8 and two at 16, a Night Owl one more, never under 2 weeks.</summary>
         public int PrototypeWeeks(Design d, List<int> team)
         {
-            int weeks = PrototypeWeeks(d), skill = 0;
-            if (team == null) return weeks;
-            foreach (int id in team) { var p = PersonById(id); if (p != null) skill += Math.Max(p.Skill[0], Math.Max(p.Skill[1], p.Skill[2])); }
-            return Math.Max(2, weeks - (skill >= 16 ? 2 : skill >= 8 ? 1 : 0));
+            return Math.Max(2, PrototypeWeeks(d) - BuildWeeksSaved(team));
         }
 
         /// <summary>Defect rate for a new product (§9).</summary>
@@ -117,13 +114,30 @@ namespace DeviceForge.Core
         {
             int n = 1;
             foreach (var d in S.Designs) if (d.Owner < 0) n++;
+            while (NameTaken("Pip " + n)) n++;   // a deleted design leaves a gap in the count
             return "Pip " + n;
+        }
+
+        private bool NameTaken(string name)
+        {
+            foreach (var d in S.Designs) if (d.Owner < 0 && string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase)) return true;
+            foreach (var p in S.Products) if (p.Owner < 0 && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         public void DeleteDesign(int id)
         {
             var d = DesignById(id);
-            if (d != null && !d.Locked) S.Designs.Remove(d);
+            if (d == null || d.Locked) return;
+            if (TutorialOn && FirstPlayerProduct() == null && PlayerDesigns() == 1) return;   // the lesson's phone
+            S.Designs.Remove(d);
+        }
+
+        private int PlayerDesigns()
+        {
+            int n = 0;
+            foreach (var d in S.Designs) if (d.Owner < 0) n++;
+            return n;
         }
 
         // ---------------------------------------------------------------- prototype, production, launch
@@ -216,7 +230,10 @@ namespace DeviceForge.Core
             return true;
         }
 
-        /// <summary>Commits the launch (§7.6): the product goes on sale in the week its first batch arrives.</summary>
+        /// <summary>
+        /// Commits the launch (§7.6): the product goes on sale in the week its first batch arrives. Until then the plan can be
+        /// changed: a second call pays, or gets back, only the difference between the two venues.
+        /// </summary>
         public bool CommitLaunch(int productId, double price, int venue, double marketing, out string error)
         {
             error = null;
@@ -226,8 +243,10 @@ namespace DeviceForge.Core
             venue = Math.Max(0, Math.Min(Defs.Venues.Length - 1, venue));
             var v = Defs.Venues[venue];
             if (v.MinFacility > S.Facility) { error = v.Name + " needs a bigger facility"; return false; }
-            if (!CanSpend(v.Cost)) { error = "Not enough cash for the " + v.Name; return false; }
-            S.Cash -= v.Cost; S.Week0.Marketing += v.Cost;
+            if (!(price > 0) || double.IsInfinity(price)) { error = "Pick a price"; return false; }
+            double due = v.Cost - (p.LaunchCommitted ? Defs.Venues[Math.Max(0, Math.Min(Defs.Venues.Length - 1, p.Venue))].Cost : 0);
+            if (due > 0 && !CanSpend(due)) { error = "Not enough cash for the " + v.Name; return false; }
+            S.Cash -= due; S.Week0.Marketing += due;
             p.Price = price;
             p.Design.PlannedPrice = price;
             p.Band = (int)Market.BandOf(price, Year);
@@ -310,7 +329,7 @@ namespace DeviceForge.Core
         public void SetPrice(int productId, double price)
         {
             var p = ProductById(productId);
-            if (p == null || p.Owner >= 0 || price <= 0) return;
+            if (p == null || p.Owner >= 0 || !(price > 0) || double.IsInfinity(price)) return;
             if (OnSale(p) && price < p.Price * 0.8 && S.Week - p.LastCutWeek < 8 && p.Stage != (int)ProductStage.Clearance)
                 S.Loyalty[p.Band] = Math.Max(0, S.Loyalty[p.Band] - 0.03);
             if (price < p.Price) p.LastCutWeek = S.Week;
@@ -323,13 +342,17 @@ namespace DeviceForge.Core
             if (p != null && p.Owner < 0) p.Marketing = Math.Max(0, weekly);
         }
 
+        /// <summary>Takes a phone off the market and sells off the boxes. Boxes on the way are called off, except those a signed bulk order still waits for.</summary>
         public void Discontinue(int productId)
         {
             var p = ProductById(productId);
             if (p == null || p.Owner >= 0) return;
-            p.Stage = p.Stock > 0 ? (int)ProductStage.Clearance : (int)ProductStage.Discontinued;
+            p.Batches.Sort((a, b) => a.ArrivalWeek.CompareTo(b.ArrivalWeek));
+            int owed = p.BulkReserved - p.Stock, keep = 0;
+            while (keep < p.Batches.Count && owed > 0) owed -= p.Batches[keep++].Units;
+            p.Batches.RemoveRange(keep, p.Batches.Count - keep);
+            p.Stage = p.Stock > 0 || keep > 0 ? (int)ProductStage.Clearance : (int)ProductStage.Discontinued;
             p.Marketing = 0;
-            p.Batches.Clear();
         }
 
         // ---------------------------------------------------------------- prototypes and deliveries, each week

@@ -387,8 +387,9 @@ namespace DeviceForge.Core
     public sealed class Ledger
     {
         // Running totals for the current week, year and lifetime, by category.
-        public double Revenue, Cogs, Payroll, Research, Marketing, Facilities, Tooling, Interest, Offers, Other;
-        public void Clear() { Revenue = Cogs = Payroll = Research = Marketing = Facilities = Tooling = Interest = Offers = Other = 0; }
+        // Offers is always a part of Revenue. Invested is an investor's money: cash, but neither a sale nor a profit.
+        public double Revenue, Cogs, Payroll, Research, Marketing, Facilities, Tooling, Interest, Offers, Other, Invested;
+        public void Clear() { Revenue = Cogs = Payroll = Research = Marketing = Facilities = Tooling = Interest = Offers = Other = Invested = 0; }
         public double Expenses { get { return Cogs + Payroll + Research + Marketing + Facilities + Tooling + Interest + Other; } }
     }
 
@@ -452,7 +453,7 @@ namespace DeviceForge.Core
         public int ExpoStand = -1;                             // -1 none this year, 0 small, 1 large
         public bool ExpoInviteOpen;
         public double EquitySold;                              // share of the company sold to investors
-        public int WeeksBelowFloor;
+        public int WeeksBelowFloor;                            // weeks of the countdown already used; see Game.WeeksToBankruptcy
         public int Flags;                                      // tutorial and one-shot flags
 
         // added after the M1 slice: empty in older saves (Game.FromState fills them)

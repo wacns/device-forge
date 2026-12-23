@@ -166,7 +166,7 @@ namespace DeviceForge.Core
         public Person OfferedTo(Dilemma d)
         {
             var p = d.PersonId >= 0 ? PersonById(d.PersonId) : Wanted(d.Id);   // an old card named nobody
-            return p != null && p.Here ? p : null;
+            return p != null && p.Here && p.Id != 0 ? p : null;   // nobody calls the founder away
         }
 
         private bool RivalDueInBand(Product p)
@@ -356,6 +356,7 @@ namespace DeviceForge.Core
                     l.Add(Says(Opt("raise", "Match the offer", "More pay", first + " stays, for a fifth more pay from now on.", Fx(EffectKind.Pay, Defs.MatchedPay - 1)), first + " stays, and brings cake."));
                     var course = Opt("teach", "Offer a course", "Learning", "Four weeks at school, and one more point of " + Defs.SkillNames[(int)skill] + ".", Fx(EffectKind.Cash, -CourseCost(who, skill)), Fx(EffectKind.Skill, 1));
                     if (who != null && HeldWeeks(who) > 0) { course.Available = false; course.WhyNot = first + " is busy now"; }
+                    else if (who != null && who.Skill[(int)skill] >= Defs.SkillMax) { course.Available = false; course.WhyNot = first + " knows it all"; }
                     l.Add(Says(course, first + " packs a pencil case, and stays."));
                     l.Add(Says(Opt("handshake", "Wish them well", "Good luck", "One desk gets empty. People like how you say goodbye.", Fx(EffectKind.Leaves, 1), Fx(EffectKind.Loyalty, 0.02)), first + " waves from the door. Everybody waves back."));
                     break;

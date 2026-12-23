@@ -189,9 +189,11 @@ namespace DeviceForge.Core
         private void SpawnBridgeInvestor()
         {
             if (HasOffer(OfferType.BridgeInvestor, -1)) return;
+            int left = MostEquitySold - (int)Math.Round(S.EquitySold * 100);
+            if (left < 1) return;   // nobody buys more of a company that is no longer yours
             var o = NewOffer(OfferType.BridgeInvestor, "Northgate Ventures", -1);
             double burn = Math.Max(10_000, S.ExpenseAvg);
-            o.Units = (int)Math.Round(_rng.Range(8, 20));    // equity percent
+            o.Units = Math.Min((int)Math.Round(_rng.Range(8, 20)), left);    // equity percent
             o.Opening = Math.Round(26 * burn / 1000) * 1000;
             double g = Gap(o.Temperament, _rng);
             o.Reservation = o.Opening / (1 - g);
@@ -200,6 +202,9 @@ namespace DeviceForge.Core
             o.Why = "Your cash is below the overdraft floor.";
             AddOffer(o, "Northgate Ventures offers " + Money(o.Opening) + " for " + o.Units + "% of the company");
         }
+
+        /// <summary>Percent of the company that investors can own together: the rest is always the player's.</summary>
+        public const int MostEquitySold = 60;
 
         private string PickCounterparty(string[] roster)
         {
@@ -311,7 +316,7 @@ namespace DeviceForge.Core
                     {
                         p.Stock -= units;
                         if (units > 20_000) S.Loyalty[p.Band] = Math.Max(0, S.Loyalty[p.Band] - 0.02);
-                        if (p.Stage == (int)ProductStage.Clearance && p.Stock <= 0) p.Stage = (int)ProductStage.Discontinued;
+                        if (p.Stage == (int)ProductStage.Clearance && p.Stock <= 0 && p.Batches.Count == 0) p.Stage = (int)ProductStage.Discontinued;
                     }
                     LogDeal(o, DealOutcome.Agreed, price);
                     S.Offers.Remove(o);
@@ -320,7 +325,7 @@ namespace DeviceForge.Core
                 }
                 case OfferType.BridgeInvestor:
                 {
-                    S.Cash += price; S.Week0.Offers += price;
+                    S.Cash += price; S.Week0.Invested += price;
                     S.EquitySold += o.Units / 100.0;
                     LogDeal(o, DealOutcome.Agreed, price);
                     S.Offers.Remove(o);

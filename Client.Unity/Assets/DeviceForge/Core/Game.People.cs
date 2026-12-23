@@ -393,7 +393,8 @@ namespace DeviceForge.Core
         {
             if (S.People.RestAsked) return;
             S.People.RestAsked = true;
-            if (rest) { RestTheTired(); return; }
+            var asked = FirstTired;
+            if (rest) { if (asked != null) StartRest(asked); RestTheTired(); return; }   // the one the question was about, whatever their switch says
             foreach (var p in S.People.All) if (p.Here && p.Job == (int)Job.Ideas && p.Energy <= Defs.TiredAt) p.PushOn = true;
         }
 
@@ -476,6 +477,9 @@ namespace DeviceForge.Core
             return null;
         }
 
+        /// <summary>A breakthrough nobody works on, or null: it stands still and keeps its place until somebody joins.</summary>
+        public Project WaitingProject { get { foreach (var pr in S.Tech.Projects) if (pr.People.Count == 0) return pr; return null; } }
+
         /// <summary>
         /// Takes somebody off what they do and puts them on Ideas. When that leaves a breakthrough with nobody and they are only
         /// away for a while, the next best free person takes over; if there is none, it waits for them.
@@ -553,7 +557,13 @@ namespace DeviceForge.Core
             if (p.Here && !Free(personId, out q, out err)) { v.RpAfter = v.RpBefore; v.WeeksBefore = v.WeeksAfter = HeldWeeks(p); v.Line = err; return v; }
             switch (job)
             {
-                case Job.Ideas: v.Line = "+" + IdeasIf(p).ToString("0.0") + " points a week"; break;
+                case Job.Ideas:
+                {
+                    v.Line = "+" + Num(IdeasIf(p), "0.0") + " points a week";
+                    var alone = p.Job == (int)Job.Breakthrough ? ProjectNo(p.Target) : null;
+                    if (alone != null && alone.People.Count == 1) v.Line += ". " + Lines.Gen((LineId)alone.Line, alone.Gen).Name + " waits";
+                    break;
+                }
                 case Job.Rest: v.WeeksAfter = p.Energy >= 100 - 1e-9 ? 0 : RestWeeks(p); v.Line = v.WeeksAfter == 0 ? "Wide awake" : "Full of energy in " + Weeks(v.WeeksAfter); break;
                 case Job.Course: v.WeeksAfter = Defs.CourseWeeks; v.Line = "+1 in " + Weeks(Defs.CourseWeeks); break;
                 case Job.Phone:
@@ -590,7 +600,8 @@ namespace DeviceForge.Core
         public void GainRp(double amount, RpSource source, int personId = -1)
         {
             if (!(amount > 0)) return;
-            S.People.Rp += amount; S.People.RpEarned += amount;
+            S.People.Rp += amount;
+            if (source == RpSource.Refund) S.People.RpSpent -= amount; else S.People.RpEarned += amount;   // given back, not thought up
             Drops.Add(new RpDrop { Person = personId, Amount = amount, Source = source });
         }
 

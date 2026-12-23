@@ -57,6 +57,9 @@ namespace DeviceForge.Core
                 p.Practice[best] = Defs.PracticeWeeks * p.Skill[best] * (0.2 + 0.7 * i / o.Cast.Length);
                 p.Here = true; p.HiredWeek = S.Week; p.Energy = 100 - 6 * i;
             }
+            // the seniors have long picked their second talent; one choice is left for the player
+            var due = TalentsWaiting();
+            for (int i = 1; i < due.Count; i++) due[i].Talent2 = TalentChoices(due[i].Id)[0];
             S.People.NextDoor = S.CandidatesRefresh = S.Week + 4;
 
             // what shops had a year ago, each with one Stronger

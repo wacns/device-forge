@@ -211,7 +211,7 @@ namespace DeviceForge.Core
                     }
                     if (wos >= 4) p.Flags &= ~1;
                 }
-                if (p.Stage == (int)ProductStage.Clearance && p.Stock <= 0)
+                if (p.Stage == (int)ProductStage.Clearance && p.Stock <= 0 && p.Batches.Count == 0)
                 {
                     p.Stage = (int)ProductStage.Discontinued;
                     Ticker("The " + p.Name + " is sold out and retired", 0);

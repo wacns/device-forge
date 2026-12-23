@@ -175,6 +175,7 @@ namespace DeviceForge.Core
             p.Here = false; p.Badge = -1; p.PayFactor = 1; p.CourseSkill = -1; p.Back = -1;
             p.LeftWeek = p.AwayWeek = S.Week;
             MirrorTeam();
+            Emit(EventKind.PersonLeft, FirstName(p) + " left the company", -1, p.Id);
         }
     }
 }

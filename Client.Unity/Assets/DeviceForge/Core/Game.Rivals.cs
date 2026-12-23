@@ -282,7 +282,8 @@ namespace DeviceForge.Core
             for (int i = 0; i < Defs.Rivals.Length; i++)
             {
                 var def = Defs.Rivals[i];
-                if (def.EntersYear <= Defs.StartYear || S.Week != EntersWeek(def) || S.Rivals.Count < i) continue;
+                if (def.EntersYear <= Defs.StartYear || S.Week < EntersWeek(def) || S.Rivals.Count < i) continue;
+                if (S.Week > EntersWeek(def) && S.Rivals.Count > i) continue;   // here already; an old save played on past that year has it come late
                 if (S.Rivals.Count == i) S.Rivals.Add(new RivalState { Def = i });
                 var rs = S.Rivals[i];
                 rs.Cash = def.StartCash; rs.NextRelease = S.Week; rs.Bankrupt = false; rs.WeeksNegative = 0;

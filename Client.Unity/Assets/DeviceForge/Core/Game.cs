@@ -95,7 +95,11 @@ namespace DeviceForge.Core
             if (S.DilemmasSeen == null) S.DilemmasSeen = new List<int>();
             if (S.Products != null)
                 foreach (var p in S.Products)
+                {
+                    // Unity's serializer has no null: a phone that is not launched comes back with a review full of zeros
+                    if (p.Owner < 0 && p.LaunchWeek < 0) p.Review = null;
                     if (p.Review != null && p.Review.Omega == null) p.Review.Omega = new double[0];
+                }
             if (S.SaveVersion < 4)
             {
                 // cards seen were packed as product * 8 + type, and year * 8 + 2 for exam season
@@ -111,6 +115,16 @@ namespace DeviceForge.Core
                 if (S.Week >= (FirstEraEnd + 1 - Defs.StartYear) * Defs.WeeksPerYear) S.EraEnd = EraEndState.KeptPlaying;
                 S.SaveVersion = 4;
             }
+            if (S.SaveVersion < 5)
+            {
+                // nothing in here comes from an older save, whatever the serializer made of the missing fields
+                S.People = new PeopleState(); S.Tech = new TechState();
+                if (S.Dilemmas != null) foreach (var d in S.Dilemmas) d.PersonId = -1;
+                SplitInvestments();
+            }
+            S.BuildingTold = Math.Max(1, S.BuildingTold);
+            foreach (var l in new[] { S.Week0, S.LastWeek, S.Year0, S.Life }) if (l != null) l.Offers = Math.Min(l.Offers, l.Revenue);
+            CountDown();
             RepairPeople();
             RepairTech();
             if (S.SaveVersion < 5)
@@ -119,6 +133,26 @@ namespace DeviceForge.Core
                 MigratePeople();
                 S.SaveVersion = 5;
             }
+        }
+
+        /// <summary>Until save 5 an investor's money stood under Offers, which is a part of Revenue; it has a line of its own now.</summary>
+        private void SplitInvestments()
+        {
+            foreach (var deal in S.Deals)
+            {
+                if (deal == null || deal.Type != (int)OfferType.BridgeInvestor || deal.Outcome != (int)DealOutcome.Agreed) continue;
+                MoveInvestment(S.Life, deal.AgreedPrice);
+                if (deal.ClosedWeek >= S.Week) MoveInvestment(S.Week0, deal.AgreedPrice);   // signed since the last week was closed: not in the sums yet
+                else if (Market.YearOf(deal.ClosedWeek) == Year) MoveInvestment(S.Year0, deal.AgreedPrice);
+                if (deal.ClosedWeek == S.Week - 1) MoveInvestment(S.LastWeek, deal.AgreedPrice);
+            }
+        }
+
+        private static void MoveInvestment(Ledger l, double amount)
+        {
+            if (l == null) return;
+            double moved = Math.Min(amount, Math.Max(0, l.Offers));
+            l.Offers -= moved; l.Invested += moved;
         }
 
         public static Game FromState(GameState s) { return new Game(s); }
@@ -153,9 +187,10 @@ namespace DeviceForge.Core
         private static readonly string[] Months = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
         public static string DateString(int week)
         {
-            int w = Market.WeekOfYear(week);
+            // rivals sold phones before the story starts: count down from January 2000, not up
+            int years = (int)Math.Floor(week / (double)Defs.WeeksPerYear), w = week - years * Defs.WeeksPerYear + 1;
             int month = Math.Min(11, (int)((w - 1) / (52.0 / 12)));
-            return "Wk " + w + " · " + Months[month] + " " + Market.YearOf(week);
+            return "Wk " + w + " · " + Months[month] + " " + (Defs.StartYear + years);
         }
 
         private void Setup()

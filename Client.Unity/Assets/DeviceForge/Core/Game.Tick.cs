@@ -33,6 +33,7 @@ namespace DeviceForge.Core
             _ticking = false;
 
             S.Week++;
+            CountDown();
             KeepEraResult();
             SaveRng();
         }
@@ -91,10 +92,16 @@ namespace DeviceForge.Core
 
         public const int FlagOverdraftWarned = 1 << 1;
 
+        /// <summary>Weeks the player still has to get back above the overdraft floor: 8 when it starts, 1 = the next week decides, 0 = bankrupt, -1 = no danger.</summary>
+        public int WeeksToBankruptcy { get { return S.Bankrupt ? 0 : S.InsolvencyStart < 0 ? -1 : Math.Max(0, Defs.InsolvencyWeeks - S.WeeksBelowFloor); } }
+
+        /// <summary>Between two weeks: how many of the countdown's weeks are used up.</summary>
+        private void CountDown() { S.WeeksBelowFloor = S.InsolvencyStart < 0 ? 0 : Math.Max(0, S.Week - 1 - S.InsolvencyStart); }
+
         private static void Add(Ledger a, Ledger w)
         {
             a.Revenue += w.Revenue; a.Cogs += w.Cogs; a.Payroll += w.Payroll; a.Research += w.Research; a.Marketing += w.Marketing;
-            a.Facilities += w.Facilities; a.Tooling += w.Tooling; a.Interest += w.Interest; a.Offers += w.Offers; a.Other += w.Other;
+            a.Facilities += w.Facilities; a.Tooling += w.Tooling; a.Interest += w.Interest; a.Offers += w.Offers; a.Other += w.Other; a.Invested += w.Invested;
         }
 
         public double TrailingRevenue()
