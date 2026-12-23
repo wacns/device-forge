@@ -314,6 +314,18 @@ namespace DeviceForge.Client.Tutorial
         public bool CardOpen { get { return _card != null; } }
         public string CardName { get { return _card != null ? _card.name : null; } }
 
+        /// <summary>The safe area is not the one the open card was built for.</summary>
+        public bool CardStale
+        {
+            get
+            {
+                if (_card == null) return false;
+                var s = Layout.Safe;
+                return Mathf.Abs(s.x - _cardSafe.x) + Mathf.Abs(s.y - _cardSafe.y) + Mathf.Abs(s.width - _cardSafe.width) + Mathf.Abs(s.height - _cardSafe.height) > 2;
+            }
+        }
+        private Rect _cardSafe;
+
         public void CloseCard()
         {
             _card?.parent?.RemoveFromHierarchy();
@@ -325,7 +337,7 @@ namespace DeviceForge.Client.Tutorial
             CloseCard();
             var host = new VisualElement { pickingMode = PickingMode.Ignore };
             host.style.position = Position.Absolute;
-            var s = Layout.Safe;
+            var s = _cardSafe = Layout.Safe;
             host.style.left = s.xMin; host.style.top = s.yMin; host.style.width = s.width; host.style.height = s.height;
             host.style.alignItems = Align.Center;
             host.style.justifyContent = low ? Justify.Center : Justify.FlexStart;
@@ -342,7 +354,7 @@ namespace DeviceForge.Client.Tutorial
         }
 
         /// <summary>"What is our company called?": a ready name, twelve colours, one button. Sits high, clear of the keyboard and of Pip.</summary>
-        public void NameCard(string name, int color, Action<string, int> done)
+        public void NameCard(string name, int color, Action<string, int> changed, Action<string, int> done)
         {
             bool wide = Layout.Safe.width >= 700;
             var card = OpenCard("lesson-name", wide ? 640 : 360, false);
@@ -358,6 +370,7 @@ namespace DeviceForge.Client.Tutorial
             Fonts.ApplyBody(field);
             field.style.borderBottomWidth = 4;
             field.style.borderBottomColor = Theme.Company(picked);
+            field.RegisterValueChangedCallback(e => changed(e.newValue == null ? "" : e.newValue.Trim(), picked));
             row.Add(field);
             var ok = Kit.Button("That's us!", () =>
             {
@@ -391,7 +404,7 @@ namespace DeviceForge.Client.Tutorial
                 face.style.backgroundColor = Theme.Company(i);
                 hit.Add(face);
                 faces.Add(face);
-                Kit.Click(hit, () => { picked = c; paint(); });
+                Kit.Click(hit, () => { picked = c; paint(); changed(field.value == null ? "" : field.value.Trim(), picked); });
                 colors.Add(hit);
             }
             paint();
@@ -444,6 +457,7 @@ namespace DeviceForge.Client.Tutorial
             leaf.style.overflow = Overflow.Hidden;
             Kit.Radius(leaf, 12);
             var head = new VisualElement();
+            head.pickingMode = PickingMode.Ignore;   // a flying leaf takes no touches, nor do its parts
             head.style.height = 20;
             head.style.backgroundColor = Theme.Red;
             leaf.Add(head);
@@ -451,6 +465,7 @@ namespace DeviceForge.Client.Tutorial
             l.style.fontSize = 22;
             l.style.unityTextAlign = TextAnchor.MiddleCenter;
             l.style.flexGrow = 1;
+            l.pickingMode = PickingMode.Ignore;
             leaf.Add(l);
             float x = s.center.x - 36, y = s.yMin + s.height * 0.3f;
             leaf.style.left = x; leaf.style.top = y;
@@ -474,6 +489,8 @@ namespace DeviceForge.Client.Tutorial
             Kit.Radius(ring, 16);
             ring.style.display = DisplayStyle.None;
             shell.Root.Add(ring);
+            LessonTargets.Free = true;
+            LessonTargets.ScrollAgain(target);
             float from = Time.unscaledTime;
             ring.schedule.Execute(() =>
             {

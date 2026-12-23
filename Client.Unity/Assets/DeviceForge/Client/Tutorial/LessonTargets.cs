@@ -27,6 +27,14 @@ namespace DeviceForge.Client.Tutorial
         private static readonly Dictionary<string, float> Missed = new Dictionary<string, float>();
         private static readonly Dictionary<string, float> Scrolled = new Dictionary<string, float>();
 
+        /// <summary>A finger is on the glass: nothing is scrolled under it.</summary>
+        public static bool FingerDown;
+        /// <summary>The player is free in this step: a target is scrolled to once, then the list is his.</summary>
+        public static bool Free;
+
+        /// <summary>Lets a target be scrolled to once more (a tapped goal).</summary>
+        public static void ScrollAgain(string names) { foreach (var n in names.Split('|')) Scrolled.Remove(n); }
+
         public static void Clear() { Known.Clear(); Missed.Clear(); Scrolled.Clear(); }
 
         public static bool Find(Shell shell, string names, out Hit hit)
@@ -75,9 +83,10 @@ namespace DeviceForge.Client.Tutorial
                 if (sv == null || !sv.contentContainer.Contains(el)) continue;
                 var view = sv.contentViewport.worldBound;
                 var full = el.worldBound;
-                bool inside = full.xMin >= view.xMin - 1 && full.xMax <= view.xMax + 1 && full.yMin >= view.yMin - 1 && full.yMax <= view.yMax + 1;
+                bool inside = Inside(full.xMin, full.xMax, view.xMin, view.xMax) && Inside(full.yMin, full.yMax, view.yMin, view.yMax);
                 float at;
-                if (!inside && (!Scrolled.TryGetValue(name, out at) || Time.unscaledTime - at > 0.5f || Time.unscaledTime < at))
+                bool before = Scrolled.TryGetValue(name, out at);
+                if (!inside && !FingerDown && (!before || (!Free && (Time.unscaledTime - at > 0.5f || Time.unscaledTime < at))))
                 {
                     Scrolled[name] = Time.unscaledTime;
                     sv.ScrollTo(el);
@@ -85,6 +94,12 @@ namespace DeviceForge.Client.Tutorial
                 if (!Clip(world, view, out world)) return false;
             }
             return Clip(world, screen, out world);
+        }
+
+        /// <summary>On one axis: all of it can be seen, or, when it is larger than the view, it fills the view.</summary>
+        private static bool Inside(float a, float b, float from, float to)
+        {
+            return b - a <= to - from + 2 ? a >= from - 1 && b <= to + 1 : a <= from + 1 && b >= to - 1;
         }
 
         private static bool Clip(Rect r, Rect by, out Rect result)

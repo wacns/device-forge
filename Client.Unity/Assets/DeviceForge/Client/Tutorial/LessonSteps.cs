@@ -25,12 +25,15 @@ namespace DeviceForge.Client.Tutorial
         /// <summary>The first phone: its design and (once built) its product. Next: the design that follows it.</summary>
         public Design D, Next;
         public Product P;
-        /// <summary>Names of everything tapped since the step began, and the innermost name of the last tap.</summary>
+        /// <summary>Names of everything tapped since the step began, and the innermost name of the last tap. For looks only
+        /// (where the hand goes, which face Pip makes): no step may end, or fail to end, by what is in here.</summary>
         public readonly HashSet<string> Taps = new HashSet<string>();
         public string Last = "";
         /// <summary>Weeks the lesson ran in this step; N: a step's own small number (set piece seen, offers at the start).</summary>
         public int Weeks, N;
         public float Since, T, HopAt;
+        /// <summary>The line of the spec sheet this step is about.</summary>
+        public LineId Line;
         /// <summary>Seconds since the last touch; and in a step that leaves the player free: he waits, or pressed play on a clock that stands. Say it again.</summary>
         public float Idle;
         public bool Nudge;
@@ -52,7 +55,21 @@ namespace DeviceForge.Client.Tutorial
         public bool TappedAny(params string[] names) { foreach (var n in names) if (Taps.Contains(n)) return true; return false; }
         public bool At(ScreenId s) { return Shell.Current == s; }
         public int Built { get { int n = 0; foreach (var p in G.S.Products) if (p.Owner < 0) n++; return n; } }
-        public int Battery { get { return G.S.Tiers[(int)TrackId.Cells]; } }
+        public int Battery { get { return G.BestGen(LineId.Battery); } }
+        /// <summary>Somebody is inventing the next battery.</summary>
+        public bool BatteryComing { get { foreach (var p in G.S.Tech.Projects) if (p.Line == (int)LineId.Battery) return true; return false; } }
+        /// <summary>Who should lead the first breakthrough: the one Core names, or the best for a battery.</summary>
+        public int Leader
+        {
+            get
+            {
+                if (Now.Person >= 0) return Now.Person;
+                var l = G.SuggestTeam(LineId.Battery, 1);
+                return l.Count > 0 ? l[0] : 0;
+            }
+        }
+        /// <summary>One of these is on screen and on top now ("a|b" counts as one).</summary>
+        public bool Sees(string names) { LessonTargets.Hit h; return LessonTargets.Find(Shell, names, out h); }
     }
 
     /// <summary>One step as data. Every delegate reads the game fresh.</summary>
@@ -69,6 +86,8 @@ namespace DeviceForge.Client.Tutorial
         public int MaxWeeks = 20;
         /// <summary>Lock: only the lit things take input. Dim: darken the rest. Quiet: no stamp at the end.</summary>
         public bool Lock = true, Dim = true, Quiet;
+        /// <summary>The sheet of the step before stays open: this step goes on in it.</summary>
+        public bool Stay;
         public Gesture Gesture = Gesture.Tap;
         /// <summary>The hand shows only after this many seconds without a touch (0: at once).</summary>
         public float HandAfterIdle;
@@ -93,6 +112,8 @@ namespace DeviceForge.Client.Tutorial
         /// <summary>The step done with the game's own verb: for Pip's help button.</summary>
         public Action<LessonContext> Act;
         public string ActLabel = "Do it for me";
+        /// <summary>The words on a button that is always in Pip's bubble and ends the step ("Carry on"): for steps that ask for nothing more.</summary>
+        public string Leave = "";
 
         public string LineFor(LessonContext c) { return SayFor != null ? SayFor(c) : Line; }
         public string PoseFor(LessonContext c) { return PoseOf != null ? PoseOf(c) : Pose; }
@@ -101,7 +122,7 @@ namespace DeviceForge.Client.Tutorial
     /// <summary>The lesson's script: docs/VISUAL.md §4.2, in order.</summary>
     internal static class LessonSteps
     {
-        private static readonly string[] Tags = { "price-low", "price-mid", "price-high" };
+        private static readonly string[] Tags = { "price-low|price-tag-0", "price-mid|price-tag-1", "price-high|price-tag-2" };
         private static readonly string[] Crates = { "batch-0", "batch-1", "batch-2" };
         private static readonly string[] Cards = { "review-card-0", "review-card-1", "review-card-2" };
         private static readonly string[] Nothing = new string[0];
@@ -132,29 +153,40 @@ namespace DeviceForge.Client.Tutorial
         private static void Build(LessonContext c, Design d)
         {
             string why;
-            if (d != null && c.G.StartPrototype(d.Id, out why) == null) Refused("build", why);
+            if (d != null && c.G.StartPrototype(d.Id, null, out why) == null) Refused("build", why);
         }
 
+        private static int IndexOf(string[] names, string name)
+        {
+            for (int i = 0; i < names.Length; i++) if (Array.IndexOf(names[i].Split('|'), name) >= 0) return i;
+            return -1;
+        }
+
+        // the sheets write the choice themselves; this is the second way in, should they not
         private static void TapPrice(LessonContext c, string name)
         {
-            int i = Array.IndexOf(Tags, name);
+            int i = IndexOf(Tags, name);
             if (i >= 0) Lesson.ChosenPrice = Lesson.PriceTags(c.G, c.P.Id)[i];
         }
 
         private static void TapCrate(LessonContext c, string name)
         {
-            int i = Array.IndexOf(Crates, name);
+            int i = IndexOf(Crates, name);
             if (i >= 0) Lesson.ChosenBatch = Lesson.Crates(c.G, c.P.Id)[i];
         }
 
-        // first the tags or crates, then the button too (with the choice still open)
-        private static string[] PriceTargets(LessonContext c) { return c.TappedAny(Tags) ? Names("price-ok", Tags[0], Tags[1], Tags[2]) : Tags; }
-        private static string[] PriceHands(LessonContext c) { return c.TappedAny(Tags) ? Names("price-ok") : Tags; }
-        private static string[] OrderTargets(LessonContext c) { return c.TappedAny(Crates) ? Names("order-commit", Crates[0], Crates[1], Crates[2], "order-pay") : Crates; }
-        private static string[] OrderHands(LessonContext c) { return Names(c.TappedAny(Crates) ? "order-commit" : Crates[1]); }
+        // first the tags or crates, then the button too (with the choice still open); what is chosen is read, not what was tapped
+        private static string[] PriceTargets(LessonContext c)
+        {
+            if (c.Shell.ModalOpen) c.N = 1;   // the sheet is up: when it closes with a price chosen, the price is set
+            return Lesson.ChosenPrice > 0 ? Names("price-ok", Tags[0], Tags[1], Tags[2]) : Tags;
+        }
+        private static string[] PriceHands(LessonContext c) { return Lesson.ChosenPrice > 0 ? Names("price-ok") : Tags; }
+        private static string[] OrderTargets(LessonContext c) { return Lesson.ChosenBatch > 0 ? Names("order-commit", Crates[0], Crates[1], Crates[2], "order-pay") : Crates; }
+        private static string[] OrderHands(LessonContext c) { return Names(Lesson.ChosenBatch > 0 ? "order-commit" : Crates[1]); }
 
         // a card's number is in the middle: tap beside it
-        private static Vector2 BesideNumber(string name) { return name.StartsWith("batch-") || Array.IndexOf(Tags, name) >= 0 ? new Vector2(0.78f, 0.34f) : new Vector2(0.5f, 0.5f); }
+        private static Vector2 BesideNumber(string name) { return name.StartsWith("batch-") || IndexOf(Tags, name) >= 0 ? new Vector2(0.78f, 0.34f) : new Vector2(0.5f, 0.5f); }
 
         /// <summary>The crowd and its coins: the board's panel under the tags.</summary>
         private static string[] PriceShow(LessonContext c)
@@ -163,7 +195,7 @@ namespace DeviceForge.Client.Tutorial
             if (root == null) return Nothing;
             if (root.Q("price-crowd") == null)
             {
-                var head = root.Q(Tags[0])?.parent;
+                var head = (root.Q("price-low") ?? root.Q("price-tag-0"))?.parent;
                 var board = head?.parent;
                 int i = board != null ? board.IndexOf(head) + 1 : 0;
                 if (i > 0 && i < board.childCount && string.IsNullOrEmpty(board[i].name)) board[i].name = "price-crowd";
@@ -189,16 +221,126 @@ namespace DeviceForge.Client.Tutorial
 
         private static string[] ReviewTargets(LessonContext c)
         {
-            c.N = 1;   // the piece is on screen: if it closes now, the step is over
-            foreach (var card in Cards) if (!c.Tapped(card)) return Names(card);
+            if (SetPiece.IsOpen) c.N = 1;   // the piece is on screen: if it closes now, the step is over
+            for (int i = 0; i < Cards.Length; i++) if (!ReviewReveal.IsTurned(i)) return Names(Cards[i]);
             return Nothing;
         }
 
         private static string ReviewPose(LessonContext c)
         {
-            foreach (var card in Cards) if (!c.Tapped(card)) return "pip_worried";
+            for (int i = 0; i < Cards.Length; i++) if (!ReviewReveal.IsTurned(i)) return "pip_worried";
             double r = c.P.Review.R;
             return r >= 7 ? "pip_cheer" : r >= 5 ? "pip_happy" : "pip_sad";
+        }
+
+        // ---- the first breakthrough: whatever part of the way is on screen is lit
+
+        private static string[] ResearchTargets(LessonContext c)
+        {
+            if (c.Sees("res-start")) return Names("lead-" + c.Leader, "res-start");
+            return Names("big-start|spec-Battery");
+        }
+
+        private static string ResearchLine(LessonContext c)
+        {
+            if (c.Sees("res-start")) return Game.FirstName(c.G.PersonById(c.Leader)) + " can build this one. Press Start!";
+            return c.Sees("big-start") ? "Points buy ideas. Get the better one!" : "Our battery is weak. Tap it!";
+        }
+
+        private static void Invent(LessonContext c)
+        {
+            string why;
+            if (!c.G.StartBreakthrough(LineId.Battery, new List<int> { c.Leader }, out why) && !c.G.StartBreakthrough(LineId.Battery, c.G.SuggestTeam(LineId.Battery, 1), out why))
+            {
+                Refused("research", why);
+                c.G.MarkTutorial(TutorialStep.StartResearch);   // no money or no points for it: the lesson goes on without
+            }
+        }
+
+        // ---- spending points: from the points tile (or the rail) to the line the critics liked least, then Stronger or Leaner
+
+        private static LineId Weak(LessonContext c)
+        {
+            var line = c.Now.Step == TutorialStep.SpendPoints && c.Now.Upgrade >= 0 ? (LineId)c.Now.Upgrade : c.G.WeakestLine(c.P);
+            if (CanBuy(c, line)) return line;
+            for (int i = 0; i < Lines.Count; i++) if (CanBuy(c, (LineId)i)) return (LineId)i;
+            return line;
+        }
+
+        private static bool CanBuy(LessonContext c, LineId line)
+        {
+            int gen = c.G.BestGen(line);
+            if (gen < 1) return false;
+            int key = Game.TechKey(line, gen), bought = c.G.S.Tech.Strong[key] + c.G.S.Tech.Lean[key];
+            return bought < 4 && Lines.SmallRp(line, gen, bought, c.G.S.Week) <= c.G.Rp;   // asked every frame: no board is worked out for it
+        }
+
+        private static bool AnySmall(LessonContext c)
+        {
+            for (int i = 0; i < Lines.Count; i++) if (CanBuy(c, (LineId)i)) return true;
+            return false;
+        }
+
+        private static string[] SpendTargets(LessonContext c)
+        {
+            if (c.Sees("step-strong|step-lean")) return Names("step-strong", "step-lean");
+            return Names(c.At(ScreenId.Research) || c.Shell.ModalOpen ? "spec-" + c.Line : "rp-tile|rail-Research");
+        }
+
+        private static void Spend(LessonContext c)
+        {
+            string why;
+            var line = Weak(c);
+            if (!c.G.BuyStep(line, StepKind.Stronger, out why) && !c.G.BuyStep(line, StepKind.Leaner, out why)) Refused("upgrade", why);
+            c.G.MarkTutorial(TutorialStep.SpendPoints);
+        }
+
+        private static string Draft(string id, string other) { string s = LessonStore.Get(id); return s.Length > 0 ? s : other; }
+
+        /// <summary>The points tile and a desk for everybody: where points come from, and where they go.</summary>
+        private static string[] TeamAndTile(LessonContext c)
+        {
+            var l = new List<string> { "rp-tile" };
+            foreach (var p in c.G.Team()) l.Add("desk-" + p.Id);
+            return l.ToArray();
+        }
+
+        // ---- the first hire
+
+        private static readonly string[] Hires = { "hire-0", "hire-1", "hire-2" };
+
+        private static string[] HireTargets(LessonContext c)
+        {
+            if (c.Shell.ModalOpen) c.N = 1;   // the door is open: when it closes without a new face, he said "later"
+            return Names(Hires[0], Hires[1], Hires[2], "door-later|sheet-close");
+        }
+
+        private static void OpenDoor(LessonContext c)
+        {
+            c.G.OpenLessonDoor();
+            if (c.G.AtTheDoor().Count == 0 || Flows.OpenDoor == null) { c.G.MarkTutorial(TutorialStep.FirstHire); return; }
+            Flows.OpenDoor(c.Shell);
+        }
+
+        private static void HireFirst(LessonContext c)
+        {
+            string why = "nobody is there";
+            var door = c.G.AtTheDoor();
+            if (door.Count == 0 || !c.G.Hire(door[0].Id, out why)) Refused("hire", why);
+        }
+
+        // ---- phone two
+
+        private static string[] ImproveTargets(LessonContext c)
+        {
+            return Names(c.Battery >= 2 ? "gen-next|specs-Battery|bench-tab-specs|part-battery" : "body-thicker|bench-tab-body");
+        }
+
+        private static void Improve(LessonContext c)
+        {
+            string why = "";
+            if (c.Battery >= 2) { if (!c.G.SetGen(c.Next, LineId.Battery, c.Battery, out why)) Refused("battery", why); }
+            else c.Next.T += 1;
         }
 
         public static LessonStep[] Build()
@@ -227,39 +369,40 @@ namespace DeviceForge.Client.Tutorial
                 {
                     Id = "build_it", Screen = ScreenId.Bench, On = LessonPlace.Either, Line = "Looks good! Let's build it.", Pose = "pip_happy",
                     Done = c => c.P != null,
-                    Targets = c => Names(c.Shell.ModalOpen ? "build-commit" : "bench-build"),
+                    Targets = c => Names("build-commit|bench-build"),
                     Act = c => Build(c, c.D), ActLabel = "Build it",
                 },
                 new LessonStep
                 {
-                    Id = "go_research", Line = "While they build, let's invent something.", Pose = "pip_point",
+                    Id = "go_research", Line = "They are building. Now let's invent something!", Pose = "pip_point",
                     Done = c => c.Did(TutorialStep.StartResearch) || c.At(ScreenId.Research),
                     Targets = c => Names("rail-Research"),
                     Act = c => c.Shell.Show(ScreenId.Research), ActLabel = "Go there",
                 },
                 new LessonStep
                 {
-                    Id = "pick_research", Screen = ScreenId.Research, On = LessonPlace.Either, Line = "A better battery! Tap it, then Start.", Pose = "pip_wow",
+                    Id = "pick_research", Screen = ScreenId.Research, On = LessonPlace.Either, Line = "Points buy ideas.", SayFor = ResearchLine, Pose = "pip_wow",
                     Done = c => c.Did(TutorialStep.StartResearch),
-                    Targets = c => Names(c.Tapped("res-Cells") ? "res-start|drawer-start|preview-start|res-Cells" : "res-Cells"),
-                    Act = c => { string why; if (!c.G.StartResearch(TrackId.Cells, out why)) Refused("research", why); }, ActLabel = "Start it",
+                    Targets = ResearchTargets, Show = c => Names("rp-tile"),
+                    Act = Invent, ActLabel = "Start it",
                 },
                 new LessonStep
                 {
-                    Id = "wait_proto", Screen = ScreenId.Home, Line = "They're building. Watch the calendar fly!", Pose = "pip_work",
+                    Id = "wait_proto", Screen = ScreenId.Home, Line = "They think. You get points!", Pose = "pip_wow",
                     When = c => c.P != null,
                     Done = c => c.P.Stage != (int)ProductStage.Prototyping,
-                    Clock = LessonClock.Runs, WeekSeconds = 0.8f,
+                    Show = TeamAndTile,
+                    Clock = LessonClock.Runs, WeekSeconds = 1.1f,
                 },
                 new LessonStep
                 {
                     Id = "power_on", On = LessonPlace.Piece, Line = "Moment of truth. Press the power button.",
-                    SayFor = c => c.Tapped("power-key") ? "" : "Moment of truth. Press the power button.",
-                    PoseOf = c => c.Tapped("power-key") ? "" : "pip_wow",
+                    SayFor = c => PowerOn.Switched ? "" : "Moment of truth. Press the power button.",
+                    PoseOf = c => PowerOn.Switched ? "" : "pip_wow",
                     When = c => c.P != null && c.P.LaunchWeek < 0,
                     Done = c => c.Did(TutorialStep.PowerOn) || (c.N > 0 && !SetPiece.IsOpen),
                     Ensure = c => { if (!PowerOn.Play(c.Shell, c.P.Id)) c.G.MarkTutorial(TutorialStep.PowerOn); },
-                    Targets = c => { c.N = 1; return c.Tapped("power-key") ? Nothing : Names("power-key"); },
+                    Targets = c => { if (SetPiece.IsOpen) c.N = 1; return PowerOn.Switched ? Nothing : Names("power-key"); },
                     Exit = c => c.G.MarkTutorial(TutorialStep.PowerOn),
                     Act = c => c.G.MarkTutorial(TutorialStep.PowerOn), ActLabel = "Switch it on",
                 },
@@ -267,20 +410,25 @@ namespace DeviceForge.Client.Tutorial
                 {
                     Id = "name_company", On = LessonPlace.Card, Line = "It works! What is our company called?", Pose = "pip_cheer", Gesture = Gesture.None,
                     Done = c => false,   // its button ends it
-                    Ensure = c => Lesson.Ui.NameCard(c.G.S.CompanyName, c.G.S.CompanyColor, (name, color) =>
-                    {
-                        c.G.RenameCompany(name);
-                        c.G.SetCompanyColor(color);
-                        Session.Changed();
-                        Lesson.Complete("name_company");
-                    }),
-                    Exit = c => { if (SetPiece.IsOpen) SetPiece.Current.Close(); },
+                    // what he typed is kept with the company, so Skip, "Keep going", another screen size or a closed app do not lose it
+                    Ensure = c => Lesson.Ui.NameCard(Draft("draft.name", c.G.S.CompanyName), LessonStore.Has("draft.color") ? (int)LessonStore.Number("draft.color") - 1 : c.G.S.CompanyColor,
+                        (name, color) => { LessonStore.Set("draft.name", name); LessonStore.SetNumber("draft.color", color + 1); },
+                        (name, color) =>
+                        {
+                            c.G.RenameCompany(name);
+                            c.G.SetCompanyColor(color);
+                            Session.Changed();
+                            Lesson.Complete("name_company");
+                        }),
+                    Exit = c => { LessonStore.Forget("draft.name"); LessonStore.Forget("draft.color"); if (SetPiece.IsOpen) SetPiece.Current.Close(); },
                 },
                 new LessonStep
                 {
                     Id = "set_price", On = LessonPlace.Sheet, Line = "Pick a price. Watch the crowd change.", Pose = "pip_think",
                     When = c => c.P != null,
-                    Done = c => c.P.LaunchCommitted || c.P.LaunchWeek >= 0 || c.Tapped("price-ok"),
+                    // OK says so itself (Lesson.Complete) before it closes the sheet; a sheet closed any other way with a price chosen counts too
+                    Done = c => c.P.LaunchCommitted || c.P.LaunchWeek >= 0 || (c.N > 0 && Lesson.ChosenPrice > 0 && !c.Shell.ModalOpen),
+                    Enter = c => Lesson.ChosenPrice = 0,
                     Ensure = c => Flows.OpenLaunch?.Invoke(c.Shell, c.P.Id),
                     Tapped = TapPrice, Targets = PriceTargets, Hands = PriceHands, Show = PriceShow, HandAt = BesideNumber,
                     Exit = c => { if (Lesson.ChosenPrice <= 0) Lesson.ChosenPrice = Price(c); },
@@ -340,10 +488,32 @@ namespace DeviceForge.Client.Tutorial
                 },
                 new LessonStep
                 {
+                    Id = "spend_points", On = LessonPlace.Either, Line = "Full of ideas! Make something stronger.", Pose = "pip_wow",
+                    When = c => c.P != null && c.P.Review != null && AnySmall(c),
+                    Done = c => c.Did(TutorialStep.SpendPoints),
+                    // a tap on the points tile goes to the pinned goal: the line the critics liked least
+                    Enter = c => { c.Line = Weak(c); c.G.PinGoal("step:" + c.Line + ":0"); if (c.Shell.ModalOpen && !SetPiece.IsOpen) c.Shell.CloseTopModal(); },
+                    Targets = SpendTargets, Show = c => c.Sees("step-strong|step-lean") ? Names("rp-tile") : Nothing,
+                    Exit = c => { c.G.MarkTutorial(TutorialStep.SpendPoints); c.G.PinGoal(""); },
+                    Act = Spend, ActLabel = "Pick for me",
+                },
+                new LessonStep
+                {
+                    // the same sheet stays open: he may buy more, look round, or go on. Nothing here has to be found
+                    Id = "spend_more", On = LessonPlace.Either, Lock = false, Dim = false, Quiet = true, Gesture = Gesture.None, Stay = true,
+                    Line = "See the number jump? Buy more, or carry on.", Pose = "pip_cheer", Leave = "Carry on",
+                    When = c => c.P != null && c.Did(TutorialStep.SpendPoints) && c.Built < 2 && (c.At(ScreenId.Research) || c.Shell.ModalOpen) && AnySmall(c),
+                    Done = c => !AnySmall(c) || (!c.Shell.ModalOpen && !c.At(ScreenId.Research)),
+                    Targets = c => Names("step-strong|spec-" + c.Line, "step-lean"),
+                    Act = c => { },
+                },
+                new LessonStep
+                {
                     Id = "wait_low", Lock = false, Dim = false, Quiet = true, Gesture = Gesture.None,
                     SayFor = c => Lesson.PlayerPaused ? "Press play when you are ready." : c.T < 9 ? "Our boxes are selling. Keep an eye on them." : "",
                     PoseOf = c => Lesson.PlayerPaused || c.T < 9 ? "pip_happy" : "",
                     When = c => c.P != null && c.G.OnSale(c.P),
+                    Enter = c => { if (!c.At(ScreenId.Home)) c.Shell.Show(ScreenId.Home); },
                     Done = LowOnBoxes,
                     Targets = c => Names(Lesson.PlayerPaused ? "speed-play|speeds" : "home-stock"),
                     Clock = LessonClock.Runs, WeekSeconds = 1f, MaxWeeks = 26,
@@ -396,8 +566,18 @@ namespace DeviceForge.Client.Tutorial
                 },
                 new LessonStep
                 {
+                    Id = "first_hire", On = LessonPlace.Sheet, Line = "Somebody wants to work with us. Pick one!", Pose = "pip_wow",
+                    When = c => c.P != null && c.Built < 2 && c.G.TeamSize < c.G.TeamCap,
+                    Done = c => c.Did(TutorialStep.FirstHire) || (c.N > 0 && !c.Shell.ModalOpen),
+                    Enter = c => { if (!c.At(ScreenId.Home)) c.Shell.Show(ScreenId.Home); },   // the new face sits down in the Lab
+                    Ensure = OpenDoor, Targets = HireTargets, Hands = c => Hires,
+                    Exit = c => c.G.MarkTutorial(TutorialStep.FirstHire),
+                    Act = HireFirst, ActLabel = "You pick",
+                },
+                new LessonStep
+                {
                     Id = "wait_battery", Screen = ScreenId.Home, Line = "Our new battery is nearly ready.", Pose = "pip_work",
-                    When = c => c.Built < 2 && c.G.InProgress(TrackId.Cells),
+                    When = c => c.Built < 2 && c.BatteryComing, Show = TeamAndTile,
                     Done = c => c.Battery >= 2,
                     Clock = LessonClock.Runs, WeekSeconds = 0.8f, MaxWeeks = 4,
                 },
@@ -412,23 +592,23 @@ namespace DeviceForge.Client.Tutorial
                 },
                 new LessonStep
                 {
-                    Id = "improve_it", Screen = ScreenId.Bench, Pose = "pip_wow",
+                    Id = "improve_it", Screen = ScreenId.Bench, On = LessonPlace.Either, Pose = "pip_wow",
                     SayFor = c => c.Battery >= 2 ? "Put in your new battery. See it jump." : "Make it a bit thicker. More battery fits.",
                     When = c => c.Built < 2 && c.Next != null,
                     Enter = c => Session.SelectedDesignId = c.Next.Id,
-                    Done = c => c.Built >= 2 || c.Next == null || c.Next.CellsTier >= 2 || (c.Battery < 2 && c.Next.T > c.P.Design.T),
-                    Targets = c => Names(c.Battery >= 2 ? "part-battery" : "body-thicker"),
-                    Act = c => { if (c.Battery >= 2) c.Next.CellsTier = c.Battery; else c.Next.T += 1; }, ActLabel = "Put it in",
+                    Done = c => c.Built >= 2 || c.Next == null || c.Next.Gen(LineId.Battery) >= 2 || (c.Battery < 2 && c.Next.T > c.P.Design.T),
+                    Targets = ImproveTargets,
+                    Act = Improve, ActLabel = "Put it in",
                 },
                 new LessonStep
                 {
-                    Id = "build_next", Lock = false, Dim = false, HandAfterIdle = 8,
+                    Id = "build_next", On = LessonPlace.Either, Lock = false, Dim = false, HandAfterIdle = 8,
                     Line = "Change anything you like. Then build it.", Back = ScreenId.Bench, BackLine = "Back to the bench. Build phone two!",
                     SayFor = c => c.T < 12 || c.Nudge ? "Change anything you like. Then build it." : "",
                     PoseOf = c => c.T < 12 || c.Nudge ? "pip_think" : "",
                     When = c => c.Next != null || c.Built >= 2,
                     Done = c => c.Built >= 2,
-                    Targets = c => Names("bench-build"),
+                    Targets = c => Names("build-commit|bench-build"),
                     Act = c => Build(c, c.Next), ActLabel = "Build it",
                 },
                 new LessonStep

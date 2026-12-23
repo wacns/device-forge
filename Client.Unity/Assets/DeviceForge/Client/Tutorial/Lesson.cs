@@ -102,6 +102,7 @@ namespace DeviceForge.Client.Tutorial
             if (!_running) return;
             _c.Bind(_game);
             if (_c.D != null && !_c.Did(TutorialStep.FillSocket)) _game.PlaceFirstPart(_c.D.Id);
+            if (_step != null && _step.Id == "spend_points") _game.PinGoal("");
             _game.SkipTutorial();
             End(false);
         }
@@ -144,19 +145,43 @@ namespace DeviceForge.Client.Tutorial
 
             // the lesson sees every touch before the control does; it never stops one
             var root = shell.Root;
-            root.RegisterCallback<ClickEvent>(e => Tapped(e.target as VisualElement), TrickleDown.TrickleDown);
+            // A tap is read from the finger itself (down, up at the same place), on its way to the control: a Button runs its
+            // action on pointer up and may leave the panel with its sheet, and then no ClickEvent ever comes. What is seen here
+            // only moves the hand and the light; a step ends by what the game says.
+            root.RegisterCallback<ClickEvent>(e => { if (Time.unscaledTime - _countedAt > 0.3f) Tapped(e.target as VisualElement); }, TrickleDown.TrickleDown);
             root.RegisterCallback<NavigationSubmitEvent>(e => Tapped(e.target as VisualElement), TrickleDown.TrickleDown);
-            root.RegisterCallback<PointerDownEvent>(e => Finger(true, e.target as VisualElement), TrickleDown.TrickleDown);
-            root.RegisterCallback<PointerUpEvent>(e => Finger(false, null), TrickleDown.TrickleDown);
-            root.RegisterCallback<PointerCancelEvent>(e => Finger(false, null), TrickleDown.TrickleDown);
+            root.RegisterCallback<PointerDownEvent>(e =>
+            {
+                _press = _pressId < 0 ? e.target as VisualElement : null;   // a second finger: no tap
+                _pressId = e.pointerId; _pressAt = e.position;
+                Finger(true, e.target as VisualElement);
+            }, TrickleDown.TrickleDown);
+            root.RegisterCallback<PointerMoveEvent>(e =>
+            {
+                if (e.pointerId == _pressId && ((Vector2)e.position - _pressAt).sqrMagnitude > 100) _press = null;   // a swipe
+            }, TrickleDown.TrickleDown);
+            root.RegisterCallback<PointerUpEvent>(e =>
+            {
+                var t = e.pointerId == _pressId ? _press : null;
+                _press = null; _pressId = -1;
+                if (t != null && ((Vector2)e.position - _pressAt).sqrMagnitude <= 100) { _countedAt = Time.unscaledTime; Tapped(t); }
+                Finger(false, null);
+            }, TrickleDown.TrickleDown);
+            root.RegisterCallback<PointerCancelEvent>(e => { _press = null; _pressId = -1; Finger(false, null); }, TrickleDown.TrickleDown);
 
             Flows.Quiet = () => Active;
             Flows.StartPractice = StartPractice;
             Flows.BackFirst = HandleBack;
         }
 
+        private static VisualElement _press;
+        private static Vector2 _pressAt;
+        private static int _pressId = -1;
+        private static float _countedAt = -10;
+
         private static void Finger(bool down, VisualElement target)
         {
+            LessonTargets.FingerDown = down;
             if (!_running || _ui == null) return;
             _touchedAt = Time.unscaledTime;
             _ui.Hand.Finger(down);
@@ -233,6 +258,13 @@ namespace DeviceForge.Client.Tutorial
             if (g.S.Bankrupt || (!g.TutorialOn && !g.TutorialStepDone(TutorialStep.NextPhone))) { Stop(); return; }
 
             if (_generation != Layout.Generation) BuildUi();
+            else if (_ui.CardStale)
+            {
+                // the window changed under an open card: it is built again for the new size (the name card keeps what was typed)
+                bool asked = _ui.CardName == LessonUi.ConfirmCard;
+                _ui.CloseCard();
+                if (asked) AskSkip();
+            }
             if (_ui.CardName == LessonUi.ConfirmCard)
             {
                 _ui.Light.Blocking = true;
@@ -308,7 +340,7 @@ namespace DeviceForge.Client.Tutorial
         private static void Enter(LessonStep s, float now)
         {
             // the sheet of the step before is finished with
-            if (_last != null && (_last.On == LessonPlace.Sheet || _last.On == LessonPlace.Either) && _shell.ModalOpen && !SetPiece.IsOpen) _shell.CloseTopModal();
+            if (_last != null && !s.Stay && (_last.On == LessonPlace.Sheet || _last.On == LessonPlace.Either) && _shell.ModalOpen && !SetPiece.IsOpen) _shell.CloseTopModal();
             _step = s;
             _forced = _assist = _playerPaused = _pausedByGame = _resting = false;
             _recovered = _holeTaps = _errors = 0;
@@ -317,6 +349,7 @@ namespace DeviceForge.Client.Tutorial
             _ensuredAt = _playAt = -10;
             _awaySince = 0;
             LessonTargets.Clear();
+            LessonTargets.Free = !s.Lock;
             _ui.Progress(_index, _steps.Length);
             if (s.Enter != null) Try(() => s.Enter(_c));
             Reenter();
@@ -384,7 +417,7 @@ namespace DeviceForge.Client.Tutorial
             else if (s.Targets == null)
             {
                 _ui.Light.Blocking = s.Lock && _c.T < 40;   // a wait blocks taps, but never for good
-                _ui.Light.Dark(false);
+                if (s.Show == null) _ui.Light.Dark(false); else Look(s);
                 _shown = true;
             }
             else Aim(s, now);
@@ -401,6 +434,19 @@ namespace DeviceForge.Client.Tutorial
             if (!_assist && !s.Lock && s.Clock == LessonClock.Stopped && s.Targets != null && idle > 45) Assist(s, null);
             _ui.Tick(dt, s.Lock);
             _fresh = false;
+        }
+
+        private static readonly List<Rect> NoRects = new List<Rect>();
+
+        /// <summary>A wait with something to look at: that is lit, without a ring, and takes no touches.</summary>
+        private static void Look(LessonStep s)
+        {
+            _showRects.Clear();
+            string[] show = null;
+            Try(() => show = s.Show(_c));
+            LessonTargets.Hit h;
+            if (show != null) foreach (var n in show) if (LessonTargets.Find(_shell, n, out h)) _showRects.Add(_ui.Local(h.World));
+            if (_showRects.Count > 0) _ui.Light.Light(NoRects, s.Dim, false, _fresh, _showRects); else _ui.Light.Dark(false);
         }
 
         /// <summary>Lights the step's targets; recovers when none can be found.</summary>
@@ -498,7 +544,9 @@ namespace DeviceForge.Client.Tutorial
                 pose = say ? "pip_point" : "";
             }
             _ui.Pip.Say(s.Id, line, pose);
-            if (_assist) _ui.Pip.Help(s.Act != null ? s.ActLabel : "Next", DoIt);   // a new line takes the button away
+            // a new line takes the button away
+            if (s.Leave.Length > 0) _ui.Pip.Help(s.Leave, DoIt);
+            else if (_assist) _ui.Pip.Help(s.Act != null ? s.ActLabel : "Next", DoIt);
         }
 
         /// <summary>Pip offers to do the step himself, with the game's own verb.</summary>
@@ -526,7 +574,7 @@ namespace DeviceForge.Client.Tutorial
             float now = Time.unscaledTime;
             _c.Bind(_game);
             LessonStore.Mark(PassKey(s));
-            if (done && s.Exit != null) Try(() => s.Exit(_c));
+            if (s.Exit != null) Try(() => s.Exit(_c));   // also when the step was given up: the game must know it is behind the player
             _last = s;
             _step = null;
             if (done && !s.Quiet && (s.Targets != null || s.On == LessonPlace.Card))

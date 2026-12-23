@@ -31,6 +31,10 @@ namespace DeviceForge.Client.SetPieces
             });
         }
 
+        /// <summary>The card of that critic is face up on the stage that is open now (the lesson lights the next one).</summary>
+        public static bool IsTurned(int card) { return SetPiece.IsOpen && _turned != null && _turned.Contains(card); }
+        private static HashSet<int> _turned;
+
         // the rating's terms (Q V F M I C Hy) as pictures and as words
         private static readonly string[] TermPics = { "icons/stat_score", "icons/stat_price", "icons/state_bad", "icons/state_lock", "icons/state_new", "icons/calendar", "icons/news" };
 
@@ -198,6 +202,7 @@ namespace DeviceForge.Client.SetPieces
         {
             bool relay = st.Relaying, lesson = Lesson.Active;
             st.BeginPhase("review", 3);
+            _turned = turned;
             var f = ReviewFacts.For(g, p);
             st.Clear();
             if (f == null) { st.Done(); st.Close(); return; }

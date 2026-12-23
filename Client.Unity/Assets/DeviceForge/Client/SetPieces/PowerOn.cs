@@ -26,6 +26,10 @@ namespace DeviceForge.Client.SetPieces
             };
         }
 
+        /// <summary>The power key of the phone on screen has been pressed.</summary>
+        public static bool Switched { get { return SetPiece.IsOpen && _now != null && _now.On; } }
+        private static State _now;
+
         private sealed class State
         {
             public readonly ChimeDraft Chime = new ChimeDraft();
@@ -55,6 +59,7 @@ namespace DeviceForge.Client.SetPieces
         private static void Build(SetPieceStage st, Game g, Product p, State state)
         {
             bool relay = st.Relaying;
+            _now = state;
             st.BeginPhase("poweron", 3);
             st.Relayout = () => Build(st, g, p, state);
             bool lesson = Lesson.Active, first = IsFirst(g, p);
@@ -255,6 +260,7 @@ namespace DeviceForge.Client.SetPieces
                 {
                     if (prev != null && onBeat != null) prev.PowerBeat -= onBeat;
                     SetPiece.RestorePreview();
+                    if (_now == state) _now = null;
                 };
             }
             st.OnSkip = endState;
