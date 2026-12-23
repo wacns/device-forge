@@ -226,7 +226,6 @@ namespace DeviceForge.Client.Lab
                 Kit.Bob(disc);
             }
             t.RegisterCallback<GeometryChangedEvent>(CentreTag);
-            ArrangeSpot(i);
         }
 
         /// <summary>A tag knows its size only after layout: keep its centre on its point and all of it inside the view.</summary>
@@ -234,7 +233,7 @@ namespace DeviceForge.Client.Lab
         {
             // moving a tag can change its size by a pixel (rounding), and that must not move it again: an endless layout loop
             if ((e.newRect.size - e.oldRect.size).sqrMagnitude < 4) return;
-            for (int i = 0; i < _hot.Length; i++) ArrangeSpot(i);
+            ArrangeSpots();
         }
 
         /// <summary>What needs the player, most urgent first: at most three bubbles, one per place.</summary>
@@ -251,7 +250,7 @@ namespace DeviceForge.Client.Lab
                 n++;
             }
             for (int i = 0; i < _hot.Length; i++) FillSpot(i, at[i]);
-            for (int i = 0; i < _hot.Length; i++) ArrangeSpot(i);
+            ArrangeSpots();
         }
 
         // ---------------------------------------------------------------- reading the game
@@ -427,7 +426,7 @@ namespace DeviceForge.Client.Lab
                 _pip.SetSize(s);
                 _pip.style.left = X(plan.Pip.x) - s / 2; _pip.style.top = Mathf.Min(Y(plan.Pip.y), _team.Top + 14) - s * 0.94f;
             }
-            for (int i = 0; i < _hot.Length; i++) ArrangeSpot(i);
+            ArrangeSpots();
         }
 
         private float X(float fx) { return _px + fx * _pw; }
@@ -438,19 +437,6 @@ namespace DeviceForge.Client.Lab
         {
             float w = e.style.width.value.value, h = e.style.height.value.value;
             e.style.left = x - w / 2; e.style.top = y - h * (1 - sink);
-        }
-
-        /// <summary>The visible part of a place, at least one full target. True: cropped to a sliver, neither seen nor hit (the rail still leads there).</summary>
-        private bool Span(int i, out float x0, out float x1, out float y0, out float y1)
-        {
-            var hit = Now.Places[i].Hit;
-            var r = contentRect;
-            x0 = Mathf.Max(0, X(hit.xMin)); x1 = Mathf.Min(r.width, X(hit.xMax)); y0 = Mathf.Max(0, Y(hit.yMin)); y1 = Mathf.Min(_team.Top > 0 ? _team.Top : r.height, Y(hit.yMax));
-            float min = Theme.T.MinTarget;
-            bool gone = x1 - x0 < min * 0.6f && _hot[i].Step == null;
-            if (x1 - x0 < min) { if (x0 <= 0) x1 = x0 + min; else x0 = x1 - min; }
-            if (y1 - y0 < min) y0 = Mathf.Max(0, y1 - min);
-            return gone;
         }
 
         private static Vector2 TagSize(Spot s)
@@ -466,36 +452,62 @@ namespace DeviceForge.Client.Lab
             return Mathf.Clamp(Y(Now.Places[i].Tag.y) - h / 2, 6, Mathf.Max(6, low - h));
         }
 
-        private void ArrangeSpot(int i)
+        /// <summary>
+        /// Gives every place its tap area: the visible part of it over the heads, at least one full target, with its bubble inside.
+        /// Two areas never share a point: the one with more to spare gives way, and when none has, the one without news is left
+        /// out (the rail still leads there). The same for a place that is cropped to a sliver.
+        /// </summary>
+        private void ArrangeSpots()
         {
             var r = contentRect;
-            if (_facility < 1 || _pw < 2 || float.IsNaN(r.width)) return;
-            var s = _hot[i];
-            var pl = Now.Places[i];
-            float x0, x1, y0, y1;
-            float min = Theme.T.MinTarget;
-            bool gone = Span(i, out x0, out x1, out y0, out y1);
-            s.Area.style.display = gone ? DisplayStyle.None : DisplayStyle.Flex;
-            // a neighbour at the cropped right edge was widened to a full target: give it that room
-            for (int j = 0; j < _hot.Length; j++)
+            if (_facility < 1 || _pw < 2 || float.IsNaN(r.width) || r.width < 2) return;
+            float min = Theme.T.MinTarget, low = _team.Top > 0 ? _team.Top : r.height;
+            int n = _hot.Length;
+            var at = new Rect[n];
+            var on = new bool[n];
+            for (int i = 0; i < n; i++)
             {
-                float a0, a1, b0, b1;
-                if (j == i || Span(j, out a0, out a1, out b0, out b1) || b1 <= y0 || b0 >= y1) continue;
-                if (a0 > x0 + min && a0 < x1 && a1 > x1) x1 = a0;
+                var hit = Now.Places[i].Hit;
+                bool news = _hot[i].Step != null;
+                float x0 = Mathf.Max(0, X(hit.xMin)), x1 = Mathf.Min(r.width, X(hit.xMax)), y0 = Mathf.Max(0, Y(hit.yMin)), y1 = Mathf.Min(low, Y(hit.yMax));
+                on[i] = news || x1 - x0 >= min * 0.6f;
+                if (x1 - x0 < min) { if (x0 <= 0) x1 = x0 + min; else x0 = x1 - min; }
+                if (news) y0 = Mathf.Min(y0, TagTop(i));   // a bubble is tapped where it is seen
+                if (y1 - y0 < min) y0 = Mathf.Max(0, y1 - min);
+                if (y1 - y0 < min) y1 = y0 + min;
+                at[i] = Rect.MinMaxRect(x0, y0, x1, y1);
             }
-            // a bubble that had to move up over the heads takes that part from the place above it
-            for (int j = 0; j < _hot.Length; j++)
+            for (int i = 0; i < n; i++)
+                for (int j = i + 1; j < n; j++)
+                {
+                    if (!on[i] || !on[j] || !at[i].Overlaps(at[j])) continue;
+                    bool upright = Mathf.Min(at[i].yMax, at[j].yMax) - Mathf.Max(at[i].yMin, at[j].yMin) < Mathf.Min(at[i].xMax, at[j].xMax) - Mathf.Max(at[i].xMin, at[j].xMin);
+                    if (Part(ref at[i], ref at[j], upright, min) || Part(ref at[i], ref at[j], !upright, min)) continue;
+                    on[_hot[i].Step == null ? i : j] = false;
+                }
+            for (int i = 0; i < n; i++)
             {
-                float a0, a1, b0, b1;
-                if (j == i || _hot[j].Step == null || Span(j, out a0, out a1, out b0, out b1) || a1 <= x0 || a0 >= x1) continue;
-                float top = TagTop(j);
-                if (top < y1 && b0 >= y0 + min) y1 = Mathf.Max(y0 + min, top);
+                var s = _hot[i];
+                s.Area.style.display = on[i] ? DisplayStyle.Flex : DisplayStyle.None;
+                s.Area.style.left = at[i].x; s.Area.style.top = at[i].y; s.Area.style.width = at[i].width; s.Area.style.height = at[i].height;
+                float w = TagSize(s).x;
+                s.Tag.style.left = Mathf.Clamp(X(Now.Places[i].Tag.x) - w / 2, 8, Mathf.Max(8, r.width - w - 8)) - at[i].x;
+                s.Tag.style.top = TagTop(i) - at[i].y;
             }
-            float w = TagSize(s).x, h = TagSize(s).y;
-            float tx = Mathf.Clamp(X(pl.Tag.x) - w / 2, 8, Mathf.Max(8, r.width - w - 8)), ty = TagTop(i);
-            if (s.Step != null) y0 = Mathf.Min(y0, ty);   // a bubble is tapped where it is seen
-            s.Area.style.left = x0; s.Area.style.top = y0; s.Area.style.width = x1 - x0; s.Area.style.height = y1 - y0;
-            s.Tag.style.left = tx - x0; s.Tag.style.top = ty - y0;
+        }
+
+        /// <summary>Moves the border between two areas along one axis until they only touch. False when one would get too small.</summary>
+        private static bool Part(ref Rect a, ref Rect b, bool upright, float min)
+        {
+            bool first = upright ? a.center.y <= b.center.y : a.center.x <= b.center.x;
+            Rect p = first ? a : b, q = first ? b : a;   // p before q
+            float from = upright ? p.yMin : p.xMin, pEnd = upright ? p.yMax : p.xMax, qStart = upright ? q.yMin : q.xMin, to = upright ? q.yMax : q.xMax;
+            float least = from + min, most = to - min;
+            if (least > most) return false;
+            float cut = Mathf.Clamp((pEnd - from) > (to - qStart) ? qStart : pEnd, least, most);
+            if (upright) { p.yMax = Mathf.Min(p.yMax, cut); q.yMin = Mathf.Max(q.yMin, cut); } else { p.xMax = Mathf.Min(p.xMax, cut); q.xMin = Mathf.Max(q.xMin, cut); }
+            if (first) { a = p; b = q; } else { a = q; b = p; }
+            return true;
         }
 
         // ---------------------------------------------------------------- tips (long press, or hover with a mouse)

@@ -1,5 +1,5 @@
 using DeviceForge.Client.App;
-using DeviceForge.Client.UI;
+using DeviceForge.Client.Tutorial;
 using DeviceForge.Core;
 
 namespace DeviceForge.Client.Lab
@@ -17,13 +17,27 @@ namespace DeviceForge.Client.Lab
             if (g == null) return;
             var asks = g.RestQuestion;
             if (g.TalentChoices(id).Length > 0) Talent(shell, id);
-            else if (asks != null && asks.Id == id && Flows.OpenRest != null) Flows.OpenRest(shell);
+            else if (asks != null && asks.Id == id && Flows.OpenRest != null) Rest(shell);
             else Card(shell, id);
         }
 
-        public static void Card(Shell shell, int id) { if (Flows.OpenPerson != null) Flows.OpenPerson(shell, id); else Team(shell); }
+        public static void Card(Shell shell, int id)
+        {
+            if (Flows.OpenPerson == null) { Team(shell); return; }
+            Intro.Show("i_person");
+            Flows.OpenPerson(shell, id);
+        }
+
+
         public static void Talent(Shell shell, int id) { if (Flows.OpenTalent != null) Flows.OpenTalent(shell, id); else Team(shell); }
-        public static void Rest(Shell shell) { if (Flows.OpenRest != null) Flows.OpenRest(shell); else Team(shell); }
+        public static void Rest(Shell shell)
+        {
+            if (Flows.OpenRest == null) { Team(shell); return; }
+            Intro.Show("i_rest");
+            Flows.OpenRest(shell);
+        }
+
+
         public static void Door(Shell shell) { if (Flows.OpenDoor != null) Flows.OpenDoor(shell); else Team(shell); }
         public static void Building(Shell shell) { shell.Show(ScreenId.Company); }
         public static void Team(Shell shell) { shell.Show(ScreenId.Company); }
