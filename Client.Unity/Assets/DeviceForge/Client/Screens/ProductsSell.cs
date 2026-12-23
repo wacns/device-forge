@@ -48,6 +48,31 @@ namespace DeviceForge.Client.Screens
         /// <summary>A date a player can read. The first rival phones went on sale before the game's calendar begins.</summary>
         public static string When(int week) { return week < 0 ? "before " + Defs.StartYear : Game.DateString(week); }
 
+        /// <summary>The drawer of a line (Stronger, Leaner, breakthrough) over whatever is open. The game waits behind it.</summary>
+        public static void OpenLine(Shell shell, LineId line) { if (Flows.OpenLine != null) Flows.OpenLine(shell, line); else { while (shell.ModalOpen) shell.CloseTopModal(); shell.Go(ScreenId.Research); } }
+
+        public static void OpenExtras(Shell shell) { if (Flows.OpenExtras != null) Flows.OpenExtras(shell); else { while (shell.ModalOpen) shell.CloseTopModal(); shell.Go(ScreenId.Research); } }
+
+        /// <summary>A review that counts. Files of 0.2.0 kept an empty one on phones that were not launched yet.</summary>
+        public static bool Reviewed(Product p) { return p != null && p.Review != null && (p.Owner >= 0 || p.LaunchWeek >= 0); }
+
+        /// <summary>A generation as a buyer would say it: "Quill chip", "Peep 1 camera".</summary>
+        public static string GenName(LineId line, int gen)
+        {
+            var d = Lines.Gen(line, gen);
+            if (d == null) return "";
+            switch (line)
+            {
+                case LineId.Chip: return d.Name + " chip";
+                case LineId.Memory: case LineId.Storage: return d.Number + " " + Lines.Line(line).Name.ToLowerInvariant();
+                case LineId.Screen: return d.Name.EndsWith("Glass", StringComparison.Ordinal) ? d.Name : d.Name + " screen";
+                case LineId.Camera: return d.Name + " camera";
+                case LineId.Battery: return d.Name + " battery";
+                case LineId.Network: return d.Name + " radio";
+                default: return d.Name;
+            }
+        }
+
         /// <summary>Any phone on sale, as it was really built: a rival's touch phone looks like one. Its maker's toy phone stands in when there is no design.</summary>
         public static VisualElement PhoneOf(Product p, float h)
         {
@@ -470,27 +495,29 @@ namespace DeviceForge.Client.Screens
     /// <summary>Advertising as four pictures (none, flyers, posters, billboards), a stepper for exact sums and the reach it buys.</summary>
     public sealed class SellAdsBoard : VisualElement
     {
-        private static readonly double[] Steps = { 0, 4000, 12000, 24000 };
+        private static readonly double[] Pictures = { 0, 4000, 12000, 24000 };   // the sums ArtKeys.Ads knows
         private static readonly string[] Names = { "None", "Flyers", "Posters", "Billboards" };
         private readonly List<Kit.PicCard> _cards = new List<Kit.PicCard>();
         private readonly Kit.Stepper _stepper;
         private readonly Kit.PicProgress _reach;
         private readonly double _demand;
         private readonly Action<double> _set;
+        private readonly int _band, _week;
         private double _v;
 
-        private static int Index(double v) { return v <= 0 ? 0 : v <= 5000 ? 1 : v <= 20000 ? 2 : 3; }
+        /// <summary>The picture of a weekly sum in a band: a mouse, flyers, posters or a billboard.</summary>
+        public static string Pic(double perWeek, int band, int week) { return ArtKeys.Ads(Pictures[SellAds.Campaign(perWeek, band, week)]); }
 
         public SellAdsBoard(double perWeek, int band, int week, Action<double> set)
         {
-            _v = perWeek; _set = set;
+            _v = perWeek; _set = set; _band = band; _week = week;
             _demand = ProductsMath.Demand(band, week);
             var t = Theme.T;
             var row = SellUi.Flex(true, Align.Stretch);
-            for (int i = 0; i < Steps.Length; i++)
+            for (int i = 0; i < Names.Length; i++)
             {
-                double s = Steps[i];
-                var c = new Kit.PicCard(ArtKeys.Ads(s), Names[i], s > 0 ? Game.Money(s) + " a week" : "Free", () => Set(s));
+                double s = SellAds.Cost(i, band, week);
+                var c = new Kit.PicCard(ArtKeys.Ads(Pictures[i]), Names[i], s > 0 ? Game.Money(s) + " a week" : "Free", () => Set(s));
                 c.name = "ads-" + i;
                 c.style.flexGrow = 1; c.style.flexBasis = 0; c.style.minWidth = 0;
                 if (i > 0) c.style.marginLeft = t.Gap;
@@ -502,7 +529,9 @@ namespace DeviceForge.Client.Screens
             well.style.marginTop = t.Gap;
             well.style.flexDirection = FlexDirection.Row;
             well.style.alignItems = Align.Center;
-            _stepper = new Kit.Stepper((float)perWeek, 0, 100000, 500, v => Game.Money(v), v => Set(Math.Round(v / 500) * 500), 0, Layout.Compact ? 80 : 100);
+            float most = (float)SellAds.Most(band, week), step = most > 100_000 ? 5000 : 500;
+            _stepper = new Kit.Stepper((float)perWeek, 0, Mathf.Max(most, (float)perWeek), step, v => Game.Money(v), v => Set(Math.Round(v / 500) * 500), 0, Layout.Compact ? 80 : 100);
+            _stepper.name = "ads-stepper";
             well.Add(_stepper);
             _reach = new Kit.PicProgress("icons/stat_reach", Theme.Teal, "");
             _reach.style.flexGrow = 1; _reach.style.marginLeft = t.Gap;
@@ -525,7 +554,7 @@ namespace DeviceForge.Client.Screens
         private void Paint()
         {
             _stepper.SetValueWithoutNotify((float)_v);
-            for (int i = 0; i < _cards.Count; i++) _cards[i].Selected = i == Index(_v);
+            for (int i = 0; i < _cards.Count; i++) _cards[i].Selected = i == SellAds.Campaign(_v, _band, _week);
             double p = ProductsMath.PMkt(_v, _demand);
             _reach.Set((float)(p / 0.04), "+" + ProductsMath.Pct(p, "0.0") + " a week");
         }

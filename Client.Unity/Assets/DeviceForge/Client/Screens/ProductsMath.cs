@@ -188,9 +188,64 @@ namespace DeviceForge.Client.Screens
         /// <summary>The rating estimate for a product at a price: the stored commit estimate, or the focus group now.</summary>
         public static KeyValuePair<double, double> Estimate(Game g, Product p, double price)
         {
-            if (p.Review != null) return new KeyValuePair<double, double>(p.Review.R, 0);
+            if (SellUi.Reviewed(p)) return new KeyValuePair<double, double>(p.Review.R, 0);
             if (p.LaunchCommitted) return new KeyValuePair<double, double>(p.EstMid, p.EstWidth);
             return SteadyFocus(g, p.Design, price, Anchor(p), Focus(g, p.Id));
+        }
+    }
+
+    /// <summary>
+    /// What advertising costs in a market of a size. A flyer campaign that reached half of the first garage's buyers is a drop in
+    /// the ocean twenty years later, so the three campaigns grow with the number of buyers; in the first years they are the sums of 0.2.0.
+    /// </summary>
+    public static class SellAds
+    {
+        private static readonly double[] First = { 0, 4000, 12000, 24000 }, Reach = { 0, 0.2, 0.6, 1.2 };   // dollars a week; dollars a buyer
+
+        private static double Round(double v)
+        {
+            double step = v < 20_000 ? 500 : v < 100_000 ? 1000 : 5000;
+            return Math.Round(v / step) * step;
+        }
+
+        /// <summary>What a campaign costs a week: 0 none, 1 flyers, 2 posters, 3 billboards.</summary>
+        public static double Cost(int campaign, int band, int week)
+        {
+            int i = Math.Max(0, Math.Min(3, campaign));
+            // the buyers of a normal week, so that a price does not jump with the season
+            double buyers = Market.Demand((Band)band, week) / Market.Season(Market.WeekOfYear(week));
+            return Math.Max(First[i], Round(Reach[i] * buyers));
+        }
+
+        /// <summary>Which campaign a weekly sum is.</summary>
+        public static int Campaign(double perWeek, int band, int week)
+        {
+            if (perWeek <= 0) return 0;
+            return perWeek <= Cost(1, band, week) * 1.25 ? 1 : perWeek <= Cost(2, band, week) * 1.67 ? 2 : 3;
+        }
+
+        /// <summary>The sum past which nothing more is gained.</summary>
+        public static double Most(int band, int week) { return Math.Max(100_000, Cost(3, band, week) * 2.5); }
+    }
+
+    /// <summary>
+    /// Batch sizes for a company of a size: 2,000 boxes in the garage, hundreds of thousands on the campus. Steps are round
+    /// numbers about a twentieth of the usual order.
+    /// </summary>
+    public static class SellBatch
+    {
+        public static int Step(double usual)
+        {
+            int[] steps = { 1000, 2000, 5000, 10_000, 20_000, 50_000 };
+            foreach (int s in steps) if (usual <= s * 24) return s;
+            return 100_000;
+        }
+
+        public static int Most(Game g, double usual) { return (int)Math.Max(60_000, Math.Max(g.Facility.FreeCapacity * 8.0, usual * 4)); }
+
+        public static int Snap(double units, int step, int most)
+        {
+            return (int)Math.Max(Defs.MinBatch, Math.Min(most, Math.Round(units / step) * step));
         }
     }
 

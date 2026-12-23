@@ -75,7 +75,7 @@ namespace DeviceForge.Client.Screens
                 new[] { "No corner was cut that you will notice: every axis meets the median.",
                         "Nothing was skimped to hit the price." },
                 new[] { "No weak spot turned up all week: every axis clears the {band} median.",
-                        "Screen, battery, keys, signal: nothing let us down." },
+                        "Screen, battery, sound, signal: nothing let us down." },
             },
             ["F-"] = new[]
             {
@@ -275,7 +275,7 @@ namespace DeviceForge.Client.Screens
             {
                 case "Q-": case "F-": l.Bad = f.WorstK >= 0 && f.WorstR < 1 ? AxisPoor[f.WorstK] : "Others do more."; l.BadPic = worst; break;
                 case "V-": l.Bad = "Too expensive."; l.BadPic = "icons/stat_price"; break;
-                case "M-": l.Bad = f.Missing.Count > 0 ? "No " + f.Missing[0].ToLowerInvariant() + "?" : "Something is missing."; l.BadPic = "icons/goal"; break;
+                case "M-": l.Bad = f.Missing.Count > 0 ? "No " + SellMust.Say(f.Missing[0], false) + "?" : "Something is missing."; l.BadPic = "icons/goal"; break;
                 case "Ccool-": l.Bad = "Again, so soon?"; l.BadPic = "icons/stat_time"; break;
                 case "Cexp-": l.Bad = "We expected more."; l.BadPic = "icons/fx_reputation"; break;
                 case "Cobs-": l.Bad = "Old parts inside."; l.BadPic = "icons/stat_time"; break;
@@ -395,8 +395,8 @@ namespace DeviceForge.Client.Screens
                     double d = Math.Abs(rv.ValueX - 1) * 100;
                     return d >= 1 ? d.ToString("0") + "%" : null;
                 }
-                case "missing": return f.Missing.Count > 0 ? Article(f.Missing[0].ToLowerInvariant()) : null;
-                case "missingbare": return f.Missing.Count > 0 ? f.Missing[0].ToLowerInvariant() : null;
+                case "missing": return f.Missing.Count > 0 ? SellMust.Say(f.Missing[0], true) : null;
+                case "missingbare": return f.Missing.Count > 0 ? SellMust.Say(f.Missing[0], false) : null;
                 case "rivalbettervalue":
                 case "rivalworsevalue":
                 {
@@ -447,13 +447,6 @@ namespace DeviceForge.Client.Screens
         {
             string owner = f.G.OwnerName(q.Owner);
             return q.Name.StartsWith(owner, StringComparison.OrdinalIgnoreCase) ? q.Name : owner + " " + q.Name;
-        }
-
-        private static string Article(string noun)
-        {
-            if (noun.Length == 0) return noun;
-            if (char.IsDigit(noun[0])) return noun;
-            return ("aeiou".IndexOf(noun[0]) >= 0 ? "an " : "a ") + noun;
         }
     }
 }

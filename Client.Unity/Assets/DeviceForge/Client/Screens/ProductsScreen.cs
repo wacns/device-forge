@@ -21,13 +21,13 @@ namespace DeviceForge.Client.Screens
         /// <summary>True while the screen uses its Compact frame (phones, and Regular below 1000 x 600).</summary>
         internal static bool CompactFrame { get; private set; }
 
-        private VisualElement _root, _main, _side, _more, _empty, _new;
+        private VisualElement _root, _main, _side, _more, _specs, _empty, _new;
         private ScrollView _sideScroll;
         private readonly Dictionary<int, ProductTile> _tiles = new Dictionary<int, ProductTile>();
         private ProductCard _card;
         private string _order;
         private string _badge;
-        private string _moreKey;
+        private string _moreKey, _specsKey;
         private Game _game;
 
         // the side column's order: what needs the player first
@@ -51,7 +51,7 @@ namespace DeviceForge.Client.Screens
         {
             Current = this;
             _root = root;
-            _tiles.Clear(); _card = null; _order = null; _moreKey = null; _game = null;
+            _tiles.Clear(); _card = null; _order = null; _moreKey = null; _specsKey = null; _game = null;
             var area = Shell.ContentSize;
             CompactFrame = Layout.UseCompactFrame(area);
             var t = Theme.T;
@@ -68,6 +68,8 @@ namespace DeviceForge.Client.Screens
             _main = scroll;
             root.Add(scroll);
             _more = new VisualElement();
+            _specs = new VisualElement();
+            _specs.style.marginTop = t.Gap;
 
             _sideScroll = Kit.Scroll();
             _sideScroll.style.flexGrow = 0; _sideScroll.style.flexShrink = 0;
@@ -147,11 +149,23 @@ namespace DeviceForge.Client.Screens
                 _main.Add(_card.Root);
                 _more.Clear(); _moreKey = null;
                 _main.Add(_more);
+                _specs.Clear(); _specsKey = null;
+                _main.Add(_specs);
                 if (animate) Tween.PopIn(_card.Root, 0.18f);
             }
             _card.Sync();
             // room below the card: its history (on a phone it is behind the "?")
             if (CompactFrame) return;
+            // the specs change with the shop, not with the week: once a quarter, so that a choice made there stays
+            string specs = p.Id + "|" + G.S.Week / 13 + "|" + p.Stage;
+            if (specs != _specsKey)
+            {
+                _specsKey = specs;
+                _specs.Clear();
+                var card = Kit.Card(16);
+                card.Add(ProductDetail.Inside(Shell, G, p, Shell.ContentSize.x - _sideScroll.style.width.value.value - 2 * Theme.T.Pad - 32));
+                _specs.Add(card);
+            }
             string key = p.Id + "|" + G.S.Week + "|" + p.Stage + "|" + p.Price;
             if (key == _moreKey) return;
             bool first = _moreKey == null;

@@ -32,14 +32,17 @@ namespace DeviceForge.Client.Screens
         public Product MedianProduct;         // the product whose score per dollar is nearest the band median
         public readonly List<string> Missing = new List<string>();
         public readonly List<int> MissingSince = new List<int>();
-        public string FirstTier;              // e.g. "Link-2 radio"
+        public string FirstTier;              // e.g. "Link-2 radio", "Peep camera"
         public double WeeksSinceSameBand = -1;
         public double AvgLastRatings;
         public string OwnerName;
 
+        /// <summary>The parts whose first use anywhere counts (docs/DEPTH.md 6).</summary>
+        private static readonly LineId[] FirstLines = { LineId.Chip, LineId.Screen, LineId.Camera, LineId.Battery, LineId.Network };
+
         public static ReviewFacts For(Game g, Product p)
         {
-            if (g == null || p == null || p.Review == null) return null;
+            if (g == null || !SellUi.Reviewed(p)) return null;
             var f = new ReviewFacts { G = g, P = p, Rv = p.Review };
             var rv = p.Review;
             f.Band = (Band)Math.Max(0, Math.Min(2, p.Band));
@@ -90,13 +93,14 @@ namespace DeviceForge.Client.Screens
                 if (gap < vGap) { vGap = gap; f.MedianProduct = q; }
             }
 
-            // the newest tier the design uses (for innovation lines)
-            int bestTier = 1;
-            foreach (var t in new[] { TrackId.Silicon, TrackId.Radio, TrackId.Display, TrackId.Cells })
+            // the newest generation in it, for the lines about a "first ever"
+            int newest = -1;
+            foreach (var line in FirstLines)
             {
-                int tier = t == TrackId.Silicon ? p.Design.SocTier : t == TrackId.Radio ? p.Design.RadioTier : t == TrackId.Display ? p.Design.DisplayTier : p.Design.CellsTier;
-                var td = Defs.Tier(t, tier);
-                if (td != null && tier > 1 && tier >= bestTier) { bestTier = tier; f.FirstTier = t == TrackId.Silicon ? td.Name + " chip" : ResearchModel.PlainName(t, tier).ToLowerInvariant() + (t == TrackId.Cells && tier > 2 ? " battery" : ""); }
+                var d = Lines.Gen(line, Game.UsedGen(p.Design, line));
+                if (d == null || d.Gen <= (line == LineId.Camera ? 0 : 1) || d.Week <= newest) continue;
+                newest = d.Week;
+                f.FirstTier = SellUi.GenName(line, d.Gen);
             }
 
             if (rv.Cooldown < 0) f.WeeksSinceSameBand = Math.Round(26 * (1 + rv.Cooldown / 0.75));
@@ -178,7 +182,7 @@ namespace DeviceForge.Client.Screens
                 }
                 case 3:
                     if (rv.M >= 0) return "Every " + BandName + " must-have for " + Year + " is there: 0.0";
-                    if (Missing.Count > 0) return "No " + Missing[0].ToLowerInvariant() + " (expected in " + BandName + " since " + MissingSince[0] + "): \u22120.6" + (Missing.Count > 1 ? ", and " + (Missing.Count - 1) + " more" : "");
+                    if (Missing.Count > 0) return "No " + SellMust.Say(Missing[0], false) + " (expected in " + BandName + " since " + MissingSince[0] + "): \u22120.6" + (Missing.Count > 1 ? ", and " + (Missing.Count - 1) + " more" : "");
                     return "Missing must-haves: " + Sg(rv.M);
                 case 4:
                     if (rv.FirstEver > 0) return "First " + (FirstTier ?? "new tier") + " on sale anywhere: +0.5";
@@ -252,7 +256,7 @@ namespace DeviceForge.Client.Screens
                         if (rv.R_k[k] < 1) sb.Append("\n").Append(Defs.AxisNames[k]).Append(" at ").Append(Pct(rv.R_k[k])).Append(", weight ").Append(Pct(Omega[k])).Append(": ").Append(Sg(-4.0 * Omega[k] * (1 - rv.R_k[k])));
                     break;
                 case 3:
-                    for (int i = 0; i < Missing.Count; i++) sb.Append("\nNo ").Append(Missing[i].ToLowerInvariant()).Append(" (").Append(BandName).Append(" since ").Append(MissingSince[i]).Append("): \u22120.6");
+                    for (int i = 0; i < Missing.Count; i++) sb.Append("\nNo ").Append(SellMust.Say(Missing[i], false)).Append(" (").Append(BandName).Append(" since ").Append(MissingSince[i]).Append("): \u22120.6");
                     sb.Append("\n\u22120.6 for each missing must-have, at most \u22121.8.");
                     break;
                 case 4:
@@ -283,7 +287,12 @@ namespace DeviceForge.Client.Screens
             public string Why;        // hover text
             public double NewR, Delta, Dollars;
             public double Score;      // rank: rating gain per dollar
-            public bool NeedsResearch;        // a tier the company has not researched yet
+            public bool NeedsResearch;        // a generation or an extra the company does not own yet
+            /// <summary>What to invent for it: the line's drawer (or the Extras one) sells it.</summary>
+            public LineId? Line;
+            public int Extra = -1;
+            /// <summary>It can be made today, but by hand on the bench: a new shape, an extra to place.</summary>
+            public bool ByHand;
             /// <summary>Makes this change on a copy of the phone (null for price and timing rows, which are not bench changes).</summary>
             public Action<Design> Apply;
             internal string Family;           // rows of one family are steps of the same idea: only the best is listed
@@ -313,7 +322,7 @@ namespace DeviceForge.Client.Screens
             // 1. lower prices
             double reff = Market.Ref(Band, Year);
             var prices = new List<double>();
-            foreach (double cut in new[] { 10.0, 20.0, 30.0, 50.0 })
+            foreach (double cut in new[] { 0.07 * P.Price, 0.135 * P.Price, 0.2 * P.Price, 0.335 * P.Price })
             {
                 double np = Math.Round((P.Price - cut) / 10.0) * 10 - 1;
                 if (np >= 19 && np < P.Price - 4 && !prices.Contains(np)) prices.Add(np);
@@ -335,11 +344,11 @@ namespace DeviceForge.Client.Screens
                 });
             }
 
-            // 2. one tier up on a part track (only tiers that exist and are dated by now)
-            AddTier(list, b0, baseR, TrackId.Display, d => d.DisplayTier, (d, v) => d.DisplayTier = v);
-            AddTier(list, b0, baseR, TrackId.Silicon, d => d.SocTier, (d, v) => d.SocTier = v);
-            AddTier(list, b0, baseR, TrackId.Radio, d => d.RadioTier, (d, v) => d.RadioTier = v);
-            AddTier(list, b0, baseR, TrackId.Cells, d => d.CellsTier, (d, v) => d.CellsTier = v);
+            // 2. a newer generation of each line: the newest one owned, else the next one to invent
+            for (int i = 0; i < Lines.Count; i++) AddGen(list, b0, baseR, (LineId)i);
+
+            // 2b. what shops expect and it does not have: 0.6 each, whatever the reviewers think of the rest
+            foreach (var name in Missing) AddMissing(list, SellMust.Find(name));
 
             // 3. full clock speed
             if (P.Design.Clock < Defs.MaxClock - 0.01) AddDesign(list, b0, baseR, d => d.Clock = Defs.MaxClock, "Clock at 100%", "The chip run at full clock: more speed, more heat and power use.", "clock", false, "Full speed", "parts/clock_fast");
@@ -355,14 +364,15 @@ namespace DeviceForge.Client.Screens
 
             // 5. a slightly bigger body: small steps only, so it never teaches "stretch to the maximum"
             string from = P.Design.T.ToString("0.#") + " mm";
-            foreach (double step in new[] { 2.0, 4.0 })
+            bool glass = DeviceForge.Core.Bench.Glass(P.Design.Input);
+            foreach (double step in glass ? new[] { 0.5, 1.0 } : new[] { 2.0, 4.0 })
             {
                 double nt = P.Design.T + step;
                 AddDesign(list, b0, baseR, d => d.T = nt, nt.ToString("0.#") + " mm thick", "A deeper battery behind the same board, up from " + from + ". More battery life; it feels less slim.", "thick", false, "Thicker body", "parts/size_thick");
             }
             if (bigger)
             {
-                double nt = P.Design.T + 4;
+                double nt = P.Design.T + (glass ? 1 : 4);
                 AddDesign(list, b0, baseR, d => { d.Diagonal = nd; d.T = nt; }, "Screen " + nd.ToString("0.0") + "\" and " + nt.ToString("0.#") + " mm thick",
                     "The largest display that fits (up from " + P.Design.Diagonal.ToString("0.0") + "\"), with a deeper battery to feed it (up from " + from + ").", "thick", false, "Bigger all round", "parts/size_screen");
             }
@@ -386,7 +396,9 @@ namespace DeviceForge.Client.Screens
                 });
             }
 
-            foreach (var c in list) c.Score = c.Delta / Math.Max(1.0, c.Dollars);
+            // later phones cost hundreds: a few dollars there weigh as little as one did in 2000
+            double small = Year < 2003 ? 1 : 0.025 * P.Price;
+            foreach (var c in list) c.Score = c.Delta / Math.Max(small, c.Dollars);
             list.Sort((a, b) => a.Free != b.Free ? (a.Free ? -1 : 1) : b.Score.CompareTo(a.Score));
             for (int i = 0; i < list.Count; i++)
                 if (list[i].Family != null)
@@ -395,22 +407,74 @@ namespace DeviceForge.Client.Screens
             return list;
         }
 
-        private void AddTier(List<Counterfactual> list, BenchResult b0, double baseR, TrackId track, Func<Design, int> get, Action<Design, int> set)
+        /// <summary>Puts a generation into a copy of a design with the small upgrades the company has for it. The camera takes the room its lenses need.</summary>
+        private static void Put(Game g, Design d, LineId line, int gen)
         {
-            int cur = get(P.Design);
-            var td = Defs.Tier(track, cur + 1);
-            if (td == null || td.Year > G.Year) return;
-            bool researched = G.S.Tiers[(int)track] >= cur + 1;
-            string plain = ResearchModel.PlainName(track, cur + 1);
-            string label = plain + (researched ? "" : " (needs research)");
-            AddDesign(list, b0, baseR, d => set(d, cur + 1), label, "The next " + ResearchModel.PlainTrack(track).ToLowerInvariant() + ", " + td.Name + ": " + td.Effect + "." + (researched ? "" : " Not researched yet."), null, !researched, plain, DeviceForge.Client.UI.ArtKeys.Tier(track, cur + 1));
+            switch (line)
+            {
+                case LineId.Chip: d.SocTier = gen; break;
+                case LineId.Memory: d.MemoryTier = gen; break;
+                case LineId.Storage: d.StorageTier = gen; break;
+                case LineId.Screen: d.DisplayTier = gen; break;
+                case LineId.Camera: d.CameraTier = gen; break;
+                case LineId.Battery: d.CellsTier = gen; break;
+                case LineId.Network: d.RadioTier = gen; break;
+                case LineId.Software: d.SoftwareTier = gen; break;
+                default: d.BodyTier = gen; break;
+            }
+            int key = Game.TechKey(line, gen), i = (int)line;
+            d.Strong[i] = g.S.Tech.Strong[key]; d.Lean[i] = g.S.Tech.Lean[key]; d.Refine[i] = g.S.Tech.Refine[key];
+            if (line != LineId.Camera) return;
+            var old = d.Parts.Find(x => x.Kind == (int)PartKind.Camera);
+            int w, h;
+            DeviceForge.Core.Bench.Footprint(PartKind.Camera, d, g.S.MiniPicks, out w, out h);
+            if (old != null && (old.W == w && old.H == h || old.W == h && old.H == w)) return;
+            if (old != null) d.Parts.Remove(old);
+            DeviceForge.Core.Bench.FitPart(d, g.Tech(), PartKind.Camera);
+        }
+
+        private void AddGen(List<Counterfactual> list, BenchResult b0, double baseR, LineId line)
+        {
+            int cur = Game.UsedGen(P.Design, line), best = G.BestGen(line), to = best > cur ? best : cur + 1;
+            var gd = Lines.Gen(line, to);
+            if (gd == null || gd.Week > G.S.Week) return;
+            bool owned = best >= to;
+            var ld = Lines.Line(line);
+            string plain = SellUi.GenName(line, to);
+            int had = list.Count;
+            AddDesign(list, b0, baseR, d => Put(G, d, line, to), plain + (owned ? "" : " (to invent)"),
+                (owned ? "You own a newer " : "The next ") + ld.Name.ToLowerInvariant() + ": " + gd.Name + ", " + gd.Number + (string.IsNullOrEmpty(gd.News) ? "." : " (" + gd.News + ").") + (owned ? "" : " Your team has to invent it first."),
+                null, !owned, plain, gd.Picture);
+            if (list.Count > had) list[list.Count - 1].Line = line;
+        }
+
+        /// <summary>A card for something shops expect. A generation of a line is on the list already when it is one step away; the rest is not.</summary>
+        private void AddMissing(List<Counterfactual> list, Rating.MustHave m)
+        {
+            if (m == null) return;
+            if (m.Line.HasValue && m.Gen > 0 && m.Name != "Touch" && list.Exists(c => c.Line == m.Line && c.Delta >= 0.5)) return;
+            const double gain = 0.6;
+            var line = m.Line ?? LineId.Software;
+            bool owned = m.Extra >= 0 ? G.S.Tech.Extras.Contains(m.Extra)
+                : m.Name == "Touch" ? G.BestGen(LineId.Screen) >= 6 && G.BestGen(LineId.Body) >= 6
+                : m.Gen > 0 && G.BestGen(line) >= m.Gen;
+            if (m.Name == "Touch" && !owned && G.BestGen(LineId.Screen) >= 6) line = LineId.Body;
+            string what = SellMust.Say(m.Name, true);
+            list.Add(new Counterfactual
+            {
+                Label = "With " + what, Short = SellMust.Word(m.Name), Picture = SellMust.Pic(m),
+                Delta = gain, NewR = Rating.Clamp(Rv.R + gain, 1, 10), Dollars = 0,
+                Detail = Kit_Signed(gain) + ", because shops expect it since " + m.Year,
+                Why = BandName + " buyers expect " + what + ". Every one that is missing costs 0.6." + (owned ? " You own what it takes: put it into your next phone." : " Your team has to invent it first."),
+                Line = line, Extra = m.Extra, NeedsResearch = !owned, ByHand = owned,
+            });
         }
 
         private void AddDesign(List<Counterfactual> list, BenchResult b0, double baseR, Action<Design> change, string label, string why, string family = null, bool needsResearch = false, string brief = null, string picture = null)
         {
             var d = P.Design.Clone();
             change(d);
-            if (d.Parts.Count != P.Design.Parts.Count) return;   // auto-arrange had to leave a part off
+            if (d.Parts.Count < P.Design.Parts.Count) return;   // auto-arrange had to leave a part off
             BenchResult b;
             try { b = G.Evaluate(d); } catch { return; }
             if (b == null || !b.Legal) return;

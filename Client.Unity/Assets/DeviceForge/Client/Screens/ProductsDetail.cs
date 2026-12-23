@@ -14,15 +14,83 @@ namespace DeviceForge.Client.Screens
     /// </summary>
     public static class ProductDetail
     {
-        /// <summary>The whole sheet.</summary>
-        public static VisualElement Body(Game g, Product p)
+        public const int TabNumbers = 0, TabSales = 1, TabShop = 2, TabInside = 3;
+
+        /// <summary>The whole sheet: numbers, sales, the shop and the inside, each behind a picture tab and made when it is first opened.</summary>
+        public static VisualElement Body(Shell shell, Game g, Product p, int tab)
+        {
+            var root = new VisualElement();
+            var panes = new SellPanes(new[]
+            {
+                new PicTab("icons/stat_score", "Numbers"), new PicTab("icons/stat_sales", "Sales"), new PicTab("icons/nav_market", "Shop"), new PicTab("icons/act_compare", "Specs"),
+            }, tab);
+            panes.Bar.style.marginBottom = Theme.T.Gap;
+            root.Add(panes.Bar);
+            root.Add(panes.Host);
+            for (int i = 0; i < 4; i++) panes.Add(new VisualElement());
+            void Fill(int i)
+            {
+                var pane = panes.Host[i];
+                if (pane.childCount > 0) return;
+                using (Theme.Use(World.Products))
+                {
+                    if (i == TabNumbers) pane.Add(Front(g, p));
+                    else if (i == TabSales) pane.Add(p.LaunchWeek >= 0 ? History(g, p, true) : SellUi.Verdict("icons/wait", "Not on sale yet"));
+                    else if (i == TabShop) pane.Add(Shelf(g, p));
+                    else pane.Add(Inside(shell, g, p, SellUi.BodyWidth(shell, SellUi.CardW(960))));
+                }
+            }
+            panes.Changed = Fill;
+            Fill(tab);
+            return root;
+        }
+
+        /// <summary>Its nine lines and extras beside a rival's, and the people who signed it.</summary>
+        public static VisualElement Inside(Shell shell, Game g, Product p, float width)
+        {
+            var c = new VisualElement();
+            c.Add(new PhoneCompareView(shell, g, PhoneSide.Of(g, p), PhoneCompareView.OthersFor(g, p), width, "phone-spec"));
+            var last = SellUi.Flex(true, Align.Center);
+            last.style.flexWrap = Wrap.Wrap;
+            last.style.marginTop = Theme.T.Gap;
+            var makers = Makers(shell, g, p);
+            if (makers != null) last.Add(makers);
+            if (last.childCount > 0) c.Add(last);
+            return c;
+        }
+
+        /// <summary>The faces of the people who built it, as signed inside the shell; null for a phone nobody signed.</summary>
+        private static VisualElement Makers(Shell shell, Game g, Product p)
+        {
+            if (p.Design.Signed == null) return null;
+            var r = SellUi.Flex();
+            r.name = "product-makers";
+            r.style.flexWrap = Wrap.Wrap;
+            r.Add(Kit.Pic("icons/sign", 32));
+            foreach (int id in p.Design.Signed)
+            {
+                var who = g.PersonById(id);
+                if (who == null) continue;
+                var one = SellUi.Flex();
+                one.name = "maker-" + id;
+                one.style.marginLeft = Theme.T.Gap; one.style.minHeight = 44;
+                one.Add(Kit.Portrait(who.Face, 44));
+                var n = Kit.Display(Game.FirstName(who), Theme.FsSmall, Theme.Text, true);
+                n.style.marginLeft = 6;
+                one.Add(n);
+                int person = id;
+                if (Flows.OpenPerson != null) Kit.Click(one, () => Flows.OpenPerson(shell, person));
+                r.Add(one);
+            }
+            return r.childCount > 1 ? r : null;
+        }
+
+        private static VisualElement Front(Game g, Product p)
         {
             var c = new VisualElement();
             c.Add(Numbers(g, p));
-            if (p.LaunchWeek >= 0) c.Add(History(g, p, true));
-            c.Add(Shelf(g, p));
             var d = p.Design;
-            var specs = Kit.Dim(d.Diagonal.ToString("0.0") + "\" " + (d.DisplayTier >= 3 ? "colour" : "mono") + " screen · " + Defs.InputNames[Mathf.Clamp(d.Input, 0, 2)] + " · " + d.W.ToString("0") + " × " + d.H.ToString("0") + " × " + d.T.ToString("0") + " mm · "
+            var specs = Kit.Dim(d.Diagonal.ToString("0.0") + "\" " + (d.DisplayTier >= 3 ? "colour" : "mono") + " screen · " + Defs.InputNames[Mathf.Clamp(d.Input, 0, Defs.InputNames.Length - 1)] + " · " + d.W.ToString("0") + " × " + d.H.ToString("0") + " × " + d.T.ToString("0") + " mm · "
                 + Theme.ShellNames[Mathf.Clamp(d.ShellColor, 0, Theme.ShellNames.Length - 1)] + " · " + ProductsMath.Pct(p.DefectRate, "0.0") + " come back broken", Theme.FsSmall);
             specs.style.marginTop = Theme.T.Gap;
             c.Add(specs);
@@ -65,7 +133,7 @@ namespace DeviceForge.Client.Screens
                 Kit.Tip(c, tip);
                 grid.Add(c);
             }
-            if (p.Review != null)
+            if (SellUi.Reviewed(p))
             {
                 Cell("icons/star", p.Review.R.ToString("0.0"), "Review", Theme.RatingColor(p.Review.R), () => "Written in launch week; it never changes." + (p.Review.EstWidth > 0 ? " The test group had said " + SellUi.Range(p.Review.EstMid, p.Review.EstWidth) + "." : ""));
                 double q, v, m;

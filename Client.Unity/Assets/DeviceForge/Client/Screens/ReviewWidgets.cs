@@ -673,7 +673,27 @@ namespace DeviceForge.Client.Screens
                     card.Body.Add(b);
                 }
             }
-            else if (c.NeedsResearch) card.SetLock("icons/nav_research", "Research");
+            else if (c.NeedsResearch)
+            {
+                // the way to it, with its price in points: two taps from a bad review to a better part
+                Upgrade big = null;
+                if (c.Extra >= 0) big = f.G.ExtraOffers(null).Find(u => u.Extra == c.Extra);
+                else if (c.Line.HasValue) big = f.G.Upgrades(c.Line.Value, null).Find(u => u.Big);
+                var line = c.Line; int extra = c.Extra;
+                var inv = Kit.ActionButton("Invent it", null, () => { if (extra >= 0) SellUi.OpenExtras(shell); else if (line.HasValue) SellUi.OpenLine(shell, line.Value); }, Kit.BtnKind.Normal,
+                    big != null ? big.Rp.ToString("0") : null, "icons/rp");
+                inv.name = "cf-invent";
+                inv.style.marginTop = Theme.T.GapS + 2;
+                card.Body.Add(inv);
+            }
+            else if (c.ByHand)
+            {
+                int id = p.Id;
+                var nb = Kit.ActionButton(draft != null ? "Open it" : "Next phone", "icons/nav_bench", () => { close?.Invoke(); SuccessorFlow.Start(id); });
+                nb.name = "cf-byhand";
+                nb.style.marginTop = Theme.T.GapS + 2;
+                card.Body.Add(nb);
+            }
             var why = Kit.Why(() => SellUi.OpenWhy(shell, c.Short ?? c.Label, c.Picture, c.Label + ": " + c.Detail + ". " + c.Why, "This phone would have scored " + c.NewR.ToString("0.0") + " instead of " + f.Rv.R.ToString("0.0") + ", in the shops as they were at its launch.", whyNext));
             why.style.position = Position.Absolute;
             why.style.right = 0; why.style.top = 0;

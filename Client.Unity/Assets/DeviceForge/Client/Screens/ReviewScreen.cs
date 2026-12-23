@@ -9,9 +9,9 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.Screens
 {
     /// <summary>
-    /// The Reviews sheet (GAME_DESIGN §8.3, §8.4; docs/VISUAL.md §3.5) behind four picture tabs. Faces: the three reviewers,
+    /// The Reviews sheet (GAME_DESIGN §8.3, §8.4; docs/VISUAL.md §3.5) behind five picture tabs. Faces: the three reviewers,
     /// their moods and the big star ring. Why: how 5.5 became the score, bar by bar, beside the five things buyers look at.
-    /// Next: up to three fixes as picture cards. Shelf: the phones around it. Opened with Flows.OpenReview(shell, productId).
+    /// Next: up to three fixes as picture cards. Shelf: the phones around it. Specs: line by line beside a rival. Opened with Flows.OpenReview(shell, productId).
     /// </summary>
     public static class ReviewView
     {
@@ -76,7 +76,7 @@ namespace DeviceForge.Client.Screens
             var outer = new VisualElement();
             var panes = new SellPanes(new[]
             {
-                new PicTab(ArtKeys.Persona(1), "Faces"), new PicTab("icons/act_ask", "Why"), new PicTab("icons/act_auto", "Next"), new PicTab("icons/nav_market", "Shelf"),
+                new PicTab(ArtKeys.Persona(1), "Faces"), new PicTab("icons/act_ask", "Why"), new PicTab("icons/act_auto", "Next"), new PicTab("icons/nav_market", "Shelf"), new PicTab("icons/act_compare", "Specs"),
             });
             var bar = SellUi.Flex();
             bar.style.marginBottom = Theme.T.Gap;
@@ -99,6 +99,9 @@ namespace DeviceForge.Client.Screens
             panes.Add(Why(f, h, out wf));
             panes.Add(Next(shell, f, h, close));
             panes.Add(Shelf(g, f, h));
+            var specs = new VisualElement();
+            panes.Add(specs);
+            panes.Bar.Q("tab-4").name = "review-specs";
             outer.Add(panes.Host);
 
             // the bars build up when the tab is opened
@@ -106,6 +109,8 @@ namespace DeviceForge.Client.Screens
             bool played = false;
             panes.Changed += i =>
             {
+                if (i == 4 && specs.childCount == 0)
+                    using (Theme.Use(World.Products)) specs.Add(new PhoneCompareView(shell, g, PhoneSide.Of(g, p), PhoneCompareView.OthersFor(g, p), SellUi.BodyWidth(shell, SheetWidth), "review-spec"));
                 if (i != 1 || played) return;
                 played = true;
                 for (int k = 1; k <= wf.Count; k++) { int n = k; wf.schedule.Execute(() => wf.Reveal(n)).StartingIn(70 * n); }

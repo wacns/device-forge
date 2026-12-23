@@ -30,6 +30,13 @@ namespace DeviceForge.Client.Screens
         private Label _vanText;
         private Kit.PicProgress _build;
 
+        // the one thing to know about a phone on sale: shops want to drop it, or expect something it does not have
+        private enum AlertKind { None, Drop, Missing, Soon }
+        private AlertKind _alert;
+        private string _alertWhat = "";
+        private int _alertWeek = -1;
+        private Label _alertText;
+
         private static Game G { get { return Session.G; } }
         public Product P { get { return G?.ProductById(Id); } }
 
@@ -53,7 +60,8 @@ namespace DeviceForge.Client.Screens
         {
             var p = P;
             if (p == null) return;
-            string sig = p.Stage + "|" + p.LaunchCommitted + "|" + (p.Batches.Count > 0) + "|" + (p.Stock > 0) + "|" + (p.Review != null) + "|" + p.Name + "|" + G.S.CompanyName + "|" + G.S.CompanyColor;
+            FindAlert(p);
+            string sig = _alert + _alertWhat + "|" + p.Stage + "|" + p.LaunchCommitted + "|" + (p.Batches.Count > 0) + "|" + (p.Stock > 0) + "|" + (SellUi.Reviewed(p)) + "|" + p.Name + "|" + G.S.CompanyName + "|" + G.S.CompanyColor;
             if (sig != _sig) { _sig = sig; using (Theme.Use(World.Products)) Build(p); }
             Update(p);
         }
@@ -63,7 +71,7 @@ namespace DeviceForge.Client.Screens
         private void Build(Product p)
         {
             Root.Clear();
-            _star = _price = _heart = _known = null; _units = _weeks = null; _spark = null; _boxes = null; _stockPic = null; _van = null; _vanText = null; _build = null;
+            _star = _price = _heart = _known = null; _units = _weeks = null; _spark = null; _boxes = null; _stockPic = null; _van = null; _vanText = null; _build = null; _alertText = null;
             var t = Theme.T;
             bool cf = ProductsScreen.CompactFrame;
             var stage = (ProductStage)p.Stage;
@@ -103,7 +111,7 @@ namespace DeviceForge.Client.Screens
             head.Add(Kit.Spacer());
             _star = new Kit.StatPill("icons/star", "", null, true, -1, Theme.FsBig);
             _star.name = "product-star";
-            if (p.Review != null) Kit.Click(_star, () => Flows.OpenReview?.Invoke(_shell, Id));
+            if (SellUi.Reviewed(p)) Kit.Click(_star, () => Flows.OpenReview?.Invoke(_shell, Id));
             Kit.Tip(_star, () => StarTip(P));
             _star.style.minHeight = t.MinTarget;
             head.Add(_star);
@@ -117,6 +125,7 @@ namespace DeviceForge.Client.Screens
                 col.Add(Sales());
                 col.Add(Pills());
                 col.Add(Stock(p));
+                if (_alert != AlertKind.None) col.Add(AlertRow());
             }
             else if (stage == ProductStage.Discontinued) col.Add(Retired(p));
             else col.Add(Steps(p));
@@ -198,6 +207,41 @@ namespace DeviceForge.Client.Screens
             return r;
         }
 
+        /// <summary>Looked up once a week: it works the phone out against this year's list.</summary>
+        private void FindAlert(Product p)
+        {
+            if (_alertWeek == G.S.Week) return;
+            _alertWeek = G.S.Week;
+            _alert = AlertKind.None; _alertWhat = "";
+            if (p.Stage != (int)ProductStage.OnSale) return;
+            if (G.DropWeek(Id) >= 0) { _alert = AlertKind.Drop; return; }
+            var now = G.WillMiss(Id, G.Year);
+            if (now.Count > 0) { _alert = AlertKind.Missing; _alertWhat = now[0]; return; }
+            var next = G.WillMiss(Id, G.Year + 1);
+            if (next.Count > 0) { _alert = AlertKind.Soon; _alertWhat = next[0]; }
+        }
+
+        /// <summary>A picture and a few words; a tap goes to what helps: a lower price, or the drawer that sells the missing part.</summary>
+        private VisualElement AlertRow()
+        {
+            var must = SellMust.Find(_alertWhat);
+            bool drop = _alert == AlertKind.Drop;
+            var r = Kit.Well(4);
+            r.name = drop ? "product-drop" : "product-miss";
+            r.style.flexDirection = FlexDirection.Row; r.style.alignItems = Align.Center;
+            r.style.minHeight = 44; r.style.paddingLeft = 6;
+            r.style.borderLeftWidth = 4; r.style.borderLeftColor = _alert == AlertKind.Soon ? Theme.Warn : Theme.Red;
+            r.Add(Kit.Pic(drop ? "icons/state_bad" : SellMust.Pic(must), 32));
+            _alertText = Kit.Display("", Theme.FsSmall, Theme.Text, true);
+            _alertText.style.marginLeft = 8; _alertText.style.flexGrow = 1; _alertText.style.flexShrink = 1;
+            _alertText.pickingMode = PickingMode.Ignore;
+            r.Add(_alertText);
+            r.Add(Kit.Pic(drop ? "icons/stat_price" : "icons/nav_research", 28));
+            r.Add(new Icon(IconKind.Arrow, 14, Theme.TextDim));
+            Kit.Click(r, () => { if (drop) OpenPrice(); else SellMust.Open(_shell, must); });
+            return r;
+        }
+
         /// <summary>The way to the shop as three pictures: the phone is built, boxes are made, the show is booked.</summary>
         private VisualElement Steps(Product p)
         {
@@ -268,6 +312,7 @@ namespace DeviceForge.Client.Screens
                     b.name = "product-launch";
                     Add(b, true);
                     if (stage == ProductStage.Ready) Nudge(b);
+                    Add(SpecsButton());
                 }
                 else if (!boxes)
                 {
@@ -288,9 +333,10 @@ namespace DeviceForge.Client.Screens
             if (stage == ProductStage.Discontinued)
             {
                 var rv = Kit.ActionButton("Reviews", ArtKeys.Persona(1), () => Flows.OpenReview?.Invoke(_shell, Id));
-                rv.SetEnabled(p.Review != null);
+                rv.SetEnabled(SellUi.Reviewed(p));
                 Add(rv);
                 Add(NextPhone());
+                Add(SpecsButton());
                 return row;
             }
             if (stage == ProductStage.OnSale)
@@ -303,11 +349,20 @@ namespace DeviceForge.Client.Screens
             var pr = Kit.ActionButton("Price", "icons/stat_price", OpenPrice, stage == ProductStage.OnSale ? Kit.BtnKind.Normal : Kit.BtnKind.Primary);
             pr.name = "product-price";
             Add(pr, true);
+            Add(SpecsButton());
             var more = Kit.IconButton(IconKind.More, OpenMore, () => "Ads, reviews, sell off", Theme.Text);
             more.AddToClassList("df-btn");
             more.name = "card-more";
             Add(more);
             return row;
+        }
+
+        /// <summary>The phone's nine lines beside a rival's, one tap from the card.</summary>
+        private VisualElement SpecsButton()
+        {
+            var b = SellUi.RoundButton("icons/act_compare", () => OpenDetail(ProductDetail.TabInside), "Its specs beside a rival's");
+            b.name = "product-specs";
+            return b;
         }
 
         private Button NextPhone()
@@ -341,12 +396,30 @@ namespace DeviceForge.Client.Screens
                     row.Add(c);
                     return c;
                 }
-                if (p.Stage == (int)ProductStage.OnSale) Tile("more-ads", ArtKeys.Ads(p.Marketing), "Ads", p.Marketing > 0 ? Game.Money(p.Marketing) + " a week" : "None", OpenAds);
-                if (p.Review != null) Tile("more-reviews", ArtKeys.Persona(1, p.Review.R), "Reviews", p.Review.R.ToString("0.0"), () => Flows.OpenReview?.Invoke(_shell, Id));
+                if (p.Stage == (int)ProductStage.OnSale) Tile("more-ads", SellAdsBoard.Pic(p.Marketing, p.Band, G.S.Week), "Ads", p.Marketing > 0 ? Game.Money(p.Marketing) + " a week" : "None", OpenAds);
+                if (SellUi.Reviewed(p)) Tile("more-reviews", ArtKeys.Persona(1, p.Review.R), "Reviews", p.Review.R.ToString("0.0"), () => Flows.OpenReview?.Invoke(_shell, Id));
                 Tile("more-next", "parts/phone_unfinished", "Next phone", "A better one", () => SuccessorFlow.Start(Id));
+                if (p.Design != null) Tile("product-sister", ArtKeys.Band(0), "Cheaper sister", "Older parts, 30% off", OpenSister);
                 if (p.Stage == (int)ProductStage.OnSale) Tile("more-selloff", "icons/state_soldout", "Sell off", Game.Units(p.Stock) + " left", ConfirmRetire);
-                card = _shell.OpenSheet(p.Name, row, 760, true);
+                card = _shell.OpenSheet(p.Name, row, 860, true);
             }
+        }
+
+        // the sister made from a phone, so that a second tap opens it instead of making another
+        private static readonly Dictionary<int, int> Sisters = new Dictionary<int, int>();
+        private static Game _sistersOf;
+
+        /// <summary>The same board with parts one generation older at 70% of the price: a new design on the bench, for buyers with less money.</summary>
+        private void OpenSister()
+        {
+            if (_sistersOf != G) { _sistersOf = G; Sisters.Clear(); }
+            int had;
+            var d = Sisters.TryGetValue(Id, out had) ? G.DesignById(had) : null;
+            if (d == null || d.Locked) d = G.CheaperSister(Id);
+            if (d == null) { Sfx.Error(); _shell.Toast("Not possible right now", Theme.Red, "icons/state_bad"); return; }
+            Sisters[Id] = d.Id;
+            BenchScreen.Open(d.Id);
+            _shell.Toast(d.Name + ": older parts, " + Game.Money(d.PlannedPrice), Theme.Lime, ArtKeys.Band(0));
         }
 
         private void OpenAds()
@@ -444,12 +517,14 @@ namespace DeviceForge.Client.Screens
             });
         }
 
-        private void OpenDetail()
+        private void OpenDetail() { OpenDetail(ProductDetail.TabNumbers); }
+
+        private void OpenDetail(int tab)
         {
             var p = P;
             if (p == null) return;
-            using (Theme.Use(World.Products)) _shell.OpenSheet(p.Name, ProductDetail.Body(G, p), 900, true);
-            Tutorial.Intro.Show("i_why");
+            using (Theme.Use(World.Products)) _shell.OpenSheet(p.Name, ProductDetail.Body(_shell, G, p, tab), SellUi.CardW(960), true);
+            if (tab == ProductDetail.TabNumbers) Tutorial.Intro.Show("i_why");
         }
 
         // ---------------------------------------------------------------- update
@@ -457,7 +532,7 @@ namespace DeviceForge.Client.Screens
         private void Update(Product p)
         {
             var g = G;
-            if (p.Review != null)
+            if (SellUi.Reviewed(p))
             {
                 _star.Set(p.Review.R.ToString("0.0"));
                 _star.SetColor(Theme.RatingColor(p.Review.R));
@@ -491,6 +566,12 @@ namespace DeviceForge.Client.Screens
                 bool low = !empty && wos < 3;
                 _weeks.style.color = empty || low ? Theme.Warn : Theme.Text;
             }
+            if (_alertText != null)
+            {
+                int left = Math.Max(1, g.DropWeek(Id) - g.S.Week);
+                _alertText.text = _alert == AlertKind.Drop ? "Shops drop it in " + SellUi.Weeks(left)
+                    : _alert == AlertKind.Missing ? "Shops miss " + SellMust.Say(_alertWhat, true) : (g.Year + 1) + ": shops want " + SellMust.Say(_alertWhat, true);
+            }
             if (_van != null)
             {
                 _van.style.display = p.Batches.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
@@ -521,7 +602,7 @@ namespace DeviceForge.Client.Screens
         private static string StarTip(Product p)
         {
             if (p == null) return "";
-            if (p.Review == null) return "The score people expect. The real one comes in the week it goes on sale.";
+            if (!SellUi.Reviewed(p)) return "The score people expect. The real one comes in the week it goes on sale.";
             return "The score the reviewers gave it at launch: " + p.Review.R.ToString("0.0") + " out of 10. It never changes.";
         }
 

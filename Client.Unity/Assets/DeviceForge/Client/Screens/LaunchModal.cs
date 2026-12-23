@@ -46,7 +46,8 @@ namespace DeviceForge.Client.Screens
             private readonly Game _g;
             private readonly Product _p;
             private readonly BenchResult _bench;
-            private VisualElement _card, _tiles, _stage;
+            private VisualElement _card, _tiles, _stage, _miss;
+            private string _missSig;
             private double _price;
             private int _venue;
             private double _mkt;
@@ -65,12 +66,20 @@ namespace DeviceForge.Client.Screens
                 _shell = shell; _g = g; _p = p;
                 _bench = g.Evaluate(p.Design);
                 _price = Math.Round(p.Price > 0 ? p.Price : p.Design.PlannedPrice);
-                _venue = Defs.Venues.Length > 1 && g.CanSpend(Defs.Venues[1].Cost) ? 1 : 0;
-                _mkt = p.Marketing > 0 ? p.Marketing : 4000;
+                _venue = UsualVenue();
                 _pMin = Math.Max(19, Math.Floor(Market.Ref(Band.Value, g.Year) * 0.45 / 10) * 10);
                 _pMax = Math.Ceiling(Market.Ref(Band.Flagship, g.Year) * 1.45 / 50) * 50;
                 _price = Math.Max(_pMin, Math.Min(_pMax, _price));
+                _mkt = p.Marketing > 0 ? p.Marketing : SellAds.Cost(1, CurBand, g.S.Week);
                 _offset = ProductsMath.FocusOffset(g, p.Design, ProductsMath.Anchor(p), ProductsMath.Focus(g, p.Id));
+            }
+
+            /// <summary>The best stage this company can use for a small part of its cash: a garage demo in 2000, a keynote hall for a big house.</summary>
+            private int UsualVenue()
+            {
+                for (int i = Defs.Venues.Length - 1; i > 1; i--)
+                    if (Defs.Venues[i].MinFacility <= _g.S.Facility && Defs.Venues[i].Cost <= 0.05 * _g.S.Cash) return i;
+                return Defs.Venues.Length > 1 && _g.CanSpend(Defs.Venues[1].Cost) ? 1 : 0;
             }
 
             private int CurBand { get { return (int)Market.BandOf(_price, _g.Year); } }
@@ -111,9 +120,9 @@ namespace DeviceForge.Client.Screens
                 if (brief)
                 {
                     _tiles.style.display = DisplayStyle.None;
-                    var more = Kit.ActionButton("More", "research/venue_garage", null);
+                    Button more = null;
+                    more = Kit.ActionButton("More", "research/venue_garage", () => { more.RemoveFromHierarchy(); _tiles.style.display = DisplayStyle.Flex; Tween.FadeIn(_tiles, 0.2f); });
                     more.name = "launch-more";
-                    more.clicked += () => { more.RemoveFromHierarchy(); _tiles.style.display = DisplayStyle.Flex; Tween.FadeIn(_tiles, 0.2f); };
                     more.style.alignSelf = Align.FlexStart;
                     more.style.marginTop = Theme.T.Gap;
                     right.Add(more);
@@ -221,6 +230,11 @@ namespace DeviceForge.Client.Screens
                 _tag.style.marginLeft = 4;
                 tag.Add(_tag);
                 _stage.Add(tag);
+                _miss = SellUi.Flex(false, Align.FlexStart);
+                _miss.name = "launch-miss";
+                _miss.style.position = Position.Absolute;
+                _miss.style.left = 8; _miss.style.top = 8;
+                _stage.Add(_miss);
                 _guess = new Kit.StatPill("icons/star", "", GuessTip, true);
                 _guess.style.position = Position.Absolute;
                 _guess.style.left = 8; _guess.style.bottom = 8;
@@ -266,12 +280,13 @@ namespace DeviceForge.Client.Screens
                 var est = Estimate();
                 _guess.Set(SellUi.Range(est.Key, est.Value));
                 _guess.SetColor(Theme.RatingColor(est.Key));
+                if (!Lesson.Active) ShowMissing();
                 var v = Defs.Venues[_venue];
                 if (_tStage != null)
                 {
                     _tStage.Pic.Key = ArtKeys.Venue(_venue);
                     _tStage.SetLine(v.Cost > 0 ? Game.Money(v.Cost) : "Free");
-                    _tAds.Pic.Key = ArtKeys.Ads(_mkt);
+                    _tAds.Pic.Key = SellAdsBoard.Pic(_mkt, CurBand, _g.S.Week);
                     _tAds.SetLine(_mkt > 0 ? Game.Money(_mkt) + "/wk" : "None");
                     _tTest.Pic.Key = ArtKeys.Focus(Level);
                     _tTest.SetLine(SellUi.Range(est.Key, est.Value));
@@ -282,6 +297,25 @@ namespace DeviceForge.Client.Screens
                 {
                     _launch.text = v.Cost > 0 ? "LAUNCH · " + Game.Money(v.Cost) : "LAUNCH";
                     _launch.SetEnabled(_g.CanSpend(v.Cost));
+                }
+            }
+
+            /// <summary>What the shops of this price expect and the phone does not have: seen before the launch, not in the review.</summary>
+            private void ShowMissing()
+            {
+                var names = new List<string>();
+                Rating.MissingMustHaves(_p.Design, _bench, (Band)CurBand, _g.Year, names);
+                string sig = string.Join(",", names);
+                if (_miss == null || sig == _missSig) return;
+                _missSig = sig;
+                _miss.Clear();
+                for (int i = 0; i < names.Count && i < 3; i++)
+                {
+                    string n = names[i];
+                    var chip = SellMust.Chip(SellMust.Find(n), true);
+                    chip.style.marginBottom = 4;
+                    Kit.Tip(chip, () => "Shops expect " + SellMust.Say(n, true) + " at this price. Without it the score is 0.6 lower.");
+                    _miss.Add(chip);
                 }
             }
 
@@ -311,7 +345,7 @@ namespace DeviceForge.Client.Screens
                 for (int i = 0; i < _g.S.Rivals.Count; i++)
                 {
                     var rs = _g.S.Rivals[i];
-                    if (rs.Bankrupt) continue;
+                    if (rs.Bankrupt || !_g.RivalHere(i)) continue;
                     int inW = rs.NextRelease - _g.S.Week;
                     if (inW >= -2 && inW <= 16) parts.Add(Defs.Rivals[rs.Def].Name + " in about " + Math.Max(1, inW) + " weeks (give or take 8)");
                 }

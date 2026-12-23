@@ -16,7 +16,7 @@ namespace DeviceForge.Client.Screens
     /// </summary>
     public static class OrderModal
     {
-        public const int MinUnits = 2000, MaxUnits = 60000;
+        public const int MinUnits = Defs.MinBatch;
         private const int Weeks = 26;
         private const double Z90 = 1.2816;
         private static float SheetWidth { get { return SellUi.CardW(960); } }
@@ -47,7 +47,7 @@ namespace DeviceForge.Client.Screens
             private readonly Product _p;
             private readonly BenchResult _bench;
             private VisualElement _card;
-            private int _units;
+            private int _units, _step = 1000, _most = 60000;
             private bool _rush, _simple;
             private int _fanOffset = -1;
             private double[] _w10, _w50, _w90;
@@ -84,8 +84,8 @@ namespace DeviceForge.Client.Screens
                 {
                     int mid = DefaultUnits();
                     _sizes[0] = Snap(mid * 0.5); _sizes[1] = mid; _sizes[2] = Snap(mid * 1.5);
-                    if (_sizes[0] >= mid) { _sizes[1] = Snap(_sizes[0] + 1000); _sizes[2] = Snap(_sizes[1] + 1000); }
-                    if (_sizes[2] <= _sizes[1]) { _sizes[1] = Snap(_sizes[2] - 5000); _sizes[0] = Snap(_sizes[1] - 5000); }
+                    if (_sizes[0] >= mid) { _sizes[1] = Snap(_sizes[0] + _step); _sizes[2] = Snap(_sizes[1] + _step); }
+                    if (_sizes[2] <= _sizes[1]) _sizes[2] = Snap(_sizes[1] + _step);
                     _units = _sizes[1];
                 }
                 if (_units <= 0) _units = _sizes[1];
@@ -144,7 +144,7 @@ namespace DeviceForge.Client.Screens
                 Update();
             }
 
-            private static int Snap(double u) { return (int)Math.Max(MinUnits, Math.Min(MaxUnits, Math.Round(u / 1000.0) * 1000)); }
+            private int Snap(double u) { return SellBatch.Snap(u, _step, _most); }
 
             private void Pick(int i)
             {
@@ -159,7 +159,7 @@ namespace DeviceForge.Client.Screens
 
             private void SetUnits(int u)
             {
-                u = Math.Max(MinUnits, Math.Min(MaxUnits, u));
+                u = Math.Max(MinUnits, Math.Min(_most, u));
                 if (u == _units) return;
                 _units = u;
                 Update();
@@ -186,7 +186,7 @@ namespace DeviceForge.Client.Screens
                 rush.Add(rl);
                 rush.Add(Kit.Why("Rush costs 15% more for the whole order and halves the wait. Worth it when the shelf is about to go empty."));
                 c.Add(rush);
-                _stepper = new Kit.Stepper(_units, MinUnits, MaxUnits, 1000, v => Game.Units(v), v => SetUnits((int)v), 0, Layout.Compact ? 72 : 96);
+                _stepper = new Kit.Stepper(_units, MinUnits, _most, _step, v => Game.Units(v), v => SetUnits((int)v), 0, Layout.Compact ? 72 : 96);
                 _stepper.name = "order-stepper";
                 _stepper.style.alignSelf = Align.FlexStart;
                 c.Add(_stepper);
@@ -259,9 +259,12 @@ namespace DeviceForge.Client.Screens
             private string LeadTip()
             {
                 int arrival = Arrival(_units, _rush);
-                return "Arrives " + Game.DateString(arrival) + ". Boxes take 4 weeks, plus 1 for every 10k over 15k" + (_g.LeadIn(1) != null ? ", and your Ops Lead saves 1" : "") + (_rush ? "; rush halves it" : "") + "."
+                return "Arrives " + Game.DateString(arrival) + ". Boxes take " + Defs.ContractLeadWeeks + " weeks; more than " + Game.Units(_g.Facility.FreeCapacity) + " at once take longer. A bigger building can take more" + (SupplyName != null ? ", and " + SupplyName + " saves a week" : "") + (_rush ? "; rush halves it" : "") + "."
                     + (_p.Stage == (int)ProductStage.Prototyping ? " They cannot arrive before the phone itself is ready (" + Game.DateString(_p.ReadyWeek) + ")." : "");
             }
+
+            /// <summary>Who wears the Supply badge, or null.</summary>
+            private string SupplyName { get { var p = _g.Badge(1); return p != null ? Game.FirstName(p) : null; } }
 
             private string FanTip()
             {
@@ -273,7 +276,7 @@ namespace DeviceForge.Client.Screens
 
             private KeyValuePair<double, double> Estimate()
             {
-                if (_p.LaunchCommitted && _p.Review == null) return new KeyValuePair<double, double>(_p.EstMid, Math.Max(0.3, _p.EstWidth));
+                if (_p.LaunchCommitted && !SellUi.Reviewed(_p)) return new KeyValuePair<double, double>(_p.EstMid, Math.Max(0.3, _p.EstWidth));
                 return ProductsMath.Estimate(_g, _p, _p.Price);
             }
 
@@ -320,7 +323,7 @@ namespace DeviceForge.Client.Screens
                     int band = (int)Market.BandOf(price, _g.Year);
                     double a0 = LaunchAwareness();
                     int venue = _p.LaunchCommitted ? _p.Venue : 1;
-                    double mkt = _p.LaunchCommitted ? _p.Marketing : _simple ? 4000 : 0;
+                    double mkt = _p.LaunchCommitted ? _p.Marketing : _simple ? 4000 : SellAds.Cost(1, band, _g.S.Week);   // most launches have flyers
                     int start = _g.S.Week + offset;
                     lo = ProductsMath.Weekly(_g, _p.Design, _bench, price, a0, ProductsMath.ShelfFromRating(_g, ProductsMath.Percentile(est.Key, est.Value, -Z90), band), venue, mkt, 0, start, n);
                     mid = ProductsMath.Weekly(_g, _p.Design, _bench, price, a0, ProductsMath.ShelfFromRating(_g, est.Key, band), venue, mkt, 0, start, n);
@@ -342,10 +345,13 @@ namespace DeviceForge.Client.Screens
                 // the median's sales over the 10 weeks after it lands, less what is already coming
                 int off = Math.Min(Weeks - 1, _fanOffset);
                 double sold10 = _w50[Math.Min(Weeks - 1, off + 9)] - (off > 0 ? _w50[off - 1] : 0);
-                int u = (int)(Math.Round(Math.Max(0, sold10 - (Selling ? Before() : 0)) / 1000.0) * 1000);
-                u = Math.Max(MinUnits, Math.Min(MaxUnits, u <= 0 ? 10000 : u));
+                double want = Math.Max(0, sold10 - (Selling ? Before() : 0));
+                if (want < 500) want = Math.Max(10000, sold10 * 0.4);
+                _step = SellBatch.Step(want);
+                _most = SellBatch.Most(_g, sold10);
+                int u = Snap(want);
                 // never suggest an order the cash cannot start
-                while (u > MinUnits && !_g.CanSpend(_g.BatchCost(u, UnitCost, false) * Defs.DepositShare)) u -= 1000;
+                while (u > MinUnits && !_g.CanSpend(_g.BatchCost(u, UnitCost, false) * Defs.DepositShare)) u = Math.Max(MinUnits, u - _step);
                 return u;
             }
 
