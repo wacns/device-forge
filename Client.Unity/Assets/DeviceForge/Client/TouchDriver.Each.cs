@@ -93,13 +93,14 @@ namespace DeviceForge.Client
         /// Holds a button while a new week begins: the press must still count. Each week is tried twice from the very same company,
         /// first without the wait (only told, it shows what the wait is for), then with it.
         /// </summary>
-        private IEnumerator WeekPress(string screen, string what)
+        private IEnumerator WeekPress(string screen, string what, bool thumb = false)
         {
             var acc = typeof(Session).GetField("_acc", BindingFlags.Static | BindingFlags.NonPublic);
             string keep = JsonUtility.ToJson(Session.G.S);
             bool pip = Tutorial.Pip.Enabled;
             Tutorial.Pip.Enabled = false;
             int tested = 0;
+            if (thumb) yield return RestThumb();
             for (int i = 0; i < 6; i++)
             {
                 foreach (bool wait in new[] { false, true })
@@ -151,6 +152,7 @@ namespace DeviceForge.Client
                     yield return Wait(0.3f);
                 }
             }
+            if (thumb) LiftThumb();
             Check(tested >= 3, "weekpress " + what + ": tried in " + tested + " weeks");
             yield return ClearStage(12);
             Session.G = Game.FromState(JsonUtility.FromJson<GameState>(keep));

@@ -25,6 +25,7 @@ $plan = @(
     @('year',        'phone,tablet', 4),
     @('knobs',       'phone,phone-min,tablet', 4),
     @('weekpress',   'phone,tablet', 6),
+    @('flaws',       'phone,tablet', 6),
     @('each_bench', 'phone,tablet', 4),
     @('each_parts', 'phone,phone-min,tablet', 4),
     @('each_home', 'phone', 4),

@@ -1,0 +1,24 @@
+# The four flaws found while 0.3.1 was tested, each by finger.
+#time 420
+quiet
+prepare start 2007
+prepare money 900
+clear 20
+banner
+press topbar-menu
+press menu-settings
+tap text:Pip's_tips
+wait 0.5
+switchis text:Pip's_tips off
+press cards-again
+wait 0.5
+switchis text:Pip's_tips on
+clear 10
+press rail-Home
+wait 1.2
+clear 10
+speedup
+prepare offer
+prepare clock 6
+weekpress Offers deal-ask thumb
+state
