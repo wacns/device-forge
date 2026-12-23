@@ -19,16 +19,10 @@ namespace DeviceForge.Client.Screens
     {
         // ================================================================ on to Research
 
-        private void OpenDrawer(LineId line) { Shell.Show(ScreenId.Research); }
+        /// <summary>Research's drawer of a line, over the bench: a breakthrough needs somebody to lead it.</summary>
+        private void OpenDrawer(LineId line) { if (Flows.OpenLine != null) Flows.OpenLine(Shell, line); else Shell.Show(ScreenId.Research); }
 
-        private void LearnExtras() { Shell.Show(ScreenId.Research); }
-
-        /// <summary>After points were spent: every number on the bench, and the tile in the top bar.</summary>
-        private void AfterBuying()
-        {
-            FollowUpgrade();
-            Session.Changed();
-        }
+        private void LearnExtras() { if (Flows.OpenExtras != null) Flows.OpenExtras(Shell); else Shell.Show(ScreenId.Research); }
 
         // ================================================================ a line
 
@@ -42,6 +36,7 @@ namespace DeviceForge.Client.Screens
             fill = () => { body.Clear(); FillLine(body, line, rolled, was => { rolled = was; fill(); rolled = null; }, () => Shell.CloseModal(card)); };
             fill();
             card = Shell.OpenSheet(Lines.Line(line).Name, body, 760, true);
+            Shell.OnResize(card, () => { if (_d != null && _s != null) fill(); });
         }
 
         private void FillLine(VisualElement body, LineId line, string from, Action<string> again, Action close)
@@ -105,7 +100,7 @@ namespace DeviceForge.Client.Screens
                 string after = "";
                 string error;
                 if (first) { if (Bench.FitPart(next, G.Tech(), PartKind.Camera)) after = Game.PhoneNumber(line, next, G.Evaluate(next)); else after = Lines.Number(line, best, 0); }
-                else if (G.SetGen(next, line, best, out error)) after = line == LineId.Body ? Lines.Gen(line, best).Number : Game.PhoneNumber(line, next, G.Evaluate(next));
+                else if (G.SetGen(next, line, best, out error)) after = line == LineId.Body ? "down to " + Lines.Number(line, best, G.S.Tech.Strong[Game.TechKey(line, best)]) : Game.PhoneNumber(line, next, G.Evaluate(next));
                 var go = Line();
                 go.style.marginTop = 10;
                 go.style.backgroundColor = Theme.Well;
@@ -119,7 +114,7 @@ namespace DeviceForge.Client.Screens
                 var nm = Kit.Display(Lines.Gen(line, best).Name, Theme.Fs, Theme.Text, true);
                 Ellipsis(nm);
                 words.Add(nm);
-                words.Add(FromTo(first ? "" : number, after, Theme.FsSmall));
+                words.Add(FromTo(first || line == LineId.Body ? "" : number, after, Theme.FsSmall));
                 go.Add(words);
                 var put = Kit.ActionButton("Put it in", null, () => { close(); if (first) PutIn(PartKind.Camera); else PutBestIn(line, _tab == TabSpecs ? SpecRowOf(line) : _board); }, Kit.BtnKind.Primary);
                 put.name = "gen-next";
@@ -127,6 +122,30 @@ namespace DeviceForge.Client.Screens
                 go.Add(put);
                 body.Add(go);
             }
+
+            // ---- the small upgrades and the breakthrough
+            var steps = Line(Align.Stretch);
+            steps.name = "gen-steps";
+            steps.style.marginTop = 10;
+            foreach (var u in G.Upgrades(line, _d))
+            {
+                var up = u;
+                var c = UpgradeCard(up, () =>
+                {
+                    if (up.Big) { close(); OpenDrawer(line); return; }
+                    string error;
+                    string was = cur > 0 ? Game.PhoneNumber(line, _d, _s.B) : "";
+                    if (!up.CanBuy || !G.BuyStep(line, up.Kind, out error)) { Sfx.Error(); Shell.Toast(Words.Short(up.Why.Length > 0 ? up.Why : "Not possible now", 7), Theme.Warn, "icons/rp"); return; }
+                    Sfx.Place();
+                    Kit.Haptic();
+                    Session.Changed();   // every open phone has it now: the bench reads its numbers again
+                    again(was);
+                    Shell.SpendRp(body.Q("gen-number") ?? body, up.Rp);
+                });
+                if (steps.childCount > 0) c.style.marginLeft = 8;
+                steps.Add(c);
+            }
+            if (steps.childCount > 0) body.Add(steps);
 
             // ---- what belongs to this line only
             var own = Line();
@@ -166,30 +185,6 @@ namespace DeviceForge.Client.Screens
             else if (line == LineId.Camera && cur > 0) own.Add(Named("gen-out", Kit.ActionButton("Take out", "icons/act_remove", () => { close(); TakeOut(PartKind.Camera); })));
             else if (line == LineId.Body) own.Add(Named("gen-shape", Kit.ActionButton("Its shape", BenchModel.InputPic[BenchModel.Shape(_d)], () => { close(); OpenShapes(); })));
             if (own.childCount > 0) body.Add(own);
-
-            // ---- the small upgrades and the breakthrough
-            var steps = Line(Align.Stretch);
-            steps.name = "gen-steps";
-            steps.style.marginTop = 10;
-            foreach (var u in G.Upgrades(line, _d))
-            {
-                var up = u;
-                var c = UpgradeCard(up, () =>
-                {
-                    if (up.Big) { close(); OpenDrawer(line); return; }
-                    string error;
-                    string was = cur > 0 ? Game.PhoneNumber(line, _d, _s.B) : "";
-                    if (!up.CanBuy || !G.BuyStep(line, up.Kind, out error)) { Sfx.Error(); Shell.Toast(Words.Short(up.Why.Length > 0 ? up.Why : "Not possible now", 7), Theme.Warn, "icons/rp"); return; }
-                    Sfx.Place();
-                    Kit.Haptic();
-                    if (Shell.RpTarget != null) Reward.Fly("icons/rp", Shell.RpTarget, body.Q("gen-steps") ?? body, 4);
-                    AfterBuying();
-                    again(was);
-                });
-                if (steps.childCount > 0) c.style.marginLeft = 8;
-                steps.Add(c);
-            }
-            if (steps.childCount > 0) body.Add(steps);
 
             // ---- every generation that is owned: older ones are cheaper and cooler
             if (best > 1 || cur > 1)
@@ -317,6 +312,7 @@ namespace DeviceForge.Client.Screens
             c.Add(head);
 
             var change = FromTo(u.Before, u.After, Theme.Fs);
+            if (u.Line == LineId.Body && (u.Big || u.Kind == StepKind.Stronger)) change.Insert(0, PriceText("thinnest ", Theme.TextDim));
             change.style.marginTop = 4;
             change.style.minHeight = 20;
             c.Add(change);
@@ -401,6 +397,7 @@ namespace DeviceForge.Client.Screens
             };
             fill();
             card = Shell.OpenSheet("Extras", body, 760, true);
+            Shell.OnResize(card, () => { if (_d != null && _s != null) fill(); });
         }
 
         private void AddExtra(VisualElement grid, string title, string key, PartKind kind, int zero, Action again)

@@ -153,7 +153,7 @@ namespace DeviceForge.Client.Screens
         }
 
         /// <summary>Where the player can do something about an issue.</summary>
-        public enum FixAt { Nothing, Part, Parts, Body, Screen, Chip, Battery, Memory, Software, Shape, Extras }
+        public enum FixAt { Nothing, Part, Parts, Body, Screen, Chip, Battery, Memory, Storage, Software, Shape, Extras }
 
         /// <summary>An issue in a few plain words, with the picture of what it is about and where to fix it. Core's full text stays in the tip.</summary>
         public static string IssueWords(Issue i, Design d, out string picture, out FixAt fix)
@@ -175,7 +175,9 @@ namespace DeviceForge.Client.Screens
             if (t.Contains("across the hinge")) return PartName[(int)kind] + " lies on the hinge";
             if (t.Contains("must look out")) return "The camera goes near the top";
             if (t.Contains("top row")) return PartName[(int)kind] + " goes in the top row";
-            if (Is("Songs need")) { fix = FixAt.Part; return "Songs need more storage"; }
+            if (Is("A second memory chip needs")) { fix = FixAt.Memory; return "Second chip needs newer memory"; }
+            if (Is("A second storage chip needs")) { fix = FixAt.Storage; return "Second chip needs newer storage"; }
+            if (Is("Songs need")) { fix = FixAt.Storage; return "Songs need more storage"; }
             if (Is("The face key needs")) return "Face key needs the front camera";
             if (part && t.Contains("needs a touch phone")) return PartName[(int)kind] + " needs a touch phone";
             if (Is("The light port")) return "No infrared in a touch phone";

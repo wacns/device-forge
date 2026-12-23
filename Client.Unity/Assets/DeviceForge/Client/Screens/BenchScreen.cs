@@ -408,7 +408,7 @@ namespace DeviceForge.Client.Screens
             int hard = 0, soft = 0;
             foreach (var i in list) { if (i.Severity == Severity.Hard) hard++; else if (i.Severity == Severity.Soft) soft++; }
             _tabs?.SetBadge(Array.IndexOf(_tabPages, TabCheck), hard > 0 ? "icons/state_bad" : soft > 0 ? "icons/state_warn" : null);
-            foreach (var issue in list) _issues.Add(IssueRow(issue));
+            foreach (var issue in list) { var row = IssueRow(issue); row.name = "issue-" + _issues.childCount; _issues.Add(row); }
 
             _must.Clear();
             foreach (var m in Rating.MustHaves)
@@ -462,6 +462,7 @@ namespace DeviceForge.Client.Screens
                 case BenchModel.FixAt.Screen: OpenLineSheet(LineId.Screen); break;
                 case BenchModel.FixAt.Chip: OpenLineSheet(LineId.Chip); break;
                 case BenchModel.FixAt.Memory: OpenLineSheet(LineId.Memory); break;
+                case BenchModel.FixAt.Storage: OpenLineSheet(LineId.Storage); break;
                 case BenchModel.FixAt.Software: OpenLineSheet(LineId.Software); break;
                 case BenchModel.FixAt.Extras: OpenExtras(); break;
             }
@@ -511,7 +512,7 @@ namespace DeviceForge.Client.Screens
             {
                 if (d.Owner >= 0) continue;
                 var dd = d;
-                var c = new VisualElement();
+                var c = new VisualElement { name = "model-" + d.Id };
                 c.AddToClassList("df-card");
                 c.EnableInClassList("df-card--selected", _d == d);
                 if (_d != d) { c.style.backgroundColor = Theme.Raised2; Kit.Border(c, Theme.Raised2, 3); }
@@ -576,6 +577,7 @@ namespace DeviceForge.Client.Screens
             string label = reason == "battery" ? "battery spot" : removed ? part + " taken out" : reason == "place" ? part + " put in" : reason == "rotate" ? part + " turned" : part + " moved";
             if (removed && kind == (int)PartKind.Camera) _d.Flash = false;   // it sat beside the lens
             Finish(pre ?? _d.Clone(), label);
+            if (reason == "place" && kind == (int)PartKind.Camera) Intro.Show("i_camera");
             if (!removed) return;
             int id = _d.Id;
             var step = _hist.Newest;   // the toast takes back this change or none

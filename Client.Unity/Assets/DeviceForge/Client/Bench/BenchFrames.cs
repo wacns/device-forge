@@ -268,6 +268,7 @@ namespace DeviceForge.Client.Screens
             _btnAuto = Kit.BenchTool("icons/act_auto", AutoArrange, () => "Tidy up" + (Layout.Touch ? "" : " (A)") + ": packs the parts so that more battery fits. A careful hand can still beat it.");
             MakeHistoryButtons();
             _btnMore = Kit.BenchTool(Kit.BenchGlyph.More, OpenMore, () => "More: best parts, copy, delete.");
+            _btnAuto.name = "bench-auto"; _btnMore.name = "bench-more"; _btnUndo.name = "bench-undo"; _btnBefore.name = "bench-before";
             _headTools.Add(_btnAuto);
             _headTools.Add(_btnBefore);
             _headTools.Add(_btnMore);
@@ -332,6 +333,7 @@ namespace DeviceForge.Client.Screens
                 if (k >= 0) OpenPart(k); else if (_board.BatteryTool) OpenLineSheet(LineId.Battery);
             }, () => "About this part.");
             _btnDone = Kit.BenchTool(Kit.BenchGlyph.Done, () => { if (!_board.Disarm()) _board.Deselect(); }, () => "Done.", Theme.Lime);
+            _btnRotate.name = "bench-rotate"; _btnRemove.name = "bench-remove"; _btnInfo.name = "bench-info"; _btnDone.name = "bench-done";
             _selBar.Add(_btnRotate); _selBar.Add(_btnRemove); _selBar.Add(_btnInfo); _selBar.Add(_btnDone);
             _selBar.style.display = DisplayStyle.None;
         }
@@ -481,7 +483,9 @@ namespace DeviceForge.Client.Screens
                 () => "Height: " + _d.H.ToString("0") + " mm. A taller phone has room for more battery. " + Bench.Rows(_d) + " cells fit along it. Better ways of building allow taller ones.");
             _stT = SizeRow(c, "parts/size_thick", new Kit.Stepper(0, 0, 1, 0.5f, v => v.ToString("0.#"), v => Chassis("thickness", () => _d.T = Math.Round(v * 10) / 10.0), 0, figure),
                 () => "Thickness: " + _d.T.ToString("0.0") + " mm. Thicker holds more battery and stays cooler. Every millimetre over " + Defs.TRef(G.Year).ToString("0") + " makes it feel clumsier (4% off its build).");
-            _stT[_stT.childCount - 1].name = "body-thicker";
+            _stT[_stT.childCount - 1].name = "body-thicker"; _stT[0].name = "body-thinner";
+            _stW[_stW.childCount - 1].name = "body-wider"; _stW[0].name = "body-narrower";
+            _stH[_stH.childCount - 1].name = "body-taller"; _stH[0].name = "body-shorter";
             _paints = BuildColours(null, 32);
             all.Add(_paints);
             scroll.Add(all);
@@ -503,6 +507,7 @@ namespace DeviceForge.Client.Screens
                     Kit.Radius(dot, 6.5f);
                     dots.Add(dot);
                 }
+                _btnPaint.name = "bench-paint";
                 _btnPaint.Add(dots);
                 _btnPaint.style.position = Position.Absolute;
                 _btnPaint.style.left = 0; _btnPaint.style.bottom = 0;
@@ -609,11 +614,12 @@ namespace DeviceForge.Client.Screens
                 if (pv != null) pv.AddYaw((e.position.x - lastX) * 0.6f);
                 lastX = e.position.x;
             });
+            _viewHost.RegisterCallback<PointerCancelEvent>(e => { if (_viewHost.HasPointerCapture(e.pointerId)) _viewHost.ReleasePointer(e.pointerId); });
             _viewHost.RegisterCallback<PointerUpEvent>(e => { if (_viewHost.HasPointerCapture(e.pointerId)) _viewHost.ReleasePointer(e.pointerId); });
 
             var front = Kit.BenchTool(Kit.BenchGlyph.Front, () => { var pv = GameApp.I != null ? GameApp.I.Preview : null; if (pv != null) pv.FaceFront(0.6f, true); }, () => "Face it front. Drag the phone to turn it.");
             _btnXray = Kit.BenchTool("parts/phone_exploded", ToggleXray, () => "Look inside" + (Layout.Touch ? "." : " (X)."), 34);
-            front.name = "bench-front";
+            front.name = "bench-front"; _btnXray.name = "bench-xray";
             front.style.position = Position.Absolute; front.style.left = 4; front.style.bottom = 4;
             _btnXray.style.position = Position.Absolute; _btnXray.style.right = 4; _btnXray.style.bottom = 4;
             _btnXray.style.backgroundColor = _xray ? Theme.AmberDeep : Theme.Raised2;
@@ -660,6 +666,7 @@ namespace DeviceForge.Client.Screens
             _priceRow.Add(band);
             bool roomy = width >= 62 + 4 * Theme.T.Stepper + 90;
             _stPrice = new Kit.Stepper(149, 19, 2999, 1, v => "$" + v.ToString("0"), v => Edit("price", () => _d.PlannedPrice = Math.Round(v)), roomy ? 10 : 0);
+            _stPrice.name = "bench-price";
             _priceRow.Add(_stPrice);
             scroll.Add(_priceRow);
 
@@ -684,7 +691,7 @@ namespace DeviceForge.Client.Screens
             var tools = new VisualElement();
             tools.style.flexDirection = FlexDirection.Row;
             tools.style.alignItems = Align.Center;
-            _name = new TextField { isDelayed = true, maxLength = 24 };
+            _name = new TextField { name = "bench-rename", isDelayed = true, maxLength = 24 };
             _name.AddToClassList("df-field");
             _name.style.flexGrow = 1; _name.style.flexShrink = 1; _name.style.minWidth = 0;
             _name.style.marginLeft = _name.style.marginRight = 0;
@@ -700,6 +707,7 @@ namespace DeviceForge.Client.Screens
             tools.Add(_name);
             _btnCopy = Kit.BenchTool("icons/act_copy", Duplicate, () => "Copy" + (Layout.Touch ? "" : " (Ctrl+D)") + ": a new phone that starts like this one.");
             _btnDelete = Kit.BenchTool("icons/act_remove", DeleteAsk, () => _locked ? "Built phones cannot be deleted." : "Delete this one.");
+            _btnCopy.name = "bench-copy"; _btnDelete.name = "bench-delete";
             _btnCopy.style.marginLeft = 6; _btnDelete.style.marginLeft = 6;
             tools.Add(_btnCopy);
             tools.Add(_btnDelete);

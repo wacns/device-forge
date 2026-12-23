@@ -34,6 +34,9 @@ namespace DeviceForge.Client.Screens
                 else if (light && !size) { value = value.Substring(q + 2); was = was.Substring(w + 2); }
                 // both changed: the whole of today's screen says more than half of each
             }
+            // no room for both: the size of a screen says more
+            q = value.IndexOf("\" ", StringComparison.Ordinal);
+            if (q > 0 && value.Length > room + 2) { value = value.Substring(0, q + 1); int w = was.IndexOf('"'); if (w > 0) was = was.Substring(0, w + 1); }
             if (value.Length == 0 && was.Length == 0) return;
             if (was == value) { was = ""; return; }
             if (was.Length > 0)

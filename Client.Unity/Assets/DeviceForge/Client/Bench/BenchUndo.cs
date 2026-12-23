@@ -138,7 +138,9 @@ namespace DeviceForge.Client.Screens
             // a miniaturise pick shrinks the part in the design itself: the steps have to follow
             int picks = G.S.MiniPicks.Count;
             if (_miniGame == G && picks != _miniSeen) FollowMiniPicks();
-            _miniGame = G; _miniSeen = picks;
+            int bought = Bought();
+            if (_miniGame == G && bought != _boughtSeen) FollowUpgrade();
+            _miniGame = G; _miniSeen = picks; _boughtSeen = bought;
             if (_d == null) return;
             if (_locked) { if (_hist.CanUndo || _hist.Changed) _hist.Clear(); return; }
             var h = LiveHint();
@@ -146,7 +148,17 @@ namespace DeviceForge.Client.Screens
         }
 
         private Game _miniGame;
-        private int _miniSeen;
+        private int _miniSeen, _boughtSeen;
+
+        /// <summary>How many small upgrades the company has, wherever they were bought.</summary>
+        private int Bought()
+        {
+            int n = 0;
+            foreach (int v in G.S.Tech.Strong) n += v;
+            foreach (int v in G.S.Tech.Lean) n += v;
+            foreach (int v in G.S.Tech.Refine) n += v;
+            return n;
+        }
 
         private void FollowMiniPicks()
         {

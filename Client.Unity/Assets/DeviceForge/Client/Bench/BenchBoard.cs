@@ -232,6 +232,7 @@ namespace DeviceForge.Client.Screens
             _zoomBox.AddToClassList("df-seg");
             var zin = Kit.BenchToolButton(Kit.BenchGlyph.Plus, "", () => ZoomBy(1.25f), Kit.BtnKind.Normal, true);
             var zout = Kit.BenchToolButton(Kit.BenchGlyph.Minus, "", () => ZoomBy(0.8f), Kit.BtnKind.Normal, true);
+            zin.name = "bench-zoom-in"; zout.name = "bench-zoom-out";
             zout.style.marginTop = 4;
             Kit.Tip(zin, () => "Zoom in. Pinch works too; drag an empty spot to move around.");
             _zoomBox.Add(zin); _zoomBox.Add(zout);

@@ -44,7 +44,7 @@ namespace DeviceForge.Client.Screens
                 Root.style.paddingLeft = 4; Root.style.paddingRight = 4;
                 Kit.Radius(Root, 10);
                 float pic = Layout.Compact ? 32 : 42;
-                _room = Layout.Compact ? (width < 160 ? 10 : 13) : 16;
+                _room = Mathf.Max(3, Mathf.FloorToInt((width - pic - 18 - 30 - 13) / (Layout.Compact ? 7.2f : 7.8f)));   // letters that fit beside the picture, the arrow and the price
                 var tile = Kit.PicTile(key, pic, accent);
                 tile.pickingMode = PickingMode.Ignore;
                 _pic = tile.Q<Picture>();

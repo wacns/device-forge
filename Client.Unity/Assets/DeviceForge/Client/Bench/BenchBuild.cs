@@ -54,7 +54,7 @@ namespace DeviceForge.Client.Screens
                 t.style.paddingTop = 4; t.style.paddingBottom = 4;
                 t.style.backgroundColor = Theme.Raised2;
                 Kit.Radius(t, Theme.T.RadiusCtl);
-                var face = Kit.Portrait(p.Face, 48);
+                var face = TeamKit.Face(p, 48);
                 face.pickingMode = PickingMode.Ignore;
                 t.Add(face);
                 var n = Kit.Display(Game.FirstName(p), Theme.FsTiny, Theme.Text, true);
