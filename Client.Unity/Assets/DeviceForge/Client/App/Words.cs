@@ -74,8 +74,11 @@ namespace DeviceForge.Client.App
                 case EventKind.ExpoInvite: return "You are invited to the Expo";
                 case EventKind.ExpoAwards: return "The Expo has its winners";
                 case EventKind.ResearchDone:
-                    int track = e.Id / 16;
-                    return e.Id >= 0 && track < Defs.Tracks.Length ? "Invented: " + Defs.Tier((TrackId)track, e.Id % 16).Name : Short(e.Text);
+                    var gen = e.Id >= 0 && e.Id / 16 < Lines.Count ? Lines.Gen((LineId)(e.Id / 16), e.Id % 16) : null;
+                    return gen != null ? "Invented: " + gen.Name : Short(e.Text);
+                case EventKind.DoorKnock: return "New people want to join";
+                case EventKind.RivalEnters: return rival + " enters the market";
+                case EventKind.PhoneDropped: return e.Id > 0 ? "Shops want to drop " + name : "Shops dropped " + name;
                 default: return string.IsNullOrEmpty(e.Text) ? null : Short(e.Text);
             }
         }
@@ -86,18 +89,22 @@ namespace DeviceForge.Client.App
             if (item == null) return "icons/news";
             string s = item.Text ?? "";
             Func<string, bool> starts = x => s.StartsWith(x, StringComparison.Ordinal);
+            // a picture for what the line is about: a person's face, else the kind of news
+            var g = Session.G;
+            if (g != null && item.Rival < 0)
+                foreach (var p in g.S.People.All) if (!string.IsNullOrEmpty(p.Name) && (starts(Game.FirstName(p) + " ") || starts(Game.FirstName(p) + ":") || starts(p.Name + " "))) return p.Face;
             if (item.Rival >= 0) return ArtKeys.Boss(item.Rival, s.IndexOf("price war", StringComparison.OrdinalIgnoreCase) >= 0 || starts("Kobbel cuts"));
             if (starts("Offer:") || starts("Deal:")) return "icons/nav_deals";
             if (starts("Delivered:") || starts("Late delivery:")) return "icons/stat_delivery";
             if (starts("Ordered ")) return "icons/stat_stock";
-            if (starts("Research ") || starts("Miniaturised:")) return "icons/nav_research";
+            if (starts("Research ") || starts("Miniaturised:") || starts("Invented:") || starts("Started:") || starts("Stopped:") || starts("New idea:")) return "icons/nav_research";
+            if (starts("Chapter ")) return "icons/calendar";
             if (starts("Prototype ")) return "icons/nav_bench";
             if (starts("LAUNCH:")) return "icons/nav_products";
             if (starts("SOLD OUT:") || s.EndsWith("is sold out and retired", StringComparison.Ordinal)) return "icons/state_soldout";
             if (starts("Loan:") || starts("Back above")) return "icons/nav_money";
             if (starts("TROPHY:")) return "icons/trophy_device";
             if (starts("Moved into") || starts("Restructuring:")) return "research/facility_2";
-            if (s.IndexOf(" joins as ", StringComparison.Ordinal) >= 0) return "icons/nav_company";
             return item.Kind == 2 ? "icons/state_ok" : item.Kind == 3 ? "icons/state_warn" : "icons/news";
         }
     }

@@ -21,6 +21,8 @@ namespace DeviceForge.Client.UI
                 case EffectKind.Price: return "icons/stat_price";
                 case EffectKind.Time: return "icons/stat_time";
                 case EffectKind.Reputation: return "icons/fx_reputation";
+                case EffectKind.Pay: return "icons/stat_cost";
+                case EffectKind.Leaves: return "people/seat_empty";
                 default: return "icons/fx_nothing";
             }
         }

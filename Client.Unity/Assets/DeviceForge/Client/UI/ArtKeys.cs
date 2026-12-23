@@ -35,6 +35,11 @@ namespace DeviceForge.Client.UI
             new Rule(CellsC, "cell battery stamina market venue reach share sales sound save"),
             new Rule(Assembly, "assembly shell build input audio preset phone settings lock"),
             new Rule(Extras, "features vibration company skill morale state_ok facility ir morale"),
+            new Rule(DisplayC, "camera line_camera skill_craft"),
+            new Rule(Stock, "storage extra_card"),
+            new Rule(Extras, "memory software extra_ skill_code line_"),
+            new Rule(Assembly, "body_ job_ tal_ step_ energy sign pin"),
+            new Rule(Silicon, "skill_circuit"),
             new Rule(Research, "research rp lab_ bay_ focus future"),
         };
 
@@ -55,24 +60,42 @@ namespace DeviceForge.Client.UI
 
         // ---------------------------------------------------------------- parts and research
 
-        public static string Soc(int tier) { return T("parts/soc_t", tier, 6); }
-        public static string Radio(int tier) { return T("parts/radio_t", tier, 5); }
-        public static string Display(int tier) { return T("parts/display_t", tier, 5); }
-        public static string Cells(int tier) { return T("parts/cells_t", tier, 4); }
+        /// <summary>The picture of one generation of a line, from Core's table; numbers past either end give the first or last one.</summary>
+        public static string Gen(LineId line, int gen)
+        {
+            var g = Lines.Gen(line, Mathf.Clamp(gen, 1, Lines.Line(line).Gens));
+            return g != null ? g.Picture : "parts/part_unknown";
+        }
+        public static string Soc(int gen) { return Gen(LineId.Chip, gen); }
+        public static string Radio(int gen) { return Gen(LineId.Network, gen); }
+        public static string Display(int gen) { return Gen(LineId.Screen, gen); }
+        public static string Cells(int gen) { return Gen(LineId.Battery, gen); }
+        /// <summary>The small sign of a line ("icons/line_memory").</summary>
+        public static string LineIcon(LineId line) { return Lines.Line(line).Icon; }
+
+        // in LineId order
+        private static readonly Color[] LineColors = { Silicon, Theme.Hex(0x2F9E6E), Theme.Hex(0xB9783F), DisplayC, Theme.Hex(0xC24C8A), CellsC, RadioC, Theme.Hex(0x6FA82C), Assembly };
+        /// <summary>The tile colour of a line; the tracks of before keep theirs.</summary>
+        public static Color LineColor(LineId line) { return LineColors[Mathf.Clamp((int)line, 0, LineColors.Length - 1)]; }
 
         // in TrackId order
         private static readonly string[] TrackNames = { "silicon", "process", "radio", "display", "cells", "assembly" };
-        private static readonly int[] DrawnTiers = { 6, 4, 5, 5, 4, 5 };
-        private static readonly string[] TierStems = { "parts/soc_t", "research/process_t", "parts/radio_t", "parts/display_t", "parts/cells_t", "research/assembly_t" };
         private static readonly Color[] TrackColors = { Silicon, Process, RadioC, DisplayC, CellsC, Assembly };
 
         private static int Tr(int track) { return Mathf.Clamp(track, 0, TrackNames.Length - 1); }
 
-        /// <summary>A research tier's picture; tiers above the last drawn one show the track's blueprint.</summary>
+        /// <summary>A generation by its old track number (Core keeps those numbers as a read-only copy).</summary>
         public static string Tier(int track, int tier)
         {
-            int t = Tr(track);
-            return tier > DrawnTiers[t] ? Future(t) : T(TierStems[t], tier, DrawnTiers[t]);
+            switch ((TrackId)Tr(track))
+            {
+                case TrackId.Silicon: return Soc(tier);
+                case TrackId.Radio: return Radio(tier);
+                case TrackId.Display: return Display(tier);
+                case TrackId.Cells: return Cells(tier);
+                case TrackId.Assembly: return Gen(LineId.Body, tier);
+                default: return T("research/process_t", tier, 4);
+            }
         }
         public static string Tier(TrackId track, int tier) { return Tier((int)track, tier); }
         public static string Track(int track) { return "research/track_" + TrackNames[Tr(track)]; }
@@ -90,7 +113,10 @@ namespace DeviceForge.Client.UI
                 case PartKind.Audio: return "parts/audio";
                 case PartKind.Vibration: return "parts/vibration";
                 case PartKind.IrPort: return "parts/ir";
-                default: return "parts/part_unknown";
+                case PartKind.Memory: return Gen(LineId.Memory, tier);
+                case PartKind.Storage: return Gen(LineId.Storage, tier);
+                case PartKind.Camera: return Gen(LineId.Camera, tier);
+                default: var x = Lines.ExtraOf(kind); return x != null ? x.Picture : "parts/part_unknown";
             }
         }
 
@@ -111,7 +137,7 @@ namespace DeviceForge.Client.UI
 
         // ---------------------------------------------------------------- people
 
-        private static readonly string[] RivalNames = { "kobbel", "vantine", "echoline" };
+        private static readonly string[] RivalNames = { "kobbel", "vantine", "echoline", "corvane", "zhurav" };
         public static string Boss(int rival, bool angry = false) { return Pick("people/boss_", RivalNames, rival) + (angry ? "_angry" : ""); }
         public static string Emblem(int rival) { return Pick("people/emblem_", RivalNames, rival); }
         public static string RivalPhone(int rival) { return Pick("parts/phone_", RivalNames, rival); }
@@ -205,7 +231,15 @@ namespace DeviceForge.Client.UI
                 case EventKind.SoldOut: return "icons/state_soldout";
                 case EventKind.OverdraftWarning: case EventKind.Insolvency: case EventKind.Bankrupt: return "research/overdraft";
                 case EventKind.FacilityUnlocked: return Facility(2);
-                case EventKind.CandidatesRefreshed: return "icons/nav_company";
+                case EventKind.CandidatesRefreshed: case EventKind.DoorKnock: return "icons/nav_company";
+                case EventKind.PersonTired: return "icons/energy";
+                case EventKind.PersonLevelUp: return "icons/fx_skill";
+                case EventKind.TalentDue: return "icons/star";
+                case EventKind.PersonLeft: return "people/seat_empty";
+                case EventKind.ChapterOpens: case EventKind.EraEnd: return "icons/calendar";
+                case EventKind.MustHaveSoon: return "icons/nav_market";
+                case EventKind.RivalEnters: return rival >= 0 ? Boss(rival) : "icons/nav_market";
+                case EventKind.PhoneDropped: return "icons/state_soldout";
                 default: return "icons/news";
             }
         }
@@ -228,6 +262,9 @@ namespace DeviceForge.Client.UI
                 case EventKind.OverdraftWarning: case EventKind.Insolvency: return "scenes/ev_moneylow";
                 case EventKind.Bankrupt: return "scenes/ev_bankrupt";
                 case EventKind.FacilityUnlocked: return "scenes/ev_moving";
+                case EventKind.DoorKnock: return "scenes/hire_door";
+                case EventKind.TalentDue: return "scenes/ev_talent";
+                case EventKind.PhoneDropped: return "scenes/ev_dropped";
                 default: return null;
             }
         }

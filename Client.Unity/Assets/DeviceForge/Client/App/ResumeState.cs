@@ -8,7 +8,7 @@ using UnityEngine;
 namespace DeviceForge.Client.App
 {
     /// <summary>The last thing the player did, for the one line shown on reopening. Stored as a number: append only.</summary>
-    public enum LastAction { None, EditedDesign, StartedPrototype, OrderedBatch, SetPrice, CommittedLaunch, SetMarketing, StartedResearch, AnsweredDilemma }
+    public enum LastAction { None, EditedDesign, StartedPrototype, OrderedBatch, SetPrice, CommittedLaunch, SetMarketing, StartedResearch, AnsweredDilemma, ImprovedPart, Hired }
 
     /// <summary>
     /// Where the player was when the app was last left: the screen, design, product and bench tab, plus the last action.
@@ -18,7 +18,7 @@ namespace DeviceForge.Client.App
     [Serializable]
     public sealed class ResumeState
     {
-        public const int CurrentVersion = 1;
+        public const int CurrentVersion = 2;
 
         public int Version = CurrentVersion;
         public ulong Seed;
@@ -28,7 +28,7 @@ namespace DeviceForge.Client.App
         public int ProductId = -1;
         public int BenchTab;
         public int LastAction;           // App.LastAction
-        public int LastActionId = -1;    // design, product, or track * 16 + tier
+        public int LastActionId = -1;    // design, product, line * 16 + generation, or person
         public int LastActionWeek = -1;
         public bool Quit;                // the player closed the game (not the system): the next start shows the title
         public long Written;             // UTC ticks
@@ -75,7 +75,7 @@ namespace DeviceForge.Client.App
             {
                 if (!File.Exists(FilePath)) return null;
                 var r = JsonUtility.FromJson<ResumeState>(File.ReadAllText(FilePath));
-                if (r == null || r.Version != CurrentVersion || r.Seed != g.S.Seed || r.Week != g.S.Week) return null;
+                if (r == null || r.Version < 1 || r.Version > CurrentVersion || r.Seed != g.S.Seed || r.Week != g.S.Week) return null;
                 return r;
             }
             catch (Exception e) { Debug.LogWarning("Resume state not read: " + e.Message); return null; }
@@ -141,10 +141,20 @@ namespace DeviceForge.Client.App
                 case App.LastAction.CommittedLaunch: if (p != null) return pre + "committed the launch of " + p.Name + "."; break;
                 case App.LastAction.SetMarketing: if (p != null) return pre + "set the marketing of " + p.Name + "."; break;
                 case App.LastAction.StartedResearch:
-                    int track = LastActionId / 16;
-                    if (LastActionId >= 0 && track < Defs.Tracks.Length) return pre + "started " + Defs.Tracks[track].Name + " research.";
+                {
+                    // a resume file from before 0.3 has track * 16 + tier here: then the names could be wrong, so it says less
+                    int line = LastActionId / 16;
+                    var gen = Version >= 2 && LastActionId >= 0 && line < Lines.Count ? Lines.Gen((LineId)line, LastActionId % 16) : null;
+                    return gen != null ? pre + "started to invent " + gen.Name + "." : pre + "started to invent something.";
+                }
+                case App.LastAction.ImprovedPart: return pre + "made your parts better.";
+                case App.LastAction.Hired:
+                {
+                    var who = LastActionId >= 0 ? g.PersonById(LastActionId) : null;
+                    if (who != null) return pre + "hired " + Game.FirstName(who) + ".";
                     break;
-                case App.LastAction.AnsweredDilemma: return pre + "answered a dilemma.";
+                }
+                case App.LastAction.AnsweredDilemma: return pre + "answered a question.";
             }
             if (Screen == (int)ScreenId.Bench)
             {
@@ -164,7 +174,8 @@ namespace DeviceForge.Client.App
         private static int _seenWeek;
         private static readonly Dictionary<int, long> Designs = new Dictionary<int, long>();
         private static readonly Dictionary<int, ProductMark> Marks = new Dictionary<int, ProductMark>();
-        private static readonly List<int> Bays = new List<int>();
+        private static readonly HashSet<int> Projects = new HashSet<int>(), Team = new HashSet<int>();
+        private static double _spent;
         private static int _dilemmas;
 
         private struct ProductMark { public double Price, Marketing; public int Batches; public bool Committed; }
@@ -201,19 +212,16 @@ namespace DeviceForge.Client.App
                     else if (p.Price != m.Price) Note(App.LastAction.SetPrice, p.Id);
                     else if (p.Marketing != m.Marketing) Note(App.LastAction.SetMarketing, p.Id);
                 }
-                for (int i = 0; i < g.S.Bays.Count; i++)
-                {
-                    int key = BayKey(g.S.Bays[i]);
-                    if (key >= 0 && (i >= Bays.Count || Bays[i] != key)) Note(App.LastAction.StartedResearch, key);
-                }
+                bool started = false;
+                foreach (var p in g.S.Tech.Projects) if (!Projects.Contains(p.Id)) { started = true; Note(App.LastAction.StartedResearch, (int)p.Line * 16 + p.Gen); }
+                if (!started && g.S.People.RpSpent > _spent + 0.5) Note(App.LastAction.ImprovedPart, -1);
+                foreach (var p in g.Team()) if (!Team.Contains(p.Id)) Note(App.LastAction.Hired, p.Id);
                 if (g.S.Dilemmas.Count < _dilemmas) Note(App.LastAction.AnsweredDilemma, -1);
             }
             Rebase(g);
         }
 
         private static void Note(LastAction a, int id) { _action = a; _actionId = id; _actionWeek = Session.G.S.Week; }
-
-        private static int BayKey(Bay b) { return b.Track < 0 ? -1 : b.Track * 16 + b.Tier; }
 
         private static void Rebase(Game g)
         {
@@ -225,8 +233,11 @@ namespace DeviceForge.Client.App
             Marks.Clear();
             foreach (var p in g.S.Products)
                 if (p.Owner < 0) Marks[p.Id] = new ProductMark { Price = p.Price, Marketing = p.Marketing, Batches = p.Batches.Count, Committed = p.LaunchCommitted };
-            Bays.Clear();
-            foreach (var b in g.S.Bays) Bays.Add(BayKey(b));
+            Projects.Clear();
+            foreach (var p in g.S.Tech.Projects) Projects.Add(p.Id);
+            Team.Clear();
+            foreach (var p in g.Team()) Team.Add(p.Id);
+            _spent = g.S.People.RpSpent;
         }
 
         private static long Hash(Design d)
@@ -239,7 +250,8 @@ namespace DeviceForge.Client.App
                 h = h * 31 + d.Input; h = h * 31 + d.BatteryX; h = h * 31 + d.BatteryY;
                 h = h * 31 + d.Diagonal.GetHashCode(); h = h * 31 + d.Clock.GetHashCode(); h = h * 31 + d.PlannedPrice.GetHashCode();
                 h = h * 31 + d.SocTier; h = h * 31 + d.RadioTier; h = h * 31 + d.DisplayTier; h = h * 31 + d.CellsTier;
-                h = h * 31 + d.ShellColor;
+                h = h * 31 + d.ShellColor; h = h * 31 + d.MemoryTier; h = h * 31 + d.StorageTier; h = h * 31 + d.CameraTier; h = h * 31 + d.SoftwareTier; h = h * 31 + d.BodyTier;
+                h = h * 31 + (d.Flash ? 1 : 0); h = h * 31 + (d.Seal ? 1 : 0);
                 foreach (var p in d.Parts) { h = h * 31 + p.Kind; h = h * 31 + p.X; h = h * 31 + p.Y; h = h * 31 + p.W; h = h * 31 + p.H; }
                 return h;
             }

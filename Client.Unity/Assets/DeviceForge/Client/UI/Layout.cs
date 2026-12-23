@@ -163,7 +163,7 @@ namespace DeviceForge.Client.UI
             }
         }
 
-        /// <summary>Sets the user UI size (percent) and persists it. The canvas floor (640 x 360 u) still applies.</summary>
+        /// <summary>Sets the user UI size (percent) and persists it. The canvas floor (624 x 352 u of safe area) still applies.</summary>
         public static void SetUserScale(int percent, bool persist = true)
         {
             UserScale = Mathf.Clamp(percent, 50, 200);
@@ -214,8 +214,23 @@ namespace DeviceForge.Client.UI
             float s = dpi / BaseDpi * (userPercent / 100f);
             var px = PanelPx();
             float w = px.x, h = px.y;
+            // the floor counts what is left inside the notch and the home bar: every phone layout is made for 624 x 352 u
+            // of safe area. A side takes its inset or the touch margin (in u), whichever is larger, so each pair is a limit
             s = Mathf.Min(s, w / 640f, h / 360f);
+            var c = SafePx(w, h);
+            float m = Touch ? TouchMargin : 0;
+            s = Mathf.Min(s, Mathf.Min((w - c.x - c.z) / 624f, (w - Mathf.Max(c.x, c.z)) / (624f + m)));
+            s = Mathf.Min(s, Mathf.Min((h - c.y - c.w) / 352f, (h - c.y) / (352f + m)));
             return Mathf.Max(s, 0.5f);
+        }
+
+        /// <summary>The unsafe edges in px: left, top, right, bottom.</summary>
+        private static Vector4 SafePx(float w, float h)
+        {
+            if (SimulatedSafe) return _argSafePx;
+            var sa = Screen.safeArea;
+            if (sa.width <= 0 || sa.height <= 0) return Vector4.zero;
+            return new Vector4(Mathf.Max(0, sa.xMin), Mathf.Max(0, h - sa.yMax), Mathf.Max(0, w - sa.xMax), Mathf.Max(0, sa.yMin));
         }
 
         private static void Compute()
@@ -241,14 +256,7 @@ namespace DeviceForge.Client.UI
             Canvas = new Vector2(w / scale, h / scale);
 
             // safe area in u
-            Vector4 rawPx;
-            if (SimulatedSafe) rawPx = _argSafePx;
-            else
-            {
-                var sa = Screen.safeArea;
-                rawPx = new Vector4(sa.xMin, h - sa.yMax, w - sa.xMax, sa.yMin);
-                if (sa.width <= 0 || sa.height <= 0) rawPx = Vector4.zero;
-            }
+            var rawPx = SafePx(w, h);
             var raw = new Vector4(Mathf.Max(0, rawPx.x / scale), Mathf.Max(0, rawPx.y / scale), Mathf.Max(0, rawPx.z / scale), Mathf.Max(0, rawPx.w / scale));
             float m = Touch ? TouchMargin : 0;
             var ins = new Vector4(Mathf.Max(raw.x, m), raw.y, Mathf.Max(raw.z, m), Mathf.Max(raw.w, m));

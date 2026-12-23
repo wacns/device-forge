@@ -44,6 +44,19 @@ namespace DeviceForge.Client.App
         public static Action<Shell> StartPractice;      // Settings, "Play the lesson again"
         public static Action ResetIntros;               // Settings, "Show Pip's cards again"
 
+        /// <summary>"New company" may offer the later doors (2007, 2016): once the lesson was finished or skipped on this device.</summary>
+        public static bool StartsOpen
+        {
+            get
+            {
+                if (Tutorial.LessonStore.Device("finished") || Tutorial.LessonStore.Device("skipped")) return true;
+                var g = Session.G;
+                if (g == null || g.TutorialOn || Session.InPractice) return false;
+                Tutorial.LessonStore.MarkDevice("skipped");   // a company without a running lesson: it was skipped, or is older than the lesson
+                return true;
+            }
+        }
+
         // ---------------------------------------------------------------- entering a game
 
         /// <summary>
@@ -53,6 +66,7 @@ namespace DeviceForge.Client.App
         public static void Enter(Shell shell, bool resume = false)
         {
             if (TitleScreen.IsOpen) TitleScreen.Close(shell);
+            shell.CloseAll();   // whatever was open belongs to the company before
             if (Session.G == null) { shell.Show(ScreenId.Home); return; }
             if (!resume || !ResumeState.Apply(shell)) shell.Show(Session.G.TutorialOn ? ScreenId.Bench : ScreenId.Home);
             shell.RefreshAll();
@@ -124,7 +138,9 @@ namespace DeviceForge.Client.App
                 case EventKind.RivalLaunched: case EventKind.RivalReaction: case EventKind.RivalClone: return ScreenId.Market;
                 case EventKind.OverdraftWarning: case EventKind.Insolvency: case EventKind.YearEnd: return ScreenId.Finance;
                 case EventKind.DilemmaNew: case EventKind.ExpoInvite: return ScreenId.Home;
-                case EventKind.FacilityUnlocked: case EventKind.CandidatesRefreshed: return ScreenId.Company;
+                case EventKind.FacilityUnlocked: case EventKind.CandidatesRefreshed: case EventKind.DoorKnock: case EventKind.PersonLeft: return ScreenId.Company;
+                case EventKind.RivalEnters: case EventKind.MustHaveSoon: return ScreenId.Market;
+                case EventKind.PhoneDropped: return ScreenId.Products;
                 default: return null;
             }
         }

@@ -190,6 +190,7 @@ namespace DeviceForge.Client.App
         /// <summary>The current screen's per-frame update (GameApp).</summary>
         public void UpdateScreen()
         {
+            FollowKeyboard();
             var cs = CurrentScreen;
             if (cs == null) return;
             if (_modals.Count == 0) cs.Update(); else InScreen(cs.Update);
@@ -221,7 +222,12 @@ namespace DeviceForge.Client.App
                 Show(cur);
                 RefreshAll();
             }
-            else if (CurrentScreen != null) InScreen(CurrentScreen.OnLayout);
+            else
+            {
+                PlaceToasts();
+                if (CurrentScreen != null) InScreen(CurrentScreen.OnLayout);
+            }
+            ResizeSheets();
         }
 
         private void ApplyInsets()
@@ -323,6 +329,7 @@ namespace DeviceForge.Client.App
             SafeRoot.Insert(0, _frame);
             foreach (var kv in new List<KeyValuePair<ScreenId, int>>(_badgeCounts)) SetBadge(kv.Key, kv.Value);
             PaintRail();
+            ToastLayer.Clear();
             PlaceToasts();
             ApplyInsets();
             UpdateBleedScrim();
@@ -915,9 +922,10 @@ namespace DeviceForge.Client.App
             string s = item.Text ?? "";
             Func<string[], bool> starts = a => { foreach (var x in a) if (s.StartsWith(x, StringComparison.Ordinal)) return true; return false; };
             if (starts(new[] { "Offer:", "Deal:", "Delivered:", "Late delivery:" }) || s.Contains(" walked away from the table")) return ScreenId.Offers;
-            if (starts(new[] { "Research ", "Miniaturised:" })) return ScreenId.Research;
+            if (starts(new[] { "Research ", "Miniaturised:", "Invented:", "Started:", "Stopped:", "New idea:" }) || s.EndsWith(" is ready for your next phone", StringComparison.Ordinal)) return ScreenId.Research;
             if (starts(new[] { "Loan:", "Back above" })) return ScreenId.Finance;
-            if (starts(new[] { "Moved into", "Restructuring:" }) || s.Contains(" joins as ")) return ScreenId.Company;
+            if (starts(new[] { "Moved into", "Restructuring:" })) return ScreenId.Company;
+            if (G != null && item.Rival < 0) foreach (var p in G.S.People.All) if (!string.IsNullOrEmpty(p.Name) && (s.StartsWith(Game.FirstName(p) + " ", StringComparison.Ordinal) || s.StartsWith(Game.FirstName(p) + ":", StringComparison.Ordinal))) return ScreenId.Company;
             if (starts(new[] { "Ordered ", "Prototype ", "LAUNCH:", "SOLD OUT:", "Student discount", "The student discount", "You recalled" }) || s.EndsWith("is sold out and retired", StringComparison.Ordinal)) return ScreenId.Products;
             return ScreenId.Market;
         }
@@ -1104,7 +1112,9 @@ namespace DeviceForge.Client.App
         {
             var old = CurrentScreen;
             if (old != null && old.Root != null) { old.OnHide(); old.Root.RemoveFromHierarchy(); }
+            if (Current != id && Layout.Compact && (id == ScreenId.Bench || Current == ScreenId.Bench)) ToastLayer.Clear();   // toasts lie elsewhere there
             Current = id;
+            PlaceToasts();
             _new.Remove(id);
             SyncWorld();
             PaintBackdrop();
@@ -1289,7 +1299,7 @@ namespace DeviceForge.Client.App
             overlay.style.justifyContent = Justify.Center;
             var card = Kit.Card(28);
             card.AddToClassList("df-modal");
-            if (!stage) card.style.width = Mathf.Min(width, Layout.Safe.width - (Layout.Wide ? 48 : 32));
+            if (!stage) { card.style.width = CardWidth(width); _wanted[card] = width; }
             else card.style.width = width;
             card.style.maxHeight = Length.Percent(92);
             if (!stage) card.style.maxWidth = Length.Percent(97);
@@ -1297,7 +1307,7 @@ namespace DeviceForge.Client.App
             if (stage) card.style.backgroundColor = Theme.W.Bottom; else Dress(card);
             card.Add(content);
             overlay.Add(card);
-            if (dismissable) overlay.RegisterCallback<ClickEvent>(e => { if (e.target == overlay) CloseModal(card); });
+            if (dismissable) CloseOutside(overlay, card);
             Push(card, overlay, dismissable);
             Tween.FadeIn(overlay, 0.18f);
             Tween.PopIn(card, 0.3f);
@@ -1478,7 +1488,8 @@ namespace DeviceForge.Client.App
             overlay.style.justifyContent = Justify.Center;
             var card = Kit.Card(Layout.Wide ? 24 : 16);
             card.AddToClassList("df-alert");
-            card.style.width = Mathf.Min(400, Layout.Safe.width - 32);
+            card.style.width = CardWidth(400);
+            _wanted[card] = 400;
             Dress(card);
             card.Add(Kit.Display(title, Theme.FsBig, Theme.Text, true));
             var body = Kit.Text(text, Theme.Fs, Theme.Text);
@@ -1492,11 +1503,21 @@ namespace DeviceForge.Client.App
             row.Add(Kit.Button(commit, () => { CloseModal(card); onCommit?.Invoke(); }, danger ? Kit.BtnKind.Danger : Kit.BtnKind.Primary));
             card.Add(row);
             overlay.Add(card);
-            overlay.RegisterCallback<ClickEvent>(e => { if (e.target == overlay) CloseModal(card); });
+            CloseOutside(overlay, card);
             Push(card, overlay, true);
             Tween.FadeIn(overlay, 0.15f);
             Tween.PopIn(card, 0.25f);
             return card;
+        }
+
+        /// <summary>
+        /// A tap beside a card closes it, but not in its first half second: a card that comes up under a finger on its way
+        /// somewhere else would be gone unread.
+        /// </summary>
+        private void CloseOutside(VisualElement overlay, VisualElement card)
+        {
+            float since = Time.unscaledTime;
+            overlay.RegisterCallback<ClickEvent>(e => { if (e.target == overlay && Finger.Tap(e) && Time.unscaledTime - since > 0.5f) CloseModal(card); });
         }
 
         private VisualElement Overlay(Color c)
@@ -1580,6 +1601,9 @@ namespace DeviceForge.Client.App
             _opaque.Remove(card);
             _modalWorld.Remove(card);
             _modalScene.Remove(card);
+            _resize.Remove(card);
+            _wanted.Remove(card);
+            Finger.Guard();
             SyncWorld();
             (card.userData as VisualElement)?.RemoveFromHierarchy();
             if (_modals.Count == 0)
@@ -1596,26 +1620,32 @@ namespace DeviceForge.Client.App
             if (_modals.Count > 0) CloseModal(_modals[_modals.Count - 1]);
         }
 
-        /// <summary>Compact: top centre under the top bar, at most 2. Regular / Wide: bottom right above the ticker, at most 3.</summary>
+        /// <summary>
+        /// Compact: top centre under the top bar, at most 2; on the Bench at the bottom left, over the board: its tool buttons
+        /// are at the top. Regular / Wide: bottom right above the ticker, at most 3.
+        /// </summary>
         private void PlaceToasts()
         {
             var t = Theme.T;
-            ToastLayer.Clear();
+            var st = ToastLayer.style;
             if (Layout.Compact)
             {
-                ToastLayer.style.left = t.RailW; ToastLayer.style.right = 0;
-                ToastLayer.style.top = t.TopBar + 9; ToastLayer.style.bottom = StyleKeyword.Auto;
-                ToastLayer.style.width = StyleKeyword.Auto;
-                ToastLayer.style.alignItems = Align.Center;
-                ToastLayer.style.flexDirection = FlexDirection.Column;
+                bool low = Current == ScreenId.Bench && !ModalOpen;
+                st.left = t.RailW + (low ? t.Pad : 0);
+                st.right = low ? new StyleLength(StyleKeyword.Auto) : 0;
+                st.top = low ? new StyleLength(StyleKeyword.Auto) : t.TopBar + 9;
+                st.bottom = low ? 4 : new StyleLength(StyleKeyword.Auto);
+                st.width = StyleKeyword.Auto;
+                st.alignItems = low ? Align.FlexStart : Align.Center;
+                st.flexDirection = FlexDirection.Column;
             }
             else
             {
-                ToastLayer.style.left = StyleKeyword.Auto; ToastLayer.style.top = StyleKeyword.Auto;
-                ToastLayer.style.right = t.Pad; ToastLayer.style.bottom = t.Ticker + 17;
-                ToastLayer.style.width = t.ToastW;
-                ToastLayer.style.alignItems = Align.Stretch;
-                ToastLayer.style.flexDirection = FlexDirection.ColumnReverse;
+                st.left = StyleKeyword.Auto; st.top = StyleKeyword.Auto;
+                st.right = t.Pad; st.bottom = t.Ticker + 17;
+                st.width = t.ToastW;
+                st.alignItems = Align.Stretch;
+                st.flexDirection = FlexDirection.ColumnReverse;
             }
         }
 
@@ -1656,10 +1686,12 @@ namespace DeviceForge.Client.App
         {
             var tk = Theme.T;
             bool compact = Layout.Compact;
+            PlaceToasts();
             var t = new VisualElement();
             t.name = "toast";
             t.AddToClassList("df-toast");
-            Kit.Hit(t);
+            // news without a link takes no touches: what lies under it stays in reach
+            if (onClick != null) Kit.Hit(t); else t.pickingMode = PickingMode.Ignore;
             t.style.flexDirection = FlexDirection.Row;
             t.style.alignItems = Align.Center;
             t.style.minHeight = 52;
@@ -1668,19 +1700,22 @@ namespace DeviceForge.Client.App
             Kit.Radius(t, 16);
             t.style.backgroundColor = Theme.Frame;
             Kit.Border(t, new Color(accent.r, accent.g, accent.b, 0.8f), 2);
-            if (compact) { t.style.marginBottom = 8; t.style.maxWidth = Mathf.Min(tk.ToastW, Layout.Safe.width - tk.RailW - 2 * tk.Pad); }
+            if (compact) { t.style.marginBottom = 8; t.style.maxWidth = Mathf.Min(tk.ToastW, (Layout.Safe.width - tk.RailW) * (Current == ScreenId.Bench && !ModalOpen ? 0.46f : 1) - 2 * tk.Pad); }
             else t.style.marginTop = 10;
-            t.Add(Kit.PicTile(picture, 40));
+            var tile = Kit.PicTile(picture, 40);
+            tile.pickingMode = PickingMode.Ignore;
+            t.Add(tile);
             var l = Kit.Text(text, Theme.FsSmall);
             if (!Layout.Wide) l.style.fontSize = tk.Fs;
             l.style.marginLeft = 10; l.style.flexShrink = 1;
+            l.pickingMode = PickingMode.Ignore;
             t.Add(l);
-            t.RegisterCallback<ClickEvent>(_ => { if (!ModalOpen) onClick?.Invoke(); t.RemoveFromHierarchy(); });
+            t.RegisterCallback<ClickEvent>(e => { if (!Finger.Tap(e)) return; Finger.Fire(t); t.RemoveFromHierarchy(); if (!ModalOpen) onClick?.Invoke(); });
             ToastLayer.Add(t);
             while (ToastLayer.childCount > tk.ToastMax) ToastLayer.RemoveAt(0);
             if (compact) Tween.SlideUp(t, -24, 0.22f); else Tween.SlideIn(t, 80, 0.22f);
             Sfx.Toast();
-            // a flick (up on a phone, right elsewhere) puts it away without opening what it links to
+            // a flick (up or sideways on a phone, right elsewhere) puts it away without opening what it links to
             Vector2 from = Vector2.zero; bool down = false;
             t.RegisterCallback<PointerDownEvent>(e => { from = e.position; down = true; });
             t.RegisterCallback<PointerUpEvent>(_ => down = false);
@@ -1688,7 +1723,7 @@ namespace DeviceForge.Client.App
             {
                 if (!down) return;
                 var d = (Vector2)e.position - from;
-                if (compact ? d.y < -14 : d.x > 32) { down = false; t.RemoveFromHierarchy(); }
+                if (compact ? d.y < -14 || Mathf.Abs(d.x) > 40 : d.x > 32) { down = false; t.RemoveFromHierarchy(); }
             });
             // the hold doubles while a finger rests on it
             bool held = false;

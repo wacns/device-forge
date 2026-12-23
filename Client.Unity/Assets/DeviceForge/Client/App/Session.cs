@@ -268,6 +268,19 @@ namespace DeviceForge.Client.App
             return end > 0 && int.TryParse(slot.Substring(ChapterPrefix.Length, end - ChapterPrefix.Length), out n) && n >= 1 && n <= Defs.Chapters.Length ? n : 0;
         }
 
+        /// <summary>The chapter saves of the running company: chapter to slot.</summary>
+        public static Dictionary<int, string> ChapterSlots()
+        {
+            var d = new Dictionary<int, string>();
+            if (G == null) return d;
+            for (int c = 1; c <= Defs.Chapters.Length; c++)
+            {
+                string slot = ChapterPrefix + c + "_" + RunKey(G.S);
+                if (File.Exists(Path.Combine(Dir, slot + ".json"))) d[c] = slot;
+            }
+            return d;
+        }
+
         private static void DeleteFiles(string slot)
         {
             foreach (var ext in new[] { ".json", ".json.tmp", ".json.bak", SaveCard.Ext })

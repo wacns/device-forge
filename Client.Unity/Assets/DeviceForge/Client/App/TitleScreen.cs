@@ -15,7 +15,6 @@ namespace DeviceForge.Client.App
     public static class TitleScreen
     {
         private static VisualElement _page;
-        private static int _generation;
 
         public static bool IsOpen { get { return _page != null && _page.panel != null; } }
 
@@ -24,13 +23,11 @@ namespace DeviceForge.Client.App
         {
             if (IsOpen) return;
             using (Theme.Use(World.Stage)) _page = shell.OpenFull(Build(shell, resume), World.Stage, "scenes/title");
-            _generation = Layout.Generation;
             var page = _page;
             Action relayout = () =>
             {
-                // a new size class (a rotated or split tablet, another UI size): the same page in the new sizes
-                if (_page != page || _generation == Layout.Generation) return;
-                _generation = Layout.Generation;
+                // another size, text size or safe area (a turned phone, a split tablet): the same page in the new sizes
+                if (_page != page || Layout.LastChange == LayoutChange.None) return;
                 page.Clear();
                 using (Theme.Use(World.Stage)) { var c = Build(shell, resume); c.style.flexGrow = 1; page.Add(c); }
             };
@@ -83,6 +80,9 @@ namespace DeviceForge.Client.App
                 Big(go, t);
                 left.Add(go);
                 left.Add(CompanyLine(g));
+                var story = StoryScreen.Strip(g, Layout.Compact ? 34 : 46);
+                story.style.marginTop = Layout.Compact ? 8 : 12;
+                left.Add(story);
             }
             var fresh = Kit.ActionButton("New company", "icons/state_new", () => Flows.OpenNewGame(shell, false), can ? Kit.BtnKind.Normal : Kit.BtnKind.Primary);
             fresh.name = "title-new";
