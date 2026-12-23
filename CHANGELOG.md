@@ -3,6 +3,24 @@
 Each `## vX.Y.Z` entry becomes the notes of that release (tools/release_notes.py). Add the entry for
 the version in `VERSION` before running `python tools/release.py`.
 
+## v0.3.0
+
+The big one: a real team, real upgrades and phones up to today.
+
+- Your developers are people now: each has a face, a name, skills, energy and a talent. Hire them, train
+  them, let them rest and choose what they work on. You see them at their desks, earning research points.
+- Research points are one big number at the top. Spend them on many small upgrades, or save for a
+  breakthrough.
+- A proper spec sheet: chip, memory, storage, screen, camera, battery, network, software and body. Two
+  taps upgrade a phone, with the numbers before and after.
+- The story goes on from 2000 to 2026: colour screens, cameras, touch phones, big screens and phones
+  that fold. Start in 2000, or later once you know the game.
+- Two new rivals, bigger buildings and more events.
+- Fixed: the lesson could not be finished by touch, because the price step came back again and again. A
+  company that is stuck there can go on.
+- Fixed: "New company" no longer asks for a name first. Pip asks once your first phone works.
+- Fixed: swipes that pressed buttons, slow presses that did nothing, screens that did not update.
+
 ## v0.2.0
 
 The picture update: a new look, a real tutorial and an ending.
