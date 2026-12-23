@@ -1,4 +1,5 @@
 using DeviceForge.Client.App;
+using DeviceForge.Client.Screens;
 using DeviceForge.Client.Tutorial;
 using DeviceForge.Core;
 
@@ -38,8 +39,8 @@ namespace DeviceForge.Client.Lab
 
 
         public static void Door(Shell shell) { if (Flows.OpenDoor != null) Flows.OpenDoor(shell); else Team(shell); }
-        public static void Building(Shell shell) { shell.Show(ScreenId.Company); }
-        public static void Team(Shell shell) { shell.Show(ScreenId.Company); }
+        public static void Building(Shell shell) { CompanyScreen.Focus(shell, 2); }
+        public static void Team(Shell shell) { CompanyScreen.Focus(shell, 0); }
         public static void Line(Shell shell, LineId line) { if (Flows.OpenLine != null) Flows.OpenLine(shell, line); else shell.Show(ScreenId.Research); }
         public static void Extras(Shell shell) { if (Flows.OpenExtras != null) Flows.OpenExtras(shell); else shell.Show(ScreenId.Research); }
     }

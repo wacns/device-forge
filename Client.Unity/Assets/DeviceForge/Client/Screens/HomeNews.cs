@@ -20,6 +20,10 @@ namespace DeviceForge.Client.Screens
         [AppInit]
         private static void Init(Shell shell)
         {
+            if (Flows.OpenPerson == null) Flows.OpenPerson = PersonCard.Open;
+            if (Flows.OpenTalent == null) Flows.OpenTalent = TeamTalent.Open;
+            if (Flows.OpenRest == null) Flows.OpenRest = TeamRest.Open;
+
             Flows.Handlers[EventKind.PersonTired] = (sh, e) =>
             {
                 var p = Who(e.Id);

@@ -215,7 +215,12 @@ namespace DeviceForge.Client.Screens
                     same.style.marginTop = 4;
                     col.Add(same);
                 }
-                else col.Add(Kit.EffectChips(o.Effects));
+                else
+                {
+                    var chips = Kit.EffectChips(o.Effects);
+                    for (int i = 0; i < chips.childCount && i < o.Effects.Count; i++) { var pic = chips[i].Q<Picture>(); if (pic != null) pic.Key = EffectPic(o.Effects[i].Kind); }
+                    col.Add(chips);
+                }
                 row.Add(col);
                 Add(row);
                 if (!o.Available) Kit.Locked(tile, true);
