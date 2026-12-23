@@ -73,10 +73,36 @@ namespace DeviceForge.Client.Screens
             }
         }
 
+        // rival phones drawn before, and when the next new one may be drawn
+        private static readonly HashSet<string> Drawn = new HashSet<string>();
+        private static float _nextDrawing;
+
+        /// <summary>A rival's phone. A shelf of twelve new ones would stop a phone for a second, so new ones are drawn one after the other.</summary>
+        private static VisualElement RivalPhone(Design d, float h)
+        {
+            string key = d.Id + "|" + Mathf.RoundToInt(h) + "|" + (Session.G != null ? Session.G.S.Seed : 0);
+            if (Drawn.Contains(key)) return Phone(d, h);
+            var host = new VisualElement();
+            host.pickingMode = PickingMode.Ignore;
+            host.style.width = Mathf.Round(h * 0.6f); host.style.height = h;
+            host.style.flexShrink = 0;
+            float now = Time.unscaledTime;
+            _nextDrawing = Mathf.Max(now, _nextDrawing) + 0.04f;
+            host.schedule.Execute(() =>
+            {
+                if (host.childCount > 0) return;
+                Drawn.Add(key);
+                var phone = Phone(d, h);
+                host.Add(phone);
+                Tween.FadeIn(phone, 0.12f);
+            }).StartingIn((long)((_nextDrawing - now) * 1000));
+            return host;
+        }
+
         /// <summary>Any phone on sale, as it was really built: a rival's touch phone looks like one. Its maker's toy phone stands in when there is no design.</summary>
         public static VisualElement PhoneOf(Product p, float h)
         {
-            if (p.Design != null) return Phone(p.Design, h);
+            if (p.Design != null) return p.Owner < 0 ? Phone(p.Design, h) : RivalPhone(p.Design, h);
             // a square picture with empty sides: let them hang over, so the phone is really h tall and stands on the ground
             var pic = Kit.Pic("parts/phone_" + Maker(p.Owner), h);
             pic.style.marginLeft = pic.style.marginRight = -Mathf.Round(h * 0.16f);

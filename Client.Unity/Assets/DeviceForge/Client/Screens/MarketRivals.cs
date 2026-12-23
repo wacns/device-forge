@@ -396,6 +396,7 @@ namespace DeviceForge.Client.Screens
                     // the card's own tap opens the drawer, so its story needs a place of its own
                     var q = Kit.Why(why);
                     q.style.position = Position.Absolute; q.style.left = 0; q.style.top = 0;
+                    q.RegisterCallback<ClickEvent>(e => e.StopPropagation());   // the story only, not the card under it too
                     card.Add(q);
                 }
                 c.Add(card);
