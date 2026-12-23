@@ -19,8 +19,8 @@ namespace DeviceForge.Client.App
             Session.PauseOnLowStock = Get("df_pause_lowstock", true);
             Session.PauseOnYearEnd = Get("df_pause_yearend", true);
             Tween.ReduceMotion = Get("df_reduce_motion", false);
-            Sfx.Volume = Mathf.Clamp01(PlayerPrefs.GetFloat("df_volume", Sfx.Volume));
-            Synth.SetMusicVolume(PlayerPrefs.GetFloat("df_music", Synth.MusicVolume));
+            Sfx.Volume = Mathf.Clamp01(LocalPrefs.GetFloat("df_volume", Sfx.Volume));
+            Synth.SetMusicVolume(LocalPrefs.GetFloat("df_music", Synth.MusicVolume));
         }
 
         public static void Store()
@@ -33,11 +33,11 @@ namespace DeviceForge.Client.App
             Set("df_pause_lowstock", Session.PauseOnLowStock);
             Set("df_pause_yearend", Session.PauseOnYearEnd);
             Set("df_reduce_motion", Tween.ReduceMotion);
-            PlayerPrefs.SetFloat("df_volume", Sfx.Volume);
-            PlayerPrefs.SetFloat("df_music", Synth.MusicVolume);
+            LocalPrefs.SetFloat("df_volume", Sfx.Volume);
+            LocalPrefs.SetFloat("df_music", Synth.MusicVolume);
         }
 
-        private static bool Get(string key, bool fallback) { return PlayerPrefs.GetInt(key, fallback ? 1 : 0) != 0; }
-        private static void Set(string key, bool v) { PlayerPrefs.SetInt(key, v ? 1 : 0); }
+        private static bool Get(string key, bool fallback) { return LocalPrefs.GetInt(key, fallback ? 1 : 0) != 0; }
+        private static void Set(string key, bool v) { LocalPrefs.SetInt(key, v ? 1 : 0); }
     }
 }

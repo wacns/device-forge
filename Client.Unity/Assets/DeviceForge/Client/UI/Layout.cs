@@ -139,7 +139,7 @@ namespace DeviceForge.Client.UI
             if (_form == "desktop") Handheld = false;
             Touch = Handheld || _argTouch;
 
-            int us = PlayerPrefs.GetInt("df_ui_scale", 100);
+            int us = LocalPrefs.GetInt("df_ui_scale", 100);
             int arg;
             if (int.TryParse(Arg("-uiscale") ?? "", out arg) && arg > 0) us = arg;
             UserScale = Mathf.Clamp(us, 50, 200);
@@ -169,8 +169,8 @@ namespace DeviceForge.Client.UI
             UserScale = Mathf.Clamp(percent, 50, 200);
             if (persist)
             {
-                PlayerPrefs.SetInt("df_ui_scale", UserScale);
-                PlayerPrefs.Save();
+                LocalPrefs.SetInt("df_ui_scale", UserScale);
+                LocalPrefs.Save();
             }
             _dirty = true;
             Poll();

@@ -241,8 +241,8 @@ namespace DeviceForge.Client.UI
         /// <summary>Haptics setting (Settings, touch only). Persisted.</summary>
         public static bool HapticsOn
         {
-            get { return PlayerPrefs.GetInt("df_haptics", 1) != 0; }
-            set { PlayerPrefs.SetInt("df_haptics", value ? 1 : 0); PlayerPrefs.Save(); }
+            get { return LocalPrefs.GetInt("df_haptics", 1) != 0; }
+            set { LocalPrefs.SetInt("df_haptics", value ? 1 : 0); LocalPrefs.Save(); }
         }
 
         /// <summary>

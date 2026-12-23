@@ -48,7 +48,8 @@ namespace DeviceForge.Client.UI
 
         /// <summary>Axis colours (PERF, SCREEN, STAMINA, BUILD, FEATURES): data only.</summary>
         public static readonly Color[] Axis = { Amber, Teal, Blue, Violet, Lime };
-        public static readonly Color[] Rival = { Hex(0xE0603A), Hex(0xD9C8A9), Hex(0x7A8CA3), Hex(0x3FB8E8) };
+        /// <summary>One colour a rival, from Core's table.</summary>
+        public static readonly Color[] Rival = System.Array.ConvertAll(Core.Defs.Rivals, r => Hex(r.Color));
         public static readonly uint[] CompanyHex = { 0xFF6B9A, 0xE8E8E8, 0x00C2A8, 0x6C7BFF, 0xF28C28, 0xC77DFF, 0x3DDC97, 0xFF4FD8, 0x8FD3FF, 0xB8F35C, 0xFF8F70, 0x7FE0D8 };
         public static Color Company(int i) { return Hex(CompanyHex[Mathf.Clamp(i, 0, CompanyHex.Length - 1)]); }
 

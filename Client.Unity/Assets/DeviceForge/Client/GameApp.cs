@@ -194,7 +194,7 @@ namespace DeviceForge.Client
         {
             Finger.CancelAll();   // a finger that was down when the app lost the screen presses nothing
             if (SmokeDir != null) return;
-            PlayerPrefs.Save();
+            LocalPrefs.Save();
             if (Session.G == null) return;
             if (Session.SaveOnSuspend("auto_latest")) ResumeState.Write(Shell);
         }
