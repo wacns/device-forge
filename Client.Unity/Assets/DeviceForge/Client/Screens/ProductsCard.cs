@@ -193,7 +193,7 @@ namespace DeviceForge.Client.Screens
                 r.Add(s);
                 return s;
             }
-            Add("icons/stat_sales", Game.Units(p.Units), () => "Sold in its whole life" + (p.LaunchWeek >= 0 ? ", from " + Game.DateString(p.LaunchWeek) + ", in " + p.Weekly.Count + " weeks." : ": it never went on sale."));
+            Add("icons/stat_sales", Game.Units(p.Units), () => "Sold in its whole life" + (p.LaunchWeek >= 0 ? ", from " + SellUi.When(p.LaunchWeek) + ", in " + p.Weekly.Count + " weeks." : ": it never went on sale."));
             Add("icons/cash", Game.Money(p.Revenue), () => "What it brought in, after the shop's 25%.");
             return r;
         }

@@ -97,7 +97,7 @@ namespace DeviceForge.Client.Screens
                 _board = new SellPriceBoard(_price, _pMin, _pMax, _bench.UnitCost, BodyW - stageW - Theme.T.Gap, -1, null, CurveTip);
                 _board.Curve.BandLo = new[] { 0.0, Market.Lo(Band.Mainstream, _g.Year), Market.Lo(Band.Flagship, _g.Year) };
                 foreach (var rp in _g.S.Products)
-                    if (rp.Owner >= 0 && _g.OnSale(rp)) _board.Curve.Pins.Add(new ProductPriceCurve.Pin { Price = rp.Price, Color = Theme.OwnerColor(rp.Owner, 0), Name = rp.Name });
+                    if (rp.Owner >= 0 && _g.OnSale(rp)) _board.Curve.Pins.Add(new ProductPriceCurve.Pin { Price = rp.Price, Color = SellUi.OwnerColor(rp.Owner, 0), Name = rp.Name });
                 _board.OnPrice = v => { _price = v; UpdateAll(false); };
                 _board.style.flexGrow = 1;
                 right.Add(_board);

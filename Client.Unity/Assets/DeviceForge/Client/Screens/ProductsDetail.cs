@@ -81,7 +81,7 @@ namespace DeviceForge.Client.Screens
             if (p.LaunchWeek >= 0)
             {
                 Cell("icons/stat_reach", ProductsMath.Pct(p.A, "0"), "Know it", Theme.Company(g.S.CompanyColor), () => KnownWhy(g, p));
-                Cell("icons/stat_sales", Game.Units(p.Units), "Sold", Theme.Text, () => "Since " + Game.DateString(p.LaunchWeek) + ". Best week: " + Game.Units(p.PeakUnits) + ".");
+                Cell("icons/stat_sales", Game.Units(p.Units), "Sold", Theme.Text, () => "Since " + SellUi.When(p.LaunchWeek) + ". Best week: " + Game.Units(p.PeakUnits) + ".");
                 Cell("icons/cash", Game.Money(p.Revenue), "Came in", Theme.Text, () => "Phones sold × price × 75%: the shop keeps a quarter.");
                 double gross = p.Revenue - p.Units * p.UnitCost * (1 + p.DefectRate);
                 Cell("icons/stat_profit", Game.Money(gross), "Earned", gross < 0 ? Theme.Red : Theme.Lime, () => "What came in, less the cost of the phones sold and of the ones that came back broken. Tools, ads and storage are not in it.");
@@ -173,7 +173,7 @@ namespace DeviceForge.Client.Screens
 
         private static VisualElement TermRow(SalesTerm t, double max, int index)
         {
-            string key = t.Rival >= 0 ? ArtKeys.Boss(t.Rival) : "icons/act_ask", words = t.Rival >= 0 ? t.Name : t.Name;
+            string key = t.Rival >= 0 ? SellUi.Boss(t.Rival) : "icons/act_ask", words = t.Rival >= 0 ? t.Name : t.Name;
             foreach (var kv in TermPics) if (t.Rival < 0 && t.Name.StartsWith(kv.Key, StringComparison.Ordinal)) { var x = kv.Value.Split('|'); key = x[0]; words = x[1]; break; }
             var row = SellUi.Flex();
             row.style.minHeight = Layout.Touch ? 44 : 34;
@@ -217,7 +217,7 @@ namespace DeviceForge.Client.Screens
                 var r = SellUi.Flex();
                 r.style.minHeight = Layout.Touch ? 44 : 36;
                 r.Add(SellUi.PhoneOf(x, 34));
-                r.Add(Kit.Pic(x.Owner < 0 ? "icons/star" : ArtKeys.Emblem(x.Owner), Theme.T.ChipPic));
+                r.Add(Kit.Pic(x.Owner < 0 ? "icons/star" : SellUi.Emblem(x.Owner), Theme.T.ChipPic));
                 var n = Kit.Display(x.Name, Theme.Fs, x.Id == p.Id ? Theme.Amber : Theme.Text, x.Id == p.Id);
                 n.style.marginLeft = 6; n.style.flexGrow = 1; n.style.flexBasis = 0; n.style.whiteSpace = WhiteSpace.NoWrap; n.style.overflow = Overflow.Hidden;
                 r.Add(n);
@@ -232,7 +232,7 @@ namespace DeviceForge.Client.Screens
                 Fig("icons/stat_appeal", x.Reff.ToString("0.0"), Theme.RatingColor(x.Reff), 62);
                 if (Layout.Safe.width >= 700) Fig("icons/stat_reach", ProductsMath.Pct(x.A, "0"), Theme.Text, 70);
                 Fig("icons/stat_share", ProductsMath.Pct(x.LastShare, "0"), Theme.Text, 70);
-                Kit.Tip(r, () => g.OwnerName(x.Owner) + " " + x.Name + ": on sale since " + Game.DateString(x.LaunchWeek) + ", review " + (x.Review != null ? x.Review.R.ToString("0.0") : "none") + ", liked now " + x.Reff.ToString("0.0") + ", known by " + ProductsMath.Pct(x.A, "0")
+                Kit.Tip(r, () => g.OwnerName(x.Owner) + " " + x.Name + ": on sale since " + SellUi.When(x.LaunchWeek) + ", review " + (x.Review != null ? x.Review.R.ToString("0.0") : "none") + ", liked now " + x.Reff.ToString("0.0") + ", known by " + ProductsMath.Pct(x.A, "0")
                     + ", " + Game.Units(x.Weekly.Count > 0 ? x.Weekly[x.Weekly.Count - 1] : 0) + " sold last week, " + ProductsMath.Pct(x.LastShare, "0") + " of this shelf" + (x.Bundle > 0 ? ", special edition on" : "") + ".");
                 c.Add(r);
             }

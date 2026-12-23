@@ -77,10 +77,10 @@ namespace DeviceForge.Client.Screens
 
         public static double Weight(Game g, Product p, int b, int week) { return Math.Max(0.0001, p.A) * Math.Exp(Utility(g, p, b, week)); }
 
-        /// <summary>The "no purchase" weight plus every other product listed in band b.</summary>
+        /// <summary>The weight of buying nothing or from an unnamed small maker (Market.Outside, as Sales uses it), plus every other product.</summary>
         public static double Rest(Game g, Product own, int b, int week)
         {
-            double rest = Math.Exp(Defs.U0Mature);
+            double rest = Math.Exp(Market.Outside(week));
             foreach (var p in g.S.Products)
             {
                 if (p == own || !g.OnSale(p) || p.LaunchWeek > week) continue;
@@ -368,7 +368,7 @@ namespace DeviceForge.Client.Screens
                 rivals.Add(new SalesTerm
                 {
                     Name = Defs.Rivals[rp.Owner].Name + " " + rp.Name, Units = -lost, Rival = rp.Owner,
-                    Why = "Launched " + Game.DateString(rp.LaunchWeek) + " at " + Game.Money(rp.Price) + " (" + Defs.BandNames[rp.Band] + ", shelf appeal " + rp.Reff.ToString("0.0") + ").",
+                    Why = "Launched " + SellUi.When(rp.LaunchWeek) + " at " + Game.Money(rp.Price) + " (" + Defs.BandNames[rp.Band] + ", shelf appeal " + rp.Reff.ToString("0.0") + ").",
                 });
                 named += lost;
             }

@@ -95,7 +95,7 @@ namespace DeviceForge.Client.Screens
         {
             var t = Theme.T;
             bool mine = p.Owner < 0;
-            var col = Theme.OwnerColor(p.Owner, g.S.CompanyColor);
+            var col = SellUi.OwnerColor(p.Owner, g.S.CompanyColor);
             var tile = new VisualElement();
             tile.name = mine ? "clone-mine" : "clone-copy";
             tile.style.width = w; tile.style.height = h; tile.style.flexShrink = 0;
@@ -111,7 +111,7 @@ namespace DeviceForge.Client.Screens
             tile.Add(SellUi.Phone(p.Design, h - 112));   // the real two bodies: they are meant to look alike
             var price = new Kit.StatPill("icons/stat_price", Game.Money(p.Price), null, true, -1, Theme.FsBig);
             tile.Add(price);
-            var who = mine ? (VisualElement)Kit.Pic("icons/star", 40) : Kit.Portrait(ArtKeys.Boss(p.Owner), 64, col, ArtKeys.Emblem(p.Owner));
+            var who = mine ? (VisualElement)Kit.Pic("icons/star", 40) : Kit.Portrait(SellUi.Boss(p.Owner), 64, col, SellUi.Emblem(p.Owner));
             who.style.position = Position.Absolute;
             who.style.bottom = 44;
             if (mine) who.style.left = 8; else who.style.right = 8;
@@ -147,11 +147,11 @@ namespace DeviceForge.Client.Screens
                 h.Add(n);
                 return h;
             }
-            r.Add(Half(a, Theme.OwnerColor(mine.Owner, g.S.CompanyColor), true, a > b));
+            r.Add(Half(a, SellUi.OwnerColor(mine.Owner, g.S.CompanyColor), true, a > b));
             var pic = Kit.Pic(ArtKeys.Axis(k), Theme.T.StatPic + 6);
             pic.style.marginLeft = pic.style.marginRight = 6;
             r.Add(pic);
-            r.Add(Half(b, Theme.OwnerColor(copy.Owner, g.S.CompanyColor), false, b > a));
+            r.Add(Half(b, SellUi.OwnerColor(copy.Owner, g.S.CompanyColor), false, b > a));
             string word = ReviewFacts.AxisWords[k];
             Kit.Tip(r, () => char.ToUpperInvariant(word[0]) + word.Substring(1) + ": yours " + a + ", the copy " + b + (a == b ? ". Level." : a > b ? ". You are ahead." : ". The copy is ahead."));
             return r;

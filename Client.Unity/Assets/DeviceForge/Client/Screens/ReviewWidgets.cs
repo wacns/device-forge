@@ -527,7 +527,7 @@ namespace DeviceForge.Client.Screens
             foreach (var d in dots)
             {
                 var q = d.Product;
-                var col = Theme.OwnerColor(q.Owner, companyColor);
+                var col = SellUi.OwnerColor(q.Owner, companyColor);
                 sc.Points.Add(new Scatter.Pt { X = (float)d.Price, Y = (float)d.Index, C = col, Ring = d.Subject, Label = q.Name });
                 float px = (float)((d.Price - lo) / (hi - lo) * 100), py = (float)(100 - (d.Index - yLo) / (yHi - yLo) * 100);
                 var hit = new VisualElement();

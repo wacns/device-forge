@@ -28,12 +28,32 @@ namespace DeviceForge.Client.Screens
             return host;
         }
 
-        /// <summary>Any phone on sale: the player's own in 3D, a rival's as its maker's toy phone.</summary>
+        // ---- makers. Pictures and colours come from Core's list of rivals, so a new one never borrows another's face
+
+        private static string Maker(int rival) { return Defs.Rivals[Mathf.Clamp(rival, 0, Defs.Rivals.Length - 1)].Name.Split(' ')[0].ToLowerInvariant(); }
+
+        /// <summary>A rival's boss, cross when they fight.</summary>
+        public static string Boss(int rival, bool angry = false) { return "people/boss_" + Maker(rival) + (angry ? "_angry" : ""); }
+        public static string Emblem(int rival) { return "people/emblem_" + Maker(rival); }
+
+        /// <summary>The player's colour or a rival's, light enough to read as text on a well.</summary>
+        public static Color OwnerColor(int owner, int companyColor)
+        {
+            if (owner < 0) return Theme.Company(companyColor);
+            var c = Theme.Hex(Defs.Rivals[Mathf.Clamp(owner, 0, Defs.Rivals.Length - 1)].Color);
+            float light = 0.30f * c.r + 0.59f * c.g + 0.11f * c.b;
+            return light < 0.45f ? Color.Lerp(c, Color.white, 0.32f) : c;
+        }
+
+        /// <summary>A date a player can read. The first rival phones went on sale before the game's calendar begins.</summary>
+        public static string When(int week) { return week < 0 ? "before " + Defs.StartYear : Game.DateString(week); }
+
+        /// <summary>Any phone on sale, as it was really built: a rival's touch phone looks like one. Its maker's toy phone stands in when there is no design.</summary>
         public static VisualElement PhoneOf(Product p, float h)
         {
-            if (p.Owner < 0) return Phone(p.Design, h);
+            if (p.Design != null) return Phone(p.Design, h);
             // a square picture with empty sides: let them hang over, so the phone is really h tall and stands on the ground
-            var pic = Kit.Pic(ArtKeys.RivalPhone(p.Owner), h);
+            var pic = Kit.Pic("parts/phone_" + Maker(p.Owner), h);
             pic.style.marginLeft = pic.style.marginRight = -Mathf.Round(h * 0.16f);
             return pic;
         }

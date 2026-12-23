@@ -82,8 +82,8 @@ namespace DeviceForge.Client.Screens
             bar.style.marginBottom = Theme.T.Gap;
             bar.Add(panes.Bar);
             bar.Add(Kit.Spacer());
-            if (p.Owner >= 0) { var em = Kit.Pic(ArtKeys.Emblem(p.Owner), 36); em.style.marginRight = Theme.T.Gap; bar.Add(em); }
-            var price = new Kit.StatPill("icons/stat_price", Game.Money(p.Price), () => "Its price today, among the " + f.BandName + " phones. The reviewers judged the price at launch, " + Game.DateString(f.Rv.Week) + ".");
+            if (p.Owner >= 0) { var em = Kit.Pic(SellUi.Emblem(p.Owner), 36); em.style.marginRight = Theme.T.Gap; bar.Add(em); }
+            var price = new Kit.StatPill("icons/stat_price", Game.Money(p.Price), () => "Its price today, among the " + f.BandName + " phones. The reviewers judged the price at launch, " + SellUi.When(f.Rv.Week) + ".");
             bar.Add(price);
             if (Layout.Safe.width >= 700)
             {
@@ -256,7 +256,7 @@ namespace DeviceForge.Client.Screens
                 legend.Add(r);
             }
             Dot("icons/star", Theme.Company(g.S.CompanyColor), g.S.CompanyName);
-            for (int i = 0; i < Defs.Rivals.Length; i++) Dot(ArtKeys.Emblem(i), Theme.Rival[i], Defs.Rivals[i].Name);
+            for (int i = 0; i < Defs.Rivals.Length; i++) if (g.RivalHere(i)) Dot(SellUi.Emblem(i), SellUi.OwnerColor(i, 0), Defs.Rivals[i].Name);
             legend.Add(Kit.Spacer());
             legend.Add(Kit.Why("Every phone on this shelf today: further right costs more, higher up is better. Above the dashed line you get more for your money than usual."));
             well.Add(legend);

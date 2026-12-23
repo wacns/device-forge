@@ -74,7 +74,7 @@ namespace DeviceForge.Client.Screens
             var t = Theme.T;
             var rs = G.S.Rivals[i];
             var tr = TraitOf(i);
-            var col = Theme.OwnerColor(i, 0);
+            var col = SellUi.OwnerColor(i, 0);
             var card = Kit.Card(18);
             card.name = "rival-" + i;
             card.AddToClassList("df-card--hover");
@@ -85,7 +85,7 @@ namespace DeviceForge.Client.Screens
             else if (Roomy) card.style.minHeight = Mathf.Min(460, Shell.ContentSize.y * 0.55f);
             Kit.Click(card, () => OpenRival(i));
 
-            card.Add(Kit.Portrait(ArtKeys.Boss(i, Fighting(i)), Layout.Compact ? Mathf.Clamp(Shell.ContentSize.y - 218, 84, 118) : Roomy ? 220 : 150, col, ArtKeys.Emblem(i)));
+            card.Add(Kit.Portrait(SellUi.Boss(i, Fighting(i)), Layout.Compact ? Mathf.Clamp(Shell.ContentSize.y - 218, 84, 118) : Roomy ? 220 : 150, col, SellUi.Emblem(i)));
             var name = Kit.Display(ShortName(i), Theme.FsBig, Theme.Text, true);
             name.style.marginTop = 4;
             name.pickingMode = PickingMode.Ignore;
@@ -123,14 +123,14 @@ namespace DeviceForge.Client.Screens
                 var t = Theme.T;
                 var def = Defs.Rivals[i];
                 var rs = G.S.Rivals[i];
-                var col = Theme.OwnerColor(i, 0);
+                var col = SellUi.OwnerColor(i, 0);
                 var row = HRow(Align.FlexStart);
 
                 // ---- the boss, and what they say
                 var left = new VisualElement();
                 left.style.width = Layout.Compact ? 176 : 260; left.style.flexShrink = 0;
                 left.style.alignItems = Align.Center;
-                left.Add(Kit.Portrait(ArtKeys.Boss(i, Fighting(i)), t.Hero * 0.9f, col, ArtKeys.Emblem(i)));
+                left.Add(Kit.Portrait(SellUi.Boss(i, Fighting(i)), t.Hero * 0.9f, col, SellUi.Emblem(i)));
                 var says = Kit.Well(10);
                 says.style.marginTop = t.Gap;
                 says.Add(Kit.Text("“" + TraitOf(i).Says + "”", Theme.FsSmall));

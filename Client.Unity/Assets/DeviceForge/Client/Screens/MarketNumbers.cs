@@ -576,7 +576,7 @@ namespace DeviceForge.Client.Screens
 
             _legend.Clear();
             AddLegend(-1);
-            for (int i = 0; i < Defs.Rivals.Length; i++) AddLegend(i);
+            for (int i = 0; i < Defs.Rivals.Length; i++) if (G.RivalHere(i)) AddLegend(i);
             var line = HRow();
             line.style.marginLeft = 22;
             var dash = new VisualElement();
@@ -991,7 +991,7 @@ namespace DeviceForge.Client.Screens
 
         // ================================================================ helpers
 
-        private Color OwnerColor(int owner) { return Theme.OwnerColor(owner, G != null ? G.S.CompanyColor : 0); }
+        private Color OwnerColor(int owner) { return SellUi.OwnerColor(owner, G != null ? G.S.CompanyColor : 0); }
 
         private string OwnerName(int owner) { return G == null ? "" : G.OwnerName(owner); }
 

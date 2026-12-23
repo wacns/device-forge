@@ -74,7 +74,7 @@ namespace DeviceForge.Client.Screens
             head.Add(_bands);
             _panes = new SellPanes(new[]
             {
-                new PicTab("icons/nav_products", "Shelf"), new PicTab("icons/stat_buyers", "Buyers"), new PicTab(ArtKeys.Boss(0), "Rivals"), new PicTab("icons/calendar", "Soon"),
+                new PicTab("icons/nav_products", "Shelf"), new PicTab("icons/stat_buyers", "Buyers"), new PicTab(SellUi.Boss(0), "Rivals"), new PicTab("icons/calendar", "Soon"),
             }, Mathf.Clamp(LastTab, 0, PaneChart));
             _panes.Bar.style.marginLeft = t.Gap;
             head.Add(_panes.Bar);
@@ -257,7 +257,7 @@ namespace DeviceForge.Client.Screens
                 stand.pickingMode = PickingMode.Ignore;
                 stand.style.alignItems = Align.Center;
                 stand.Add(SellUi.PhoneOf(p, phoneH));
-                _mark = Kit.Pic(mine ? "icons/star" : ArtKeys.Emblem(p.Owner), Mathf.Clamp(phoneH * 0.3f, 22, 40));
+                _mark = Kit.Pic(mine ? "icons/star" : SellUi.Emblem(p.Owner), Mathf.Clamp(phoneH * 0.3f, 22, 40));
                 _mark.style.position = Position.Absolute;
                 _mark.style.left = -8; _mark.style.bottom = 0;
                 stand.Add(_mark);
@@ -367,7 +367,7 @@ namespace DeviceForge.Client.Screens
                 Kit.Radius(tile, t.Radius);
                 Kit.PaintGradient(tile, Color.Lerp(oc, Theme.Well, 0.15f), Color.Lerp(oc, Theme.Well, 0.6f));
                 tile.Add(SellUi.PhoneOf(p, t.Hero * 0.92f));
-                var boss = Kit.Portrait(ArtKeys.Boss(p.Owner), t.Hero * 0.36f, oc);
+                var boss = Kit.Portrait(SellUi.Boss(p.Owner), t.Hero * 0.36f, oc);
                 boss.style.position = Position.Absolute; boss.style.right = -6; boss.style.bottom = -6;
                 tile.Add(boss);
                 row.Add(tile);
@@ -390,7 +390,7 @@ namespace DeviceForge.Client.Screens
                 Fig("icons/stat_sales", Game.Units(LastUnits(p)), Theme.Text, "Sold last week.");
                 Fig("icons/stat_share", (p.LastShare * 100).ToString("0") + "%", Theme.Text, "Its part of everything sold in this band last week.");
                 Fig("icons/stat_reach", (p.A * 100).ToString("0") + "%", Theme.Text, "So many buyers know it.");
-                Fig("icons/stat_time", SellUi.Weeks(Math.Max(0, weeks)), Theme.Text, "On sale since " + Game.DateString(p.LaunchWeek) + "." + (weeks > 13 ? " Buyers start to find it old." : " Still fresh."));
+                Fig("icons/stat_time", SellUi.Weeks(Math.Max(0, weeks)), Theme.Text, "On sale since " + SellUi.When(p.LaunchWeek) + "." + (weeks > 13 ? " Buyers start to find it old." : " Still fresh."));
                 if (p.Bundle > 0) Fig("icons/fx_reputation", SellUi.Weeks(p.BundleWeeks), Theme.Warn, "Special edition: buyers like it a little more while it lasts.");
                 row.Add(grid);
                 Shell.OpenSheet(p.Name, row, 620, true);
