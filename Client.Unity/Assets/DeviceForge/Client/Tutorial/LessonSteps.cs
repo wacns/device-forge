@@ -513,7 +513,8 @@ namespace DeviceForge.Client.Tutorial
                     SayFor = c => Lesson.PlayerPaused ? "Press play when you are ready." : c.T < 9 ? "Our boxes are selling. Keep an eye on them." : "",
                     PoseOf = c => Lesson.PlayerPaused || c.T < 9 ? "pip_happy" : "",
                     When = c => c.P != null && c.G.OnSale(c.P),
-                    Enter = c => { if (!c.At(ScreenId.Home)) c.Shell.Show(ScreenId.Home); },
+                    // with too few points for anything the spending was left out: it is behind the player all the same
+                    Enter = c => { c.G.MarkTutorial(TutorialStep.SpendPoints); if (!c.At(ScreenId.Home)) c.Shell.Show(ScreenId.Home); },
                     Done = LowOnBoxes,
                     Targets = c => Names(Lesson.PlayerPaused ? "speed-play|speeds" : "home-stock"),
                     Clock = LessonClock.Runs, WeekSeconds = 1f, MaxWeeks = 26,
@@ -584,6 +585,7 @@ namespace DeviceForge.Client.Tutorial
                 new LessonStep
                 {
                     Id = "next_phone", Line = "Time for phone two. Let's beat the first!", Pose = "pip_happy",
+                    Enter = c => c.G.MarkTutorial(TutorialStep.FirstHire),
                     When = c => c.P != null,
                     Done = c => c.Built >= 2 || c.At(ScreenId.Bench),
                     Targets = c => Names("rail-Bench"),

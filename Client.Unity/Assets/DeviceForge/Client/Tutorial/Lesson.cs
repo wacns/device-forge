@@ -341,7 +341,8 @@ namespace DeviceForge.Client.Tutorial
         private static void Enter(LessonStep s, float now)
         {
             // the sheet of the step before is finished with
-            if (_last != null && !s.Stay && (_last.On == LessonPlace.Sheet || _last.On == LessonPlace.Either) && _shell.ModalOpen && !SetPiece.IsOpen) _shell.CloseTopModal();
+            if (_last != null && !s.Stay && (_last.On == LessonPlace.Sheet || _last.On == LessonPlace.Either))
+                for (int i = 0; i < 4 && _shell.ModalOpen && !SetPiece.IsOpen; i++) _shell.CloseTopModal();   // a sheet may have opened a second one
             _step = s;
             _forced = _assist = _playerPaused = _pausedByGame = _resting = false;
             _recovered = _holeTaps = _errors = 0;
