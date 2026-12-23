@@ -15,5 +15,5 @@ weekpress Bench bench-more
 weekpress Bench bench-tab-body|bench-build
 weekpress Market market-chart
 weekpress Company company-why
-weekpress Finance money-tab-flow
+weekpress Finance money-tab-flow|period-0
 state

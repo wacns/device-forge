@@ -6,3 +6,7 @@ lesson-help	appears only when a step of the lesson was not done for a long time;
 diag-test	the self-test behind five taps on the version line; run by hand on a phone
 diag-copy	see diag-test
 company-form	a frame, not a control
+? Quit @ #sheet/#sheet-header	leaves the game, and only on a computer: phones have no such button (Flows.Menu.cs)
+? Quit @ #modal-overlay/VisualElement.df-card/VisualElement/VisualElement	leaves the game, and only on a computer: phones have no such button (Flows.Menu.cs)
+? Save and quit @ #sheet/#sheet-header	closes the game with the press, before it can be counted; each_menu presses it and checks the next start; not on phones
+? Save and quit @ #modal-overlay/VisualElement.df-card/VisualElement/VisualElement	closes the game with the press, before it can be counted; each_menu presses it and checks the next start; not on phones

@@ -33,6 +33,8 @@ press rail-Bench
 wait 1
 clear 10
 shot bench_built
+wait 1.5
+clear 10
 trypress bench-copy|bench-build
 wait 1.2
 clear 10

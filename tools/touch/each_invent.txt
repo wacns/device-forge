@@ -1,0 +1,10 @@
+# The reviews of an old company's phone that wants a part nobody has invented yet.
+#save save_011_100
+#time 420
+quiet
+wait 1
+trypress title-continue
+wait 1
+clear 30
+each prepare invent; trypress tab-2
+state

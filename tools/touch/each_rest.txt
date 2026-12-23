@@ -1,0 +1,27 @@
+# What lies one step deeper: tabs, the back of a person's card, the one question about rest, a phone that is sold off, old saves.
+#time 900
+quiet
+prepare start 2007
+prepare points 3000
+prepare money 900
+prepare year 2010
+clear 20
+each press rail-Market; trytap text:Buyers
+each press rail-Market; trytap text:Soon
+each press rail-Finance; trypress money-tab-ahead
+each prepare rest
+each prepare person 1; press person-more
+each prepare person 1; press person-more; press person-goodbye
+each prepare gone
+press rail-Market
+wait 1.5
+clear 10
+trytap text:Shelf
+wait 1
+clear 10
+trypress buyers-numbers-under
+clear 10
+weeks 9 speed-play
+clear 20
+each press topbar-menu; press menu-load
+state

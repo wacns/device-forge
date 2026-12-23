@@ -76,6 +76,8 @@ namespace DeviceForge.Client
                 string bad = next.panel == null ? null : Verdict(next);
                 Check(bad == null, "each, " + stem + " in " + place + (bad != null ? ": " + bad : ""));
                 yield return Wait(0.55f);
+                // a button that goes or greys out with its own press has no click event left to count
+                if (bad == null && Entry(stem).Touched == 0 && was != Looks()) Entry(stem).Touched++;
                 if (bad == null && was == Looks()) { _silent.Add(stem + " in " + place); Log("NOTHING CHANGED " + stem + "  " + path); yield return Shot("nothing_" + done); }
                 done++;
             }
@@ -111,10 +113,15 @@ namespace DeviceForge.Client
                     yield return PressIt("rail-" + screen);
                     yield return Wait(1.2f);
                     yield return ClearStage(12);
-                    var e = Look(what);
-                    if (e == null) break;
+                    var e = Look(what, false);
+                    if (e == null) { Log("weekpress " + what + ": not on this screen in week " + Session.G.S.Week); break; }   // a deal runs out after some weeks
                     yield return Bring(e);
-                    if (!_ok) { Log("weekpress " + what + ": a card lies over it this week"); break; }
+                    // whatever covers it is named and has to go by itself
+                    float covered = Time.unscaledTime;
+                    if (!_ok) { var over = Panel.Pick(Visible(e).center); Log("weekpress " + what + ": covered by " + (over == null ? "nothing, " + Visible(e) : LayoutAudit.Path(over))); yield return Shot("covered"); }
+                    while (!_ok && Time.unscaledTime - covered < 8) { yield return Wait(0.4f); e = Look(what, false); if (e == null) break; yield return Bring(e); }
+                    if (!_ok || e == null) { Log("weekpress " + what + ": covered for 8 s"); break; }
+                    if (Time.unscaledTime - covered > 0.3f) Log("weekpress " + what + ": free again after " + (Time.unscaledTime - covered).ToString("0.0") + " s");
                     bool got = false;
                     Action<string> heard = n => got = true;
                     int week = Session.G.S.Week, during = 0;
@@ -219,6 +226,35 @@ namespace DeviceForge.Client
                     Flows.OpenReview?.Invoke(shell, mine.Id); return true;
                 }
                 case "person": { int nth = more != null ? int.Parse(more) : 0; foreach (var p in g.Team()) if (nth-- == 0) { Flows.OpenPerson?.Invoke(shell, p.Id); return true; } return false; }
+                case "rest":     // the one question about rest
+                {
+                    g.S.People.RestAsked = false; g.S.People.AskedWeek = g.S.Week;
+                    foreach (var p in g.Team()) { p.Job = (int)Job.Ideas; p.Energy = Math.Min(p.Energy, 10); }
+                    Session.Changed(); DeviceForge.Client.Screens.TeamRest.Open(shell); return g.RestQuestion != null;
+                }
+                case "invent":   // the reviews of a phone that a part nobody has invented yet would have lifted
+                    foreach (var p in g.S.Products)
+                    {
+                        if (p.Owner >= 0 || p.Design == null || p.Review == null) continue;
+                        // what the bench could still mend comes first on that page: mend it, and leave only what has to be invented
+                        var d = p.Design;
+                        d.Clock = Defs.MaxClock;
+                        d.Diagonal = Math.Max(d.Diagonal, Math.Floor(DeviceForge.Core.Bench.MaxDiagonal(d, d.DisplayTier) * 10) / 10.0);
+                        for (int i = 0; i < Lines.Count; i++) g.S.Tech.Gen[i] = Math.Min(g.S.Tech.Gen[i], Math.Max(1, Game.UsedGen(d, (LineId)i)));
+                        g.S.Tech.Extras.Clear();
+                        double price = p.Price;
+                        foreach (double k in new[] { 1, 0.85, 0.7, 0.5, 0.35 })
+                        {
+                            p.Price = Math.Round(price * k);
+                            if (!DeviceForge.Client.Screens.ReviewFacts.For(g, p).Counterfactuals(3).Exists(c => c.NeedsResearch)) continue;
+                            Session.Changed(); Flows.OpenReview?.Invoke(shell, p.Id); return true;
+                        }
+                    }
+                    return false;
+                case "gone":     // a phone that is not sold any more
+                    if (mine == null) return false;
+                    mine.Stock = 0; mine.Batches.Clear(); mine.Stage = (int)ProductStage.Discontinued;
+                    Session.SelectedProductId = mine.Id; Session.Changed(); shell.Show(ScreenId.Products); shell.RefreshAll(); return true;
                 case "nopoints": g.S.People.Rp = 5; Session.Changed(); return true;
                 case "refine":   // a line whose newest part has all its small steps
                 {

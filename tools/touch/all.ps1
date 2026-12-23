@@ -37,6 +37,8 @@ $plan = @(
     @('each_product', 'phone,tablet', 4),
     @('each_pieces', 'phone', 4),
     @('each_people', 'phone', 4),
+    @('each_rest', 'phone,tablet', 4),
+    @('each_invent', 'phone', 4),
     @('cards',       'phone,phone-min', 5),
     @('people',      'phone,phone-min,tablet', 5),
     @('hostile',     'phone,phone-min', 6), @('sloppy', 'phone,phone-min', 6), @('rush', 'phone', 6), @('monkey', 'phone,tablet', 6),
