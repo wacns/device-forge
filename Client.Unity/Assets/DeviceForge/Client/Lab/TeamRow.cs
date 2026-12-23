@@ -87,7 +87,7 @@ namespace DeviceForge.Client.Lab
             int people = _team.Count;
             if (people == 0 || _w < Smallest * 2 || _h < 10) return;
             float across = _w - 2 * Edge;
-            float good = _room * 0.19f, large = _room * 0.232f, small = Mathf.Max(Smallest, _room * 0.165f);
+            float good = _room * 0.19f, large = _room * 0.232f, small = Mathf.Max(Smallest, _room * 0.155f);
             int free = Mathf.Min(_places, 2);
             while (free > 1 && across / (people + free) < Mathf.Min(good, 60)) free--;
             int perRow = Mathf.FloorToInt(across / Smallest), shown = people, rest = 0;
@@ -101,7 +101,7 @@ namespace DeviceForge.Client.Lab
             int items = shown + free + (rest > 0 ? 1 : 0);
             int front = two ? (items + 1) / 2 : items;
             float w = Mathf.Max(Smallest, Mathf.Min(two ? small : large, across / front));
-            float tall = w * Desk.Tall, lift = two ? tall * 0.93f : 0, floor = _h - 4;
+            float tall = w * Desk.Tall, lift = two ? tall : 0, floor = _h - 4;
             Top = floor - tall - lift;
 
             string shape = string.Join(",", _team.ConvertAll(i => i.ToString()).ToArray()) + "|" + shown + "|" + free + "|" + front;

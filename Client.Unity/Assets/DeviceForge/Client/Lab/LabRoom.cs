@@ -234,7 +234,7 @@ namespace DeviceForge.Client.Lab
         {
             // moving a tag can change its size by a pixel (rounding), and that must not move it again: an endless layout loop
             if ((e.newRect.size - e.oldRect.size).sqrMagnitude < 4) return;
-            for (int i = 0; i < _hot.Length; i++) if (_hot[i].Tag == e.target) ArrangeSpot(i);
+            for (int i = 0; i < _hot.Length; i++) ArrangeSpot(i);
         }
 
         /// <summary>What needs the player, most urgent first: at most three bubbles, one per place.</summary>
@@ -251,6 +251,7 @@ namespace DeviceForge.Client.Lab
                 n++;
             }
             for (int i = 0; i < _hot.Length; i++) FillSpot(i, at[i]);
+            for (int i = 0; i < _hot.Length; i++) ArrangeSpot(i);
         }
 
         // ---------------------------------------------------------------- reading the game
@@ -444,12 +445,25 @@ namespace DeviceForge.Client.Lab
         {
             var hit = Now.Places[i].Hit;
             var r = contentRect;
-            x0 = Mathf.Max(0, X(hit.xMin)); x1 = Mathf.Min(r.width, X(hit.xMax)); y0 = Mathf.Max(0, Y(hit.yMin)); y1 = Mathf.Min(_team.Top > 0 ? _team.Top + 4 : r.height, Y(hit.yMax));
+            x0 = Mathf.Max(0, X(hit.xMin)); x1 = Mathf.Min(r.width, X(hit.xMax)); y0 = Mathf.Max(0, Y(hit.yMin)); y1 = Mathf.Min(_team.Top > 0 ? _team.Top : r.height, Y(hit.yMax));
             float min = Theme.T.MinTarget;
             bool gone = x1 - x0 < min * 0.6f && _hot[i].Step == null;
             if (x1 - x0 < min) { if (x0 <= 0) x1 = x0 + min; else x0 = x1 - min; }
             if (y1 - y0 < min) y0 = Mathf.Max(0, y1 - min);
             return gone;
+        }
+
+        private static Vector2 TagSize(Spot s)
+        {
+            float w = s.Tag.layout.width, h = s.Tag.layout.height;
+            return float.IsNaN(w) || w < 1 ? new Vector2(44, 44) : new Vector2(w, h);
+        }
+
+        /// <summary>Where a tag starts: around its point, but never over the heads of the team.</summary>
+        private float TagTop(int i)
+        {
+            float h = TagSize(_hot[i]).y, low = _team.Top > 0 ? _team.Top : contentRect.height;
+            return Mathf.Clamp(Y(Now.Places[i].Tag.y) - h / 2, 6, Mathf.Max(6, low - h));
         }
 
         private void ArrangeSpot(int i)
@@ -469,9 +483,16 @@ namespace DeviceForge.Client.Lab
                 if (j == i || Span(j, out a0, out a1, out b0, out b1) || b1 <= y0 || b0 >= y1) continue;
                 if (a0 > x0 + min && a0 < x1 && a1 > x1) x1 = a0;
             }
-            float w = s.Tag.layout.width, h = s.Tag.layout.height;
-            if (float.IsNaN(w) || w < 1) { w = 44; h = 44; }
-            float tx = Mathf.Clamp(X(pl.Tag.x) - w / 2, 8, Mathf.Max(8, r.width - w - 8)), ty = Mathf.Clamp(Y(pl.Tag.y) - h / 2, 6, Mathf.Max(6, _team.Top + 6 - h));   // over the heads
+            // a bubble that had to move up over the heads takes that part from the place above it
+            for (int j = 0; j < _hot.Length; j++)
+            {
+                float a0, a1, b0, b1;
+                if (j == i || _hot[j].Step == null || Span(j, out a0, out a1, out b0, out b1) || a1 <= x0 || a0 >= x1) continue;
+                float top = TagTop(j);
+                if (top < y1 && b0 >= y0 + min) y1 = Mathf.Max(y0 + min, top);
+            }
+            float w = TagSize(s).x, h = TagSize(s).y;
+            float tx = Mathf.Clamp(X(pl.Tag.x) - w / 2, 8, Mathf.Max(8, r.width - w - 8)), ty = TagTop(i);
             if (s.Step != null) y0 = Mathf.Min(y0, ty);   // a bubble is tapped where it is seen
             s.Area.style.left = x0; s.Area.style.top = y0; s.Area.style.width = x1 - x0; s.Area.style.height = y1 - y0;
             s.Tag.style.left = tx - x0; s.Tag.style.top = ty - y0;
