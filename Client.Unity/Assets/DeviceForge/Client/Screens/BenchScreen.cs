@@ -229,7 +229,7 @@ namespace DeviceForge.Client.Screens
         private void RefreshBinOnly()
         {
             if (_s == null || _d == null) return;
-            if (_frame == Frame.Compact && _tab != TabParts) return;
+            if (_frame == Frame.Compact && _tab != TabParts && _bin.Filled) return;
             _bin.Set(Shelf(), _locked);
         }
 

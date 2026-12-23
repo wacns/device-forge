@@ -93,6 +93,8 @@ namespace DeviceForge.Client.Screens
             RegisterCallback<DetachFromPanelEvent>(_ => ClearPending());
         }
 
+        public bool Filled { get { return _tiles.Count > 0; } }
+
         /// <summary>The tile of a part, or the shelf itself when it is not there.</summary>
         public VisualElement TileOf(int id)
         {
