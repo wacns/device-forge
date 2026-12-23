@@ -461,10 +461,12 @@ namespace DeviceForge.Client
         {
             var team = Session.G.Team();
             Person who = null;
-            for (int i = 0; i < team.Count && who == null; i++) { var p = team[(++_persons) % team.Count]; if (p.Id != 0 && Session.G.HeldWeeks(p) == 0) who = p; }
+            for (int i = 0; i < team.Count && who == null; i++) { var p = team[(++_persons) % team.Count]; if (p.Id != 0 && Session.G.HeldWeeks(p) == 0 && (what != "job-rest" || p.Energy < 90)) who = p; }
             if (who == null) { _ok = true; yield break; }
             yield return Go(ScreenId.Home);
             yield return PressIt("desk-" + who.Id); yield return Wait(0.6f);
+            // somebody has news of their own (a talent, a first-time card): that first, then the person
+            if (GameApp.I.Shell.ModalOpen && !Here(what) && !Here("person-more")) { yield return ClearStage(10); yield return PressIt("desk-" + who.Id); yield return Wait(0.6f); }
             if (!Here(what) && Here("person-more")) { yield return PressIt("person-more"); yield return Wait(0.4f); }
             yield return PressIt(what); yield return Wait(0.4f);
             bool did = _ok;
