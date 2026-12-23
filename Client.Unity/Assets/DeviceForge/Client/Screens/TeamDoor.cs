@@ -132,11 +132,15 @@ namespace DeviceForge.Client.Screens
             words.style.flexShrink = 1; words.style.flexGrow = 1; words.style.minWidth = 0;
             words.Add(Kit.Display(narrow ? Game.FirstName(p) : p.Name, Theme.Fs, Theme.Text, true));
             string says = Game.LineOf(p);
-            if (says.Length > 0 && !narrow) words.Add(Kit.Dim("\u201c" + says + "\u201d", Theme.FsTiny));
+            if (says.Length > 0 && !Layout.Compact) words.Add(Kit.Dim("\u201c" + says + "\u201d", Theme.FsTiny));
             var ideas = Kit.Chip("icons/rp", TeamKit.Signed(G.IdeasIf(p)) + " / wk", Theme.Lime);
             ideas.style.alignSelf = Align.FlexStart;
             ideas.style.marginTop = 3;
             words.Add(ideas);
+            var pay = Kit.Chip("icons/cash", ResearchModel.CompactMoney(G.WeeklyPay(p)) + " / wk");
+            pay.style.alignSelf = Align.FlexStart;
+            pay.style.marginTop = 3;
+            words.Add(pay);
             top.Add(words);
             card.Add(top);
             var skills = TeamKit.SkillDots(p, narrow ? 20 : 26);
@@ -159,10 +163,6 @@ namespace DeviceForge.Client.Screens
                 card.Add(tal);
             }
             card.Add(Kit.Spacer());
-            var pay = TeamKit.Row(Justify.Center);
-            pay.style.marginTop = 4;
-            pay.Add(Kit.Chip("icons/calendar", ResearchModel.CompactMoney(G.WeeklyPay(p)) + " / wk"));
-            card.Add(pay);
             Button b = null;
             int id = p.Id;
             b = Kit.ActionButton("Hire", null, () => Hire(shell, id, b, after), best && can ? Kit.BtnKind.Primary : Kit.BtnKind.Normal, ResearchModel.CompactMoney(G.HireFee(p)));
@@ -178,6 +178,12 @@ namespace DeviceForge.Client.Screens
         {
             if (d.Name == "Frugal" && p != null && p.Frugal >= 0 && p.Frugal < Lines.Count) return Lines.Line((LineId)p.Frugal).Name + " parts 4% cheaper";
             return d.Effect;
+        }
+
+        private static string Welcome(Person p)
+        {
+            string says = Game.LineOf(p);
+            return Game.FirstName(p) + (says.Length > 0 ? ": \u201c" + says + "\u201d" : " works here now!");
         }
 
         private static void Hire(Shell shell, int id, VisualElement at, Action after)
@@ -196,7 +202,7 @@ namespace DeviceForge.Client.Screens
             }
             Sfx.Stamp();
             Kit.Haptic(HapticKind.Stamp);
-            shell.Toast(Game.FirstName(p) + " works here now!", Theme.Lime, TeamKit.FaceKey(p, "happy"), () => PersonCard.Open(shell, id));
+            shell.Toast(Welcome(p), Theme.Lime, TeamKit.FaceKey(p, "happy"), () => PersonCard.Open(shell, id));
             after?.Invoke();
             Session.Changed();
             Reward.Confetti();

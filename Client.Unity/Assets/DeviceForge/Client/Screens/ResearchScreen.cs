@@ -186,7 +186,8 @@ namespace DeviceForge.Client.Screens
             if (G == null || !_built) return;
             if (_builtFor != G) { _builtFor = G; _projectSig = _mapSig = null; _done.Clear(); }
 
-            FillProjects();
+            bool hold = TeamKit.FingerHolds(Root, Refresh);
+            if (!hold || _projectSig == null) FillProjects();
             _bank.text = Math.Floor(G.Rp + 1e-9).ToString("0");
             _rate.text = TeamKit.Signed(G.RpPerWeek()) + " / wk";
 
@@ -200,7 +201,7 @@ namespace DeviceForge.Client.Screens
             bool due = ResearchMiniPick.Due;
             _shrink.style.display = due ? DisplayStyle.Flex : DisplayStyle.None;
             if (due) ResearchMiniPick.AutoOpen(Shell);
-            FillMap();
+            if (!hold || _mapSig == null) FillMap();
             Celebrate();
         }
 

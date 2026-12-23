@@ -175,6 +175,7 @@ namespace DeviceForge.Client.Screens
             }
 
             // a week that passes must not take a button away from under a finger: each part is only built again when it differs
+            if (_teamSig != null && TeamKit.FingerHolds(Root, Refresh)) return;
             string team = s.Facility + "|" + door.Count + "|";
             foreach (var p in G.Team())
                 team += p.Id + ":" + p.Job + ":" + p.Target + ":" + Math.Round(p.Energy) + ":" + string.Join(",", p.Skill) + ":" + p.Badge + ":" + p.Talent + ":" + p.Talent2 + ":" + WeeksOn(p) + ";";
@@ -214,7 +215,7 @@ namespace DeviceForge.Client.Screens
             int free = Math.Max(0, G.TeamCap - G.TeamSize);
             float width = _builtArea.x - 2 * t.Pad - (Layout.Touch ? 0 : 10);
             float gap = Layout.Compact ? 6 : t.Gap;
-            int cols = _narrow ? 4 : Layout.Compact ? 5 : Mathf.Clamp(Mathf.FloorToInt(width / 210), 4, 7);
+            int cols = Layout.Compact ? Mathf.Clamp(Mathf.FloorToInt(width / 148), 3, 6) : Mathf.Clamp(Mathf.FloorToInt(width / 210), 4, 7);
             float w = Mathf.Floor((width - (cols - 1) * gap) / cols) - 0.5f;
             var grid = TeamKit.Row();
             grid.name = "team-grid";
@@ -433,7 +434,8 @@ namespace DeviceForge.Client.Screens
 
             // the whole road, garage to campus
             var road = TeamKit.Row(Justify.Center);
-            float small = _narrow ? 34 : Layout.Compact ? 44 : 72, big = _narrow ? 52 : Layout.Compact ? (_builtArea.y < 325 ? 64 : 84) : 140;
+            bool low = _builtArea.y < 345;
+            float small = _narrow || low ? 34 : Layout.Compact ? 44 : 72, big = _narrow || low ? 56 : Layout.Compact ? 84 : 140;
             foreach (var f in Defs.Facilities)
             {
                 bool here = f.Tier == cur.Tier, then = next != null && f.Tier == next.Tier;

@@ -18,7 +18,7 @@ namespace DeviceForge.Client.Screens
         private static readonly string[] OutTips =
         {
             "What the sold phones cost to build. Boxes are paid when you order them and when they come; this counts them as they sell.",
-            "Pay for you, your engineers and leads.", "Paid when a research starts.", "Weekly ads, launch shows, test groups and the Expo.", "",
+            "Pay for you and everybody beside you, new people's first pay, and school.", "The cash a breakthrough costs when it starts.", "Weekly ads, launch shows, test groups and the Expo.", "",
         };
 
         private readonly Label[] _in = new Label[2], _out = new Label[5];
@@ -138,17 +138,17 @@ namespace DeviceForge.Client.Screens
             var f = new float[5];
             for (int i = 0; i < 5; i++) { f[i] = (float)(outs[i] / max); Put(2 + i, _out[i], outs[i]); }
             _right.Set(f);
-            if (double.IsNaN(_shown)) _cash.text = Game.Money(cash);
-            else if (Math.Abs(_shown - cash) > 0.5) Tween.Count(_cash, _shown, cash, v => Game.Money(v), _cash);
+            if (double.IsNaN(_shown)) _cash.text = ResearchModel.CompactMoney(cash);
+            else if (Math.Abs(_shown - cash) > 0.5) Tween.Count(_cash, _shown, cash, v => ResearchModel.CompactMoney(v), _cash);
             _shown = cash;
             _pig.Key = alarm || cash < 0 ? "research/overdraft" : "icons/nav_money";
-            _profit.text = Math.Abs(profit) < 0.5 ? "$0" : (profit > 0 ? "+" : "−") + Game.Money(Math.Abs(profit));
+            _profit.text = Math.Abs(profit) < 0.5 ? "$0" : (profit > 0 ? "+" : "−") + ResearchModel.CompactMoney(Math.Abs(profit));
             _profit.style.color = profit >= 0 ? Theme.Lime : Theme.Red;
         }
 
         private void Put(int row, Label l, double v)
         {
-            l.text = Game.Money(Math.Max(0, v));
+            l.text = ResearchModel.CompactMoney(Math.Max(0, v));
             _rows[row].style.opacity = v < 0.5 ? 0.5f : 1;
         }
 

@@ -21,7 +21,6 @@ namespace DeviceForge.Client.Screens
         private readonly int _id;
         private VisualElement _sheet, _body;
         private Page _page;
-        private Vector2 _safe;
         private bool _filling;
 
         private static Game G { get { return Session.G; } }
@@ -45,13 +44,7 @@ namespace DeviceForge.Client.Screens
                 _body.name = "person-card";
                 Fill();
                 _sheet = _shell.OpenSheet(p.Name, _body, 860);
-                _safe = Layout.Safe.size;
-                _body.RegisterCallback<GeometryChangedEvent>(_ =>
-                {
-                    if ((Layout.Safe.size - _safe).sqrMagnitude < 1) return;
-                    _safe = Layout.Safe.size;
-                    _body.schedule.Execute(Refresh);
-                });
+                _shell.OnResize(_sheet, Refresh);
             }
             Sfx.Whoosh();
             if (!Lesson.Active) Intro.Show("i_person");
@@ -354,17 +347,20 @@ namespace DeviceForge.Client.Screens
         {
             var p = P;
             var t = Theme.T;
-            var head = Back("School and badges");
+            var head = Back("School");
             head.Add(Kit.Spacer());
             var pay = Kit.Chip("icons/cash", ResearchModel.CompactMoney(G.WeeklyPay(p)) + " / wk");
             head.Add(pay);
+            bool been = p.LastCourseYear == G.Year;
+            var note = Kit.Chip("icons/job_course", been ? "Next course in January" : "+1, back in " + ResearchModel.Weeks(Defs.CourseWeeks), been ? Theme.Warn : Theme.Text);
+            note.style.marginLeft = 6;
+            head.Add(note);
             _body.Add(head);
 
             // school: +1 in a skill, four weeks away, once a year
             var school = TeamKit.Row();
             school.name = "job-course";
             school.style.alignItems = Align.Stretch;
-            bool been = p.LastCourseYear == G.Year;
             int held = G.HeldWeeks(p);
             for (int i = 0; i < 3; i++)
             {
@@ -400,11 +396,6 @@ namespace DeviceForge.Client.Screens
                 Add(school, c);
             }
             _body.Add(school);
-            var note = TeamKit.Row(Justify.Center);
-            note.style.marginTop = 4;
-            note.Add(Kit.Chip("icons/job_course", been ? "Next course in January" : "+1, back in " + ResearchModel.Weeks(Defs.CourseWeeks), been ? Theme.Warn : Theme.Text));
-            _body.Add(note);
-
             var badges = TeamKit.Row();
             badges.style.alignItems = Align.Stretch;
             badges.style.marginTop = t.GapS + 2;

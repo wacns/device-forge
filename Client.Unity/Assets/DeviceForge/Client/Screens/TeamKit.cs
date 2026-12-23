@@ -156,6 +156,16 @@ namespace DeviceForge.Client.Screens
             return c;
         }
 
+        /// <summary>
+        /// True while a finger is down: what lies under it must not be built anew, or the tap is lost. later runs soon after it is up.
+        /// </summary>
+        public static bool FingerHolds(VisualElement root, Action later)
+        {
+            if (!Finger.IsDown) return false;
+            root?.schedule.Execute(() => { if (root.panel != null) later(); }).StartingIn(250);
+            return true;
+        }
+
         public static VisualElement Row(Justify justify = Justify.FlexStart)
         {
             var r = new VisualElement();

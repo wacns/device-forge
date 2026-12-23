@@ -27,7 +27,6 @@ namespace DeviceForge.Client.Screens
         private VisualElement _bankPill;
         private string _shownNow = "";
         private double _shownRp = -1;
-        private Vector2 _builtFor;
         private static float _lastBuy = -10;
 
         private static Game G { get { return Session.G; } }
@@ -82,14 +81,7 @@ namespace DeviceForge.Client.Screens
                 _body.name = "drawer-" + (_extras ? "Extras" : _line.ToString());
                 Fill();
                 _sheet = _shell.OpenSheet(_extras ? "Extras" : Lines.Line(_line).Name, _body, 980);
-                // built again when the sheet gets another size (the UI size, a turned phone)
-                _body.RegisterCallback<GeometryChangedEvent>(e =>
-                {
-                    if (_builtFor == Vector2.zero) { _builtFor = Layout.Safe.size; return; }
-                    if ((Layout.Safe.size - _builtFor).sqrMagnitude < 1) return;
-                    _builtFor = Layout.Safe.size;
-                    _body.schedule.Execute(Refresh);
-                });
+                _shell.OnResize(_sheet, Refresh);   // the UI size, a turned phone
             }
             Sfx.Whoosh();
             if (!Lesson.Active) Intro.Show("i_lean");

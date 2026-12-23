@@ -42,7 +42,9 @@ namespace DeviceForge.Client.Screens
 
             float inner = height - 2 * pad - 6;                       // the card's border is 3 u
             float numberH = Layout.Compact ? 20 : 30, footH = 26;
-            float pic = Mathf.Floor(Mathf.Clamp(inner - numberH - footH - 2, 28, Mathf.Min(150, (width - 2 * pad) * 0.46f)));
+            bool tight = width < 140;
+            float word = Layout.Compact ? (tight ? 58 : 66) : 92;     // room for "Software" beside the picture
+            float pic = Mathf.Floor(Mathf.Clamp(inner - numberH - footH - 2, 28, Mathf.Min(150, width - 2 * pad - 6 - 4 - word)));
 
             var top = TeamKit.Row();
             top.style.flexGrow = 1;
@@ -50,8 +52,8 @@ namespace DeviceForge.Client.Screens
             _art = Kit.PicTile("parts/part_unknown", pic, index < 0 ? ArtKeys.Extras : ResearchModel.LineColor((LineId)index));
             _pic = _art.Q<Picture>();
             top.Add(_art);
-            _name = Kit.Display(index < 0 ? "Extras" : Lines.Line((LineId)index).Name, Theme.Fs, Theme.Text, true);
-            _name.style.marginLeft = 6;
+            _name = Kit.Display(index < 0 ? "Extras" : Lines.Line((LineId)index).Name, Layout.Compact ? (tight ? Theme.FsTiny : Theme.FsSmall) : Theme.Fs, Theme.Text, true);
+            _name.style.marginLeft = 4;
             _name.style.flexShrink = 1;
             _name.style.whiteSpace = WhiteSpace.NoWrap;
             top.Add(_name);
@@ -69,7 +71,7 @@ namespace DeviceForge.Client.Screens
             _foot.style.height = footH;
             _foot.style.flexShrink = 0;
             _foot.style.backgroundColor = Theme.Well;
-            _foot.style.paddingLeft = 6; _foot.style.paddingRight = 7;
+            _foot.style.paddingLeft = 5; _foot.style.paddingRight = 6;
             Kit.Radius(_foot, 9);
             _pips = TeamKit.Row();
             _foot.Add(_pips);
@@ -78,7 +80,7 @@ namespace DeviceForge.Client.Screens
             _bar.style.marginRight = 6;
             _foot.Add(_bar);
             _foot.Add(Kit.Spacer());
-            _footPic = Kit.Pic("icons/rp", 18);
+            _footPic = Kit.Pic("icons/rp", 16);
             _foot.Add(_footPic);
             _price = Kit.Display("", Theme.FsSmall, Theme.Text, true);
             _price.style.marginLeft = 3;
@@ -108,6 +110,7 @@ namespace DeviceForge.Client.Screens
             _pic.Key = ResearchModel.LinePicture(g, line);
             _now.text = row != null && row.Now.Length > 0 ? row.Now : Lines.Number(line, best, best > 0 ? g.S.Tech.Strong[Game.TechKey(line, best)] : 0);
 
+            Fit(_now);
             Upgrade cheap = null, big = null, ahead = null;
             foreach (var u in g.Upgrades(line, null))
             {
@@ -120,9 +123,8 @@ namespace DeviceForge.Client.Screens
             if (best > 0)
             {
                 int key = Game.TechKey(line, best), strong = g.S.Tech.Strong[key], lean = g.S.Tech.Lean[key], refine = g.S.Tech.Refine[key];
-                for (int i = 0; i < 2; i++) _pips.Add(Pip(i < strong, Theme.Lime));
-                for (int i = 0; i < 2; i++) _pips.Add(Pip(i < lean, Theme.Blue));
-                for (int i = 0; i < refine; i++) _pips.Add(Pip(true, Theme.Violet));
+                if (refine > 0) for (int i = 0; i < 4; i++) _pips.Add(Pip(i < refine, Theme.Violet));   // all four small ones are bought by then
+                else for (int i = 0; i < 4; i++) _pips.Add(Pip(i < 2 ? i < strong : i - 2 < lean, i < 2 ? Theme.Lime : Theme.Blue));
             }
             var work = ResearchModel.ProjectOn(g, line);
             Foot(g, cheap, ahead, work);
@@ -164,6 +166,7 @@ namespace DeviceForge.Client.Screens
         {
             bool now = cheap != null && cheap.CanBuy;
             _bar.style.display = work != null ? DisplayStyle.Flex : DisplayStyle.None;
+            _pips.style.display = work != null || cheap == null ? DisplayStyle.None : DisplayStyle.Flex;
             if (work != null) _bar.SetValue(ResearchModel.Share(work));
             State = now ? TileState.Available : work != null ? TileState.Working : cheap != null ? TileState.Saving : ahead != null ? TileState.Locked : TileState.Complete;
             if (cheap != null) { _footPic.Key = "icons/rp"; _price.text = ResearchModel.Points(cheap.Rp); }
@@ -175,12 +178,20 @@ namespace DeviceForge.Client.Screens
             _art.style.opacity = locked ? 0.45f : now ? 1 : 0.8f;
         }
 
+        /// <summary>Long figures get a smaller type rather than run out of the tile.</summary>
+        private static void Fit(Label l)
+        {
+            if (!Layout.Compact) return;
+            int n = l.text.Length;
+            l.style.fontSize = n <= 11 ? 15 : n <= 14 ? 13 : 12;
+        }
+
         private static VisualElement Pip(bool on, Color c)
         {
             var p = new VisualElement();
-            p.style.width = p.style.height = 11;
-            p.style.marginRight = 3;
-            Kit.Radius(p, 6);
+            p.style.width = p.style.height = 9;
+            p.style.marginRight = 2;
+            Kit.Radius(p, 5);
             Kit.Border(p, on ? Theme.Well : Theme.TextDim, 1.5f);
             p.style.backgroundColor = on ? c : Color.clear;
             return p;
