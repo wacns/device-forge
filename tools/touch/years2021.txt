@@ -1,0 +1,9 @@
+# 2021 to 2023 by finger: the first phone that folds.
+#time 1500
+quiet
+prepare start 2016
+prepare year 2021
+clear 30
+years 2024 rich
+chores launch, restock, next_phone, upgrade, breakthrough
+state

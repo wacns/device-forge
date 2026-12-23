@@ -1,0 +1,8 @@
+#save save_020_5
+# A save of 0.2.0 from the middle of the lesson: the new lesson goes on from there, to its end.
+#time 420
+quiet
+wait 1
+trypress title-continue
+lesson clean
+expect step=-

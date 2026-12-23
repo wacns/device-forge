@@ -1,4 +1,5 @@
-# After the lesson: every screen, every list, sheets, then 45 weeks and what they bring.
+# After the lesson: every list on every screen is swiped from every kind of control in it, then 45 weeks and what they bring.
+#time 600
 quiet
 lesson clean
 wait 6
@@ -30,9 +31,7 @@ tap rail-Products
 wait 1.2
 clear 10
 shot products
-tap text:Pip_1#0
-wait 0.6
-tap text:Price
+press product-price
 wait 1
 sweep
 swipes
@@ -49,12 +48,12 @@ wait 1.2
 clear 10
 shot company
 sweep
-tap tab-1
+press company-tab-door
 wait 1
 clear 10
 shot hire
 swipes
-tap company-facility
+press company-tab-building
 wait 1
 clear 10
 shot house

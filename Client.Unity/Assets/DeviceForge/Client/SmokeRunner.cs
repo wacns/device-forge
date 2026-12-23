@@ -15,7 +15,7 @@ namespace DeviceForge.Client
     /// Scripted run of the built player (-smoke &lt;dir&gt;): plays the whole lesson with a shot of every step
     /// (SmokeRunner.Round3.cs), then a company through the real session with every screen at several points, every set piece and
     /// card, and the ending; then writes smoke_result.json and quits. -only &lt;part&gt; limits it: a screen name, lesson, extras,
-    /// cards or ending (faster iteration). Logged errors and missing pictures fail the run.
+    /// cards, ending, or one of the parts that only run when asked for: eras, gallery (SmokeRunner.Round4.cs). Logged errors and missing pictures fail the run.
     /// Every shot also runs the mechanical layout checks (UI/LayoutAudit.cs, docs/LAYOUT.md §6): findings are written to
     /// smoke_result.json ("layoutCounts", "layoutViolations") and layout_report.json. They are warnings, except R5
     /// (something drawn outside the screen), which fails the run.
@@ -92,6 +92,9 @@ namespace DeviceForge.Client
             string only = GameApp.Arg("-only") ?? IntentExtra("only");
             var shell = GameApp.I.Shell;
             CheckArt();
+            // the parts of 0.3.0 run by themselves: -only eras, -only gallery (tools/shot-parallel.ps1 -Parts)
+            if (string.Equals(only, "eras", StringComparison.OrdinalIgnoreCase)) { yield return Guarded(ErasPart(shell)); Finish(); yield break; }
+            if (string.Equals(only, "gallery", StringComparison.OrdinalIgnoreCase)) { yield return Guarded(GalleryPart(shell)); Finish(); yield break; }
             Func<string, bool> part = p0 => only == null || string.Equals(only, p0, StringComparison.OrdinalIgnoreCase);
             if (part("lesson"))
             {
@@ -216,7 +219,7 @@ namespace DeviceForge.Client
 
             // the guided opening (§12.2), played through the session
             string err;
-            g.StartResearch(TrackId.Cells, out err);
+            g.StartBreakthrough(LineId.Battery, g.SuggestTeam(LineId.Battery, 1), out err);
             var p = g.StartPrototype(g.S.Designs[0].Id, out err);
             Session.Changed();
             if (extras)
@@ -455,7 +458,7 @@ namespace DeviceForge.Client
                 shell.Content.Query<ResearchTile>().ForEach(t => { if (tile == null && t.State == TileState.Available) tile = t; });
                 if (Press(tile)) { yield return Wait(0.6f); yield return Shot("state_research_tile"); shell.CurrentScreen.OnBack(); }
             }
-            foreach (var n in new[] { "research-bays", "research-rp", "research-surcharge" })
+            foreach (var n in new[] { "research-map", "research-rp", "project-0", "spec-Battery" })
             {
                 var b = shell.Content.Q(n);
                 if (b == null || b.worldBound.width < 1) continue;

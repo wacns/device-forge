@@ -36,7 +36,8 @@ namespace DeviceForge.Client.SetPieces
                 foreach (int id in p.Design.Signed)
                 {
                     var who = g.PersonById(id);
-                    if (who != null && !string.IsNullOrEmpty(who.Face) && faces.Count < 4 && Art.Has(who.Face)) faces.Add(who.Face);
+                    string face = Smiling(who);
+                    if (face != null && faces.Count < 4) faces.Add(face);
                 }
             var frame = new VisualElement { name = "test-photo", pickingMode = PickingMode.Ignore };
             float edge = Mathf.Clamp(width * 0.035f, 2, 8), h = (width - 2 * edge) * 0.75f;
@@ -58,6 +59,14 @@ namespace DeviceForge.Client.SetPieces
                 frame.Add(far);
             }
             return frame;
+        }
+
+        /// <summary>The person's laughing face when it is drawn, else the usual one. The founder turns round for a photo.</summary>
+        internal static string Smiling(Person p)
+        {
+            if (p == null || string.IsNullOrEmpty(p.Face)) return null;
+            string key = p.Face == "people/founder" ? "people/founder_desk_happy" : p.Face + "_happy";
+            return Art.Has(key) ? key : Art.Has(p.Face) ? p.Face : null;
         }
 
         private static VisualElement Print(Texture2D t, float x, float y, float w, float h)
@@ -178,7 +187,7 @@ namespace DeviceForge.Client.SetPieces
             inner.Add(room);
             var faces = new List<string>();
             if (g != null && people != null)
-                foreach (int id in people) { var p = g.PersonById(id); if (p != null && !string.IsNullOrEmpty(p.Face)) faces.Add(p.Face); }
+                foreach (int id in people) { string f = TestPhoto.Smiling(g.PersonById(id)); if (f != null) faces.Add(f); }
             // up to six in one row; more stand in two, the later ones behind
             int back = faces.Count > 6 ? faces.Count / 2 : 0, front = faces.Count - back;
             float size = Mathf.Min(h * (back > 0 ? 0.62f : 0.74f), w / Mathf.Max(3.2f, Mathf.Max(front, back) * 0.86f));

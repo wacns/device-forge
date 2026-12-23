@@ -1,0 +1,61 @@
+# Developers by finger: hire, all jobs, a course, a badge, a goodbye that is taken back; a breakthrough started and cancelled; each kind of upgrade.
+#time 420
+quiet
+prepare start 2007
+prepare points 900
+prepare money 60
+clear 20
+press desk-1
+seen person-card
+press job-rest
+is resting 1
+clear 10
+press desk-1
+press job-ideas
+is resting 0
+clear 10
+press desk-2
+press job-course|person-more
+trypress job-course
+trypress course-1
+is courses 1
+clear 10
+press desk-2|desk-3
+press person-more
+trypress badge-chief
+is badges 1
+trypress person-goodbye
+trypress goodbye-no
+clear 10
+press rail-Company
+press company-tab-door
+shot door
+trypress hire-0
+clear 10
+press rail-Research
+press spec-Battery
+shot battery
+press step-strong
+press step-lean
+trypress step-strong
+trypress step-lean
+trypress step-refine
+clear 10
+press spec-Chip
+press big-start
+seen res-start
+shot leads
+press res-start
+is projects 1
+clear 10
+press project-0
+shot project
+press project-cancel
+tap text:Stop_it
+wait 0.6
+is projects 0
+clear 20
+press spec-Extras
+shot extras
+clear 10
+state

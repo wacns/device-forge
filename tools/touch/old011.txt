@@ -1,0 +1,12 @@
+#save save_011_100
+# A company of version 0.1.1: it opens, every screen can be used, and a year goes by.
+#time 420
+quiet
+wait 1
+trypress title-continue
+wait 1
+clear 30
+state
+shot old
+walk 90
+years 2003 rich

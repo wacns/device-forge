@@ -1,5 +1,16 @@
-# The whole lesson by finger, from a real first launch. Then the first look at the game after it.
+# The whole lesson by finger, from a real first launch, with what the hand points at. Then the first look at the game after it.
+#time 420
 lesson clean
 expect step=-
 wait 1
+clear 20
 shot after
+seen rp-tile
+seen desk-0
+press desk-1
+seen person-card
+shot person
+clear 10
+press rp-tile
+seen step-strong
+shot drawer

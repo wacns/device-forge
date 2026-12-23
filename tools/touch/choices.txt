@@ -1,2 +1,4 @@
-# The lesson with taps only (no drag).
-lesson taps
+# The lesson with every other choice: the second body, the dear price, the big batch, "ask more", the third face, a leaner part.
+#time 420
+lesson clean body=1 price=2 batch=2 order=0 deal=ask hire=2 spend=lean more=4
+expect step=-

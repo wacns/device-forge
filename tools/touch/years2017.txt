@@ -1,0 +1,11 @@
+# 2017 to 2020 by finger, from the company that opens in 2016: the end of chapter 4.
+#time 1500
+quiet
+prepare start 2016
+prepare year 2017
+clear 30
+years 2021 rich
+chores launch, restock, next_phone, upgrade, breakthrough, deal
+is chapters 4
+is verdicts 1
+state

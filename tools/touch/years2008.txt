@@ -1,0 +1,11 @@
+# 2008 to 2012 by finger, from the company that opens in 2007: touch, and the end of chapter 3.
+#time 1500
+quiet
+prepare start 2007
+prepare year 2008
+clear 30
+years 2013 rich
+chores launch, restock, next_phone, upgrade, breakthrough, deal
+is chapters 3
+is verdicts 1
+state

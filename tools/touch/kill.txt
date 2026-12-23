@@ -1,0 +1,5 @@
+# The app is killed in every step of the lesson (after the player left it): each new start must be in the same step.
+#time 900
+quiet
+lesson kill
+expect step=-

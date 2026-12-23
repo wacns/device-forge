@@ -7,6 +7,9 @@
 #   .\tools\shot.ps1 -Profiles -Presets phone,phone-min,laptop   any of the LAYOUT §1.2 presets
 #   .\tools\shot.ps1 -SkipBuild -Touch lesson,hostile    plays tools\touch\<name>.txt with a virtual finger (Client/TouchDriver.cs)
 #                                       from a real first launch, at phone size (or -Presets ...), into Logs\touch_<name>_<preset>
+#                                       All of them, several at a time: tools\touch\all.ps1
+#   A touch script may begin with: #save <name> (an old save from Tests\DeviceForge.Core.Tests\Data is there at the start),
+#   #time <seconds> (instead of -TimeoutSec).
 param(
     [switch]$SkipBuild,
     [switch]$BuildOnly,
@@ -18,7 +21,8 @@ param(
     [int]$TimeoutSec = 420,
     [switch]$Profiles,
     [string[]]$Presets = @('phone', 'tablet', 'desktop'),
-    [string[]]$Touch = @()   # scripts in tools\touch, without .txt
+    [string[]]$Touch = @(),  # scripts in tools\touch, without .txt
+    [switch]$KeepPrefs       # leave this computer's settings alone (tools\touch\all.ps1 looks after them for all its players)
 )
 $ErrorActionPreference = 'Stop'
 # Under pwsh -File, -Args '-only','Home' arrives
@@ -42,6 +46,9 @@ $presetTable = @{
     'phone-min'    = @{ W = 1280; H = 720;  Flags = @('-dpi', '320', '-safe', '0,0,0,0') }            # 640 x 360 u, Compact (floor)
     'phone-notch'  = @{ W = 2400; H = 1080; Flags = @('-dpi', '400', '-safe', '120,0,0,40') }         # 960 x 432 u, notch left
     'phone-notch-r'= @{ W = 2400; H = 1080; Flags = @('-dpi', '400', '-safe', '0,0,120,40') }         # landscape-right
+    'iphone-pro'   = @{ W = 2556; H = 1179; Flags = @('-dpi', '460', '-safe', '177,0,177,63') }       # Dynamic Island
+    'iphone-mini'  = @{ W = 2340; H = 1080; Flags = @('-dpi', '476', '-safe', '144,0,144,60') }       # the smallest safe area of the notch phones
+    'iphone-se'    = @{ W = 1334; H = 750;  Flags = @('-dpi', '326', '-safe', '0,0,0,0') }            # no notch, 16:9
     'iphone'       = @{ W = 2532; H = 1170; Flags = @('-dpi', '460', '-safe', '141,0,141,63') }       # 881 x 407 u, insets on both sides
     'tablet'       = @{ W = 1440; H = 1080; Flags = @('-dpi', '190', '-safe', '0,0,0,24') }           # 1213 x 909 u, Regular
     'tablet-small' = @{ W = 1920; H = 1200; Flags = @('-dpi', '283', '-safe', '0,0,0,32') }           # 1085 x 678 u, Regular (Compact frames)
@@ -120,46 +127,84 @@ function Invoke-Run([string]$name, [int]$w, [int]$h, [string[]]$extra) {
     return $p.ExitCode
 }
 
+function Expand-Save([string]$name, [string]$to) {
+    $from = Join-Path $root "Tests\DeviceForge.Core.Tests\Data\$name.json.gz"
+    if (-not (Test-Path $from)) { throw "no old save $from" }
+    New-Item -ItemType Directory -Force (Split-Path $to -Parent) | Out-Null
+    $in = [IO.File]::OpenRead($from)
+    try {
+        $gz = [IO.Compression.GZipStream]::new($in, [IO.Compression.CompressionMode]::Decompress)
+        $file = [IO.File]::Create($to)
+        try { $gz.CopyTo($file) } finally { $file.Dispose(); $gz.Dispose() }
+    } finally { $in.Dispose() }
+}
+
 function Invoke-Touch([string]$script, [string]$preset) {
     $name = "touch_$($script)_$preset"
     $dir = Join-Path $logs $name
     if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
     New-Item -ItemType Directory -Force $dir | Out-Null
+    if (-not $presetTable.ContainsKey($preset)) { Write-Host "unknown preset '$preset' (known: $($presetTable.Keys -join ', '))"; return 1 }
+    $file = Join-Path $PSScriptRoot "touch\$script.txt"
+    if (-not (Test-Path $file)) { Write-Host "no script $file"; return 1 }
+    $limit = $TimeoutSec
+    foreach ($l in Get-Content $file) {
+        if ($l -match '^#save\s+(\S+)') { Expand-Save $Matches[1] (Join-Path $dir 'saves\auto_latest.json') }
+        if ($l -match '^#time\s+(\d+)') { $limit = [int]$Matches[1] }
+    }
     $pr = $presetTable[$preset]
     $fit = Fit-Preset $pr.W $pr.H $pr.Flags
-    $playerArgs = @('-touchrun', "`"$dir`"", '-touchscript', "`"$PSScriptRoot\touch\$script.txt`"", '-logFile', "`"$dir\player.log`"",
-        '-screen-width', "$($fit.W)", '-screen-height', "$($fit.H)", '-screen-fullscreen', '0') + $fit.Flags + $extraArgs
-    Write-Host "== $name  ($($fit.W) x $($fit.H))"
-    $p = Start-Process -FilePath $exe -ArgumentList $playerArgs -PassThru
-    $null = $p.Handle
     $code = 2
-    if ($p.WaitForExit($TimeoutSec * 1000)) { $code = $p.ExitCode } else { Write-Host "PLAYER TIMED OUT after $TimeoutSec s; killing it"; Stop-Process -Id $p.Id -Force }
-    if (Test-Path "$dir\touch.log") {
-        Select-String -Path "$dir\touch.log" -Pattern ' (FAIL|ERROR|WARNING) ' | ForEach-Object { Write-Host "   $($_.Line)" }
-        Write-Host "   $(Get-Content "$dir\touch.log" -Tail 1)"
+    $until = (Get-Date).AddSeconds($limit)
+    # a script may kill the player on purpose (die, crash, lesson kill): it leaves resume.txt and is started again in the same folder
+    for ($n = 1; $n -le 80; $n++) {
+        $playerArgs = @('-touchrun', "`"$dir`"", '-touchscript', "`"$file`"", '-logFile', "`"$dir\player$(if ($n -gt 1) { $n }).log`"",
+            '-screen-width', "$($fit.W)", '-screen-height', "$($fit.H)", '-screen-fullscreen', '0') + $fit.Flags + $extraArgs
+        if ($n -eq 1) { Write-Host "== $name  ($($fit.W) x $($fit.H))" }
+        $p = Start-Process -FilePath $exe -ArgumentList $playerArgs -PassThru
+        $null = $p.Handle
+        $left = [int][Math]::Max(5, ($until - (Get-Date)).TotalSeconds)
+        if (-not $p.WaitForExit($left * 1000)) {
+            Write-Host "PLAYER TIMED OUT after $limit s; killing it"
+            Stop-Process -Id $p.Id -Force
+            Add-Content (Join-Path $dir 'touch.log') "0 FAIL timed out after $limit s"
+            $code = 2; break
+        }
+        $code = $p.ExitCode
+        if (-not (Test-Path (Join-Path $dir 'resume.txt'))) { break }
     }
+    if (Test-Path "$dir\touch.log") {
+        # every start of the player counts, not only the last one
+        $bad = @(Select-String -Path "$dir\touch.log" -Pattern ' (FAIL|ERROR) ' | Where-Object { $_.Line -notmatch ' FAIL run: ' })
+        Select-String -Path "$dir\touch.log" -Pattern ' (FAIL|ERROR|WARNING) ' | ForEach-Object { Write-Host "   $($_.Line)" }
+        $last = Get-Content "$dir\touch.log" -Tail 1
+        Write-Host "   $last$(if ($n -gt 1) { ", $n starts" })"
+        if ($bad.Count -gt 0 -and $code -eq 0) { $code = 1 }
+        if ($last -notmatch ' (PASS|FAIL) run: ') { Write-Host "   the player ended before the script did"; if ($code -eq 0) { $code = 3 } }
+    } else { Write-Host "   no touch.log: the player did not start"; if ($code -eq 0) { $code = 3 } }
     return $code
 }
 
 if ($Touch.Count -gt 0) {
-    # this is the player's own start path, so it also writes the player's own settings (PlayerPrefs): put them back afterwards
+    # a test player keeps its settings in its own folder (LocalPrefs). Should a file still write to this computer's settings
+    # (PlayerPrefs), they are put back afterwards
     $Touch = @($Touch | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
     if (-not $PSBoundParameters.ContainsKey('Presets')) { $Presets = @('phone') }
     $key = 'HKCU:\Software\DeviceForge\Solderline'
     $before = @{}
-    if (Test-Path $key) { $k = Get-Item $key; $k.GetValueNames() | Where-Object { $_ -match '^df[._]' } | ForEach-Object { $before[$_] = @{ V = $k.GetValue($_); T = $k.GetValueKind($_) } } }
+    if (-not $KeepPrefs -and (Test-Path $key)) { $k = Get-Item $key; $k.GetValueNames() | Where-Object { $_ -match '^df[._]' } | ForEach-Object { $before[$_] = @{ V = $k.GetValue($_); T = $k.GetValueKind($_) } } }
     $worst = 0
     try {
         foreach ($s in $Touch) {
             foreach ($preset in $Presets) {
                 # a first launch has no settings yet
-                if (Test-Path $key) { (Get-Item $key).GetValueNames() | Where-Object { $_ -match '^df[._]' } | ForEach-Object { Remove-ItemProperty $key -Name $_ } }
+                if (-not $KeepPrefs -and (Test-Path $key)) { (Get-Item $key).GetValueNames() | Where-Object { $_ -match '^df[._]' } | ForEach-Object { Remove-ItemProperty $key -Name $_ } }
                 $code = Invoke-Touch $s $preset
                 if ($code -ne 0) { $worst = $code }
             }
         }
     } finally {
-        if (Test-Path $key) {
+        if (-not $KeepPrefs -and (Test-Path $key)) {
             (Get-Item $key).GetValueNames() | Where-Object { $_ -match '^df[._]' } | ForEach-Object { Remove-ItemProperty $key -Name $_ }
             foreach ($n in $before.Keys) { New-ItemProperty $key -Name $n -Value $before[$n].V -PropertyType $before[$n].T -Force | Out-Null }
         }

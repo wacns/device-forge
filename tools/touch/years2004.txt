@@ -1,0 +1,11 @@
+# 2004 to 2007 by finger: the first cameras, the end of chapter 2, the first glass phones.
+#time 1500
+quiet
+prepare start 2000
+prepare year 2004
+clear 30
+years 2008 rich
+chores launch, restock, next_phone, upgrade, breakthrough
+is chapters 2
+is verdicts 2
+state

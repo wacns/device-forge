@@ -1,0 +1,56 @@
+# After the lesson: the app is killed on every screen, once in the background and once while playing, and starts again as it was.
+#time 700
+quiet
+lesson clean
+wait 2
+clear 20
+press rail-Research
+clear 10
+remember
+die
+same
+press rail-Bench
+clear 10
+remember
+die
+same
+press rail-Market
+clear 10
+remember
+die
+same
+press rail-Products
+clear 10
+remember
+die
+same
+press rail-Offers
+clear 10
+remember
+die
+same
+press rail-Company
+clear 10
+remember
+die
+same
+press rail-Finance
+clear 10
+remember
+die
+same
+press rail-Home
+clear 10
+remember
+die
+same
+# with a sheet open
+press rail-Research
+press spec-Chip
+die
+seen rail-Research
+# killed while the weeks run: an autosave is there
+weeks 9 speed-skip
+crash
+seen rail|title
+state

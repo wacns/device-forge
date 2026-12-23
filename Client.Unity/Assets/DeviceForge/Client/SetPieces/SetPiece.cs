@@ -340,6 +340,9 @@ namespace DeviceForge.Client.SetPieces
         internal static void KeepSpeed(int s) { _keptSpeed = s; }
         internal static int TakeSpeed() { int s = _keptSpeed; _keptSpeed = 0; return s; }
 
+        /// <summary>Forgets the pieces that wait for their turn: they belong to a company that is no longer on screen.</summary>
+        public static void DropPending() { Pending.Clear(); _keptSpeed = 0; }
+
         /// <summary>The stage on screen, or null.</summary>
         public static SetPieceStage Current { get { return IsOpen ? _open : null; } }
 

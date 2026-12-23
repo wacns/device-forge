@@ -104,6 +104,7 @@ namespace DeviceForge.Client.Tutorial
             if (_c.D != null && !_c.Did(TutorialStep.FillSocket)) _game.PlaceFirstPart(_c.D.Id);
             if (_step != null && _step.Id == "spend_points") _game.PinGoal("");
             _game.SkipTutorial();
+            LessonStore.MarkDevice("skipped");   // the three doors into the story are open from now on
             End(false);
         }
 

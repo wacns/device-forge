@@ -1,0 +1,11 @@
+# 2000 to 2004 by finger, from the first launch: the lesson, chapter 1 and its last page, and on.
+#time 1500
+quiet
+lesson clean
+wait 2
+clear 30
+years 2004 rich
+chores launch, first_boxes, restock, next_phone, upgrade, breakthrough, deal, hire
+is chapters 1
+is verdicts 1
+state

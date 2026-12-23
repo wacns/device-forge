@@ -1,0 +1,9 @@
+# 2013 to 2016 by finger.
+#time 1500
+quiet
+prepare start 2007
+prepare year 2013
+clear 30
+years 2017 rich
+chores launch, restock, next_phone, upgrade, breakthrough
+state

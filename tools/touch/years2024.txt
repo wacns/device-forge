@@ -1,0 +1,22 @@
+# 2024 to 2026 by finger, the last page of the story, "Keep playing", and then a new company.
+#time 1500
+quiet
+prepare start 2016
+prepare year 2024
+clear 30
+years 2027 rich
+chores launch, restock, next_phone, upgrade
+is chapters 5
+is verdicts 2
+weeks 6 speed-skip
+clear 30
+press topbar-menu
+press menu-new-company
+wait 1
+seen start-2000
+press start-2000
+press new-open
+wait 1.5
+clear 10
+expect week=0
+state

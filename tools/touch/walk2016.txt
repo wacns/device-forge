@@ -1,0 +1,9 @@
+# A company of 2016: every screen, tab, sheet and button once, with nine people, all lines and a touch phone.
+#time 700
+quiet
+prepare start 2016
+prepare points 3000
+prepare money 900
+clear 20
+walk 420
+sweep

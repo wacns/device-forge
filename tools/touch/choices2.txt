@@ -1,0 +1,4 @@
+# The lesson with the cheap price, the small batch, a refused deal, nobody hired, and taps only (no drag).
+#time 420
+lesson taps body=0 price=0 batch=0 order=2 deal=decline hire=later spend=strong more=1
+expect step=-

@@ -1,0 +1,8 @@
+# Controls that no test player has to touch, each with its reason (docs/TESTING.md line 4). <name as in the coverage list><TAB><reason>
+title-quit	leaves the game; the finger would end its own run
+menu-quit	leaves the game; the finger would end its own run
+todo-later	only on a folded goal card
+lesson-help	appears only when a step of the lesson was not done for a long time; the runs fail when it has to
+diag-test	the self-test behind five taps on the version line; run by hand on a phone
+diag-copy	see diag-test
+company-form	a frame, not a control

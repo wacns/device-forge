@@ -74,6 +74,8 @@ namespace DeviceForge.Client
                 // the app was killed on purpose: go on where the script was
                 string resume = File_("resume.txt");
                 if (File.Exists(resume)) { int.TryParse(File.ReadAllText(resume), out _firstLine); File.Delete(resume); Log("started again at line " + (_firstLine + 1)); }
+                _shot = Directory.GetFiles(_dir, "*.png").Length;
+                for (int i = 0; i < _firstLine && i < all.Length; i++) { string l = all[i].Trim(); if (l == "quiet") _quiet = true; else if (l.StartsWith("fps ", StringComparison.Ordinal) || l.StartsWith("prepare clock", StringComparison.Ordinal)) yield return Guarded(l); }
                 for (_line = _firstLine; _line < all.Length; _line++) yield return Guarded(all[_line]);
                 Quit();
                 yield break;
@@ -463,6 +465,26 @@ namespace DeviceForge.Client
 
         private static float F(string s) { return float.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture); }
 
+        private static string Count(string what)
+        {
+            var g = Session.G;
+            int n = 0;
+            switch (what)
+            {
+                case "projects": n = g.S.Tech.Projects.Count; break;
+                case "team": n = g.TeamSize; break;
+                case "phones": foreach (var p in g.S.Products) if (p.Owner < 0) n++; break;
+                case "steps": for (int i = 0; i < g.S.Tech.Strong.Length; i++) n += g.S.Tech.Strong[i] + g.S.Tech.Lean[i] + g.S.Tech.Refine[i]; break;
+                case "resting": foreach (var p in g.Team()) if (p.Job == (int)Job.Rest) n++; break;
+                case "courses": foreach (var p in g.Team()) if (p.Job == (int)Job.Course) n++; break;
+                case "badges": foreach (var p in g.Team()) if (p.Badge >= 0) n++; break;
+                case "chapters": n = g.S.ChaptersEnded; break;
+                case "verdicts": n = g.S.EraResults.Count; break;
+                default: return "unknown: " + what;
+            }
+            return n.ToString(CultureInfo.InvariantCulture);
+        }
+
         /// <summary>What must be the same after the app was killed and started again.</summary>
         private static string Remembered()
         {
@@ -563,6 +585,12 @@ namespace DeviceForge.Client
                     Check(s.IndexOf(line.Substring(7).Trim(), StringComparison.Ordinal) >= 0, "expect " + line.Substring(7).Trim() + ": " + s);
                     break;
                 }
+                case "is":   // a number of the game: is projects 1
+                {
+                    string now = Count(a[1]);
+                    Check(now == a[2], a[1] + " is " + now + ", expected " + a[2]);
+                    break;
+                }
                 case "seen": { var e = Look(a[1], false); Check(e != null, "seen " + a[1]); break; }
                 case "gone": { var e = Look(a[1], false); Check(e == null, "gone " + a[1]); break; }
                 case "simpause":   // simulated: the messages a phone sends when the player leaves the app and comes back
@@ -583,6 +611,14 @@ namespace DeviceForge.Client
                 case "walk": yield return Walk(num(1, 240)); break;
                 case "die": yield return Die(_line + 1, true); break;      // left the app, then killed; the script goes on in a new start
                 case "crash": yield return Die(_line + 1, false); break;   // killed while playing
+                case "leave":   // closes the game as a player does; the next start shows the title
+                    File.WriteAllText(File_("resume.txt"), (_line + 1).ToString());
+                    SaveCover();
+                    Log("closed by the player " + State());
+                    Application.Quit(0);
+                    yield return Wait(8);
+                    Fail("the game did not close");
+                    break;
                 case "remember": File.WriteAllText(File_("remember.txt"), Remembered()); break;
                 case "same": { string was = File.Exists(File_("remember.txt")) ? File.ReadAllText(File_("remember.txt")) : "", now = Remembered(); Check(was == now, "as it was: " + was + (was == now ? "" : ", now " + now)); break; }
                 case "clear": yield return ClearStage(num(1, 20)); break;

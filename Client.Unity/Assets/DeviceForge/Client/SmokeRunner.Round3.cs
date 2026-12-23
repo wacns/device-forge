@@ -59,7 +59,7 @@ namespace DeviceForge.Client
             CloseAll(shell);
             yield return Wait(0.4f);
             yield return Shot("lesson_after");
-            foreach (var need in new[] { TutorialStep.PowerOn, TutorialStep.ReadReview, TutorialStep.Restock })
+            foreach (var need in new[] { TutorialStep.PowerOn, TutorialStep.ReadReview, TutorialStep.SpendPoints, TutorialStep.Restock, TutorialStep.FirstHire })
                 Check(Session.G.TutorialStepDone(need), "lesson: " + need + " is done");
 
             // the first step again, by a drag (a first-time card may have opened meanwhile)
@@ -273,7 +273,7 @@ namespace DeviceForge.Client
             Check(g.EraEndDue, "ending: 2002 ends with it (week " + g.S.Week + ", " + g.Summary().Launches + " phones)");
             if (!g.EraEndDue) yield break;
             yield return Piece(shell, "ending", "ending_shelf", () => Ending.Play(shell, true), 2.6f, false, 0, 4.6f);
-            Check(g.S.EraEnd == EraEndState.KeptPlaying, "ending: leaving the page keeps the company");
+            Check(!g.EraEndDue && g.S.EraEnd == EraEndState.NotYet, "ending: leaving the page goes on to the next chapter");
             Check(ShelfStore.Load().Entries.Count > 0, "ending: the best phone is on the shelf");
             int week = g.S.Week;
             Session.Step();
@@ -316,15 +316,12 @@ namespace DeviceForge.Client
                 g.OrderBatch(p.Id, Math.Max(10000, advice.Batch), false, out err);
                 g.CommitLaunch(p.Id, advice.Price, 1, 4000, out err);
             }
-            foreach (var t in new[] { TrackId.Cells, TrackId.Display, TrackId.Silicon, TrackId.Radio }) g.StartResearch(t, out err);
+            foreach (var line in new[] { LineId.Battery, LineId.Screen, LineId.Chip, LineId.Network }) { var team = g.SuggestTeam(line, 1); if (team.Count > 0) g.StartBreakthrough(line, team, out err); }
             if (building || newest == null || newest.Design == null || g.S.Week - lastStart < 26) return;
             var d = g.Duplicate(newest.Design.Id);
             if (d == null) return;
             var keep = d.Clone();
-            d.CellsTier = Math.Max(d.CellsTier, g.S.Tiers[(int)TrackId.Cells]);
-            d.DisplayTier = Math.Max(d.DisplayTier, g.S.Tiers[(int)TrackId.Display]);
-            d.SocTier = Math.Max(d.SocTier, g.S.Tiers[(int)TrackId.Silicon]);
-            d.RadioTier = Math.Max(d.RadioTier, g.S.Tiers[(int)TrackId.Radio]);
+            foreach (var line in new[] { LineId.Battery, LineId.Screen, LineId.Chip, LineId.Network }) if (g.BestGen(line) > d.Gen(line)) g.SetGen(d, line, g.BestGen(line), out err);
             if (!g.Evaluate(d).Legal) CopyDesign(keep, d);
             d.ShellColor = (newest.Design.ShellColor + 3) % 12;
             if (g.StartPrototype(d.Id, out err) != null) lastStart = g.S.Week; else lastStart = g.S.Week - 20;

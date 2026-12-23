@@ -74,10 +74,15 @@ namespace DeviceForge.Client
         }
 
         /// <summary>A plain company by the rules alone: keeps selling, buys what it can, moves on. Only to reach a later year quickly.</summary>
-        private static void AutoWeek(Game g)
+        internal static void AutoWeek(Game g)
         {
             string why;
-            g.S.Cash = Math.Max(g.S.Cash, 4e6 * (1 + g.S.Facility * g.S.Facility));
+            // it does not have to earn its way: money, ideas and doors as a good company of that year has them
+            int t = g.Year - Defs.StartYear;
+            g.S.Cash = Math.Max(g.S.Cash, 4e6 * Math.Pow(1.27, t));
+            g.GainRp(2 + 0.9 * t, RpSource.Card);
+            int[] opens = { 2001, 2004, 2008, 2015 };
+            if (g.S.Facility < 5 && g.Year >= opens[g.S.Facility - 1]) g.S.Life.Revenue = Math.Max(g.S.Life.Revenue, Defs.Facilities[g.S.Facility].OpensAt);
             if (g.EraEndDue) g.AnswerEraEnd(true);
             foreach (var d in g.S.Dilemmas.ToArray()) g.ChooseDilemma(d.Id, g.DefaultOption(d));
             foreach (var o in g.S.Offers.ToArray()) if (!o.Accepted) g.DeclineOffer(o.Id);
@@ -107,19 +112,32 @@ namespace DeviceForge.Client
                 else if (g.OnSale(p) && p.Batches.Count == 0 && g.WeeksOfStock(p) < 8) g.OrderBatch(p.Id, Math.Max(5000, (int)(g.AvgUnits(p, 4) * 10 / 1000) * 1000), false, out why);
             }
             if (building || newest != null && g.S.Week - newest.LaunchWeek < 40) return;
-            // the usual phone of the year, with what this company knows
-            var next = g.TypicalPhone(Band.Mainstream)?.Clone();
-            if (next == null) return;
-            next.Id = g.S.NextId++; next.Owner = -1; next.Locked = false; next.PredecessorId = -1; next.Name = g.NextModelName();
-            for (int i = 0; i < Lines.Count; i++) if (next.Gen((LineId)i) > g.BestGen((LineId)i)) g.SetGen(next, (LineId)i, g.BestGen((LineId)i), out why);
-            g.Refresh(next);
-            g.S.Designs.Add(next);
-            if (g.StartPrototype(next.Id, null, out why) != null) return;
-            g.S.Designs.Remove(next);
+            // the usual phone of the year when it knows enough for it, else its own last one with everything newer that fits
+            var usual = g.TypicalPhone(Band.Mainstream);
+            if (usual != null)
+            {
+                var d = usual.Clone();
+                d.Id = g.S.NextId++; d.Owner = -1; d.Locked = false; d.PredecessorId = -1; d.Name = g.NextModelName();
+                for (int i = 0; i < Lines.Count; i++) if (d.Gen((LineId)i) > g.BestGen((LineId)i)) g.SetGen(d, (LineId)i, g.BestGen((LineId)i), out why);
+                g.Refresh(d);
+                g.S.Designs.Add(d);
+                if (g.StartPrototype(d.Id, null, out why) != null) return;
+                g.S.Designs.Remove(d);
+            }
             if (newest == null) return;
             bool existed;
-            var again = g.StartSuccessor(newest, out existed);
-            if (again != null) g.StartPrototype(again.Id, null, out why);
+            var next = g.StartSuccessor(newest, out existed);
+            if (next == null) return;
+            if (next.Input < (int)InputKind.Touch) g.SetShape(next, InputKind.Touch, out why);
+            for (int i = 0; i < Lines.Count; i++)
+            {
+                int had = next.Gen((LineId)i);
+                if (g.BestGen((LineId)i) <= had) continue;
+                g.SetGen(next, (LineId)i, g.BestGen((LineId)i), out why);
+                if (!g.Evaluate(next).Legal) g.SetGen(next, (LineId)i, had, out why);
+            }
+            if (g.BestGen(LineId.Camera) > 0 && !Bench.Has(next, PartKind.Camera)) Bench.AddPart(next, g.Tech(), PartKind.Camera);
+            if (g.StartPrototype(next.Id, null, out why) == null) next.T += 1;   // a little more room, and again next month
         }
 
         // ---------------------------------------------------------------- a killed app

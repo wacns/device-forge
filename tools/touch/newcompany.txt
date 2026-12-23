@@ -1,0 +1,48 @@
+# "New company" before the lesson is over (no form), from the menu after it, and from the title.
+#time 700
+quiet
+lesson clean to=build_it
+press lesson-skip
+press lesson-go
+wait 1
+clear 20
+expect step=-
+press topbar-menu
+press menu-new-company
+wait 1
+# the lesson was skipped: the three doors are there now
+seen start-2000
+seen start-2007
+seen start-2016
+shot doors
+press start-2000
+trypress with-lesson
+press new-open
+wait 1.5
+state
+shot new_from_menu
+clear 10
+leave
+wait 1
+expect title=True
+shot title
+press title-new
+wait 0.8
+press start-2007
+shot door_2007
+press new-open
+wait 1.5
+clear 10
+expect week=364
+shot company_2007
+leave
+wait 1
+expect title=True
+press title-new
+wait 0.8
+press start-2016
+press new-open
+wait 1.5
+clear 10
+expect week=832
+shot company_2016

@@ -1,0 +1,12 @@
+#save save_020_157
+# A company of version 0.2.0 at the end of its story: it opens and goes on into the next chapter.
+#time 420
+quiet
+wait 1
+trypress title-continue
+wait 1
+clear 40
+state
+shot old
+walk 90
+years 2004 rich

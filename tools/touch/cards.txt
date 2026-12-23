@@ -1,0 +1,7 @@
+# Every choice of every event card, by finger, in a company of 2016 that can afford them all.
+#time 900
+quiet
+prepare start 2016
+prepare money 400
+clear 20
+cards

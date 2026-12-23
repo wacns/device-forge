@@ -1,0 +1,8 @@
+# After the lesson: every screen, tab, sheet and button once.
+#time 700
+quiet
+lesson clean
+wait 2
+clear 20
+walk 420
+sweep
