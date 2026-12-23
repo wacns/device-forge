@@ -170,6 +170,9 @@ namespace DeviceForge.Client.SetPieces
                 name.style.textOverflow = TextOverflow.Ellipsis;
             }
             else nameBox = SetPiece.Centered(name, 0, st.SkipReserve);
+            // whose hands made it: the faces of the people who signed the inside of the shell
+            var makers = Makers(g, d, st.Compact ? 30 : 52);
+            if (makers != null) nameBox.Add(makers);
             safe.Add(nameBox);
 
             // ---- left: its best parts as pictures; right: the price and who hears of it
@@ -322,6 +325,25 @@ namespace DeviceForge.Client.SetPieces
             return idx.GetRange(0, Mathf.Clamp(count, 1, 5)).ToArray();
         }
 
+        private static VisualElement Makers(Game g, Design d, float size)
+        {
+            var row = new VisualElement { name = "launch-makers", pickingMode = PickingMode.Ignore };
+            row.style.flexDirection = FlexDirection.Row;
+            row.style.alignItems = Align.Center;
+            int n = 0;
+            foreach (int id in d.Signed)
+            {
+                var face = TestPhoto.Smiling(g.PersonById(id));
+                if (face == null || n >= 5) continue;
+                if (n++ == 0) row.Add(Kit.Pic("icons/sign", size * 0.8f));
+                var p = Kit.Portrait(face, size, Theme.Text);
+                p.pickingMode = PickingMode.Ignore;
+                p.style.marginLeft = 3;
+                row.Add(p);
+            }
+            return n > 0 ? row : null;
+        }
+
         /// <summary>One of its best parts: a big picture, one figure, one word. The comparison with the market is in the tip.</summary>
         private static VisualElement Callout(Product p, BenchResult b, int k)
         {
@@ -330,36 +352,31 @@ namespace DeviceForge.Client.SetPieces
             switch (k)
             {
                 case 0:
-                {
-                    var t = Defs.Tier(TrackId.Silicon, d.SocTier);
-                    pic = ArtKeys.Soc(d.SocTier); big = b.Axis[0].ToString("0"); word = "Speed";
-                    more = (t != null ? t.Name : "Tier " + d.SocTier) + " chip, clocked at " + (d.Clock * 100).ToString("0") + "%";
+                    pic = Lines.Gen(LineId.Chip, d.Gen(LineId.Chip)).Picture; big = Game.PhoneNumber(LineId.Chip, d, b); word = "Speed";
+                    more = Lines.Gen(LineId.Chip, d.Gen(LineId.Chip)).Name + " chip, clocked at " + (d.Clock * 100).ToString("0") + "%";
                     break;
-                }
                 case 1:
-                {
-                    var t = Defs.Tier(TrackId.Display, d.DisplayTier);
-                    pic = ArtKeys.Display(d.DisplayTier); big = d.Diagonal.ToString("0.0") + "\""; word = "Screen";
-                    more = t != null ? t.Name + " display" : "Display";
+                    pic = Lines.Gen(LineId.Screen, d.Gen(LineId.Screen)).Picture; big = d.Diagonal.ToString("0.0") + "\""; word = "Screen";
+                    more = Lines.Gen(LineId.Screen, d.Gen(LineId.Screen)).Name + " screen";
                     break;
-                }
                 case 2:
-                    pic = ArtKeys.Cells(d.CellsTier); big = b.Hours.ToString("0") + " h"; word = "Battery";
-                    more = Defs.ChemistryName(d.CellsTier) + " battery";
+                    pic = Lines.Gen(LineId.Battery, d.Gen(LineId.Battery)).Picture; big = b.Hours.ToString("0") + " h"; word = "Battery";
+                    more = Lines.Gen(LineId.Battery, d.Gen(LineId.Battery)).Name + " battery";
                     break;
                 case 3:
                     pic = "parts/size_thick"; big = d.T.ToString("0") + " mm"; word = "Body";
                     more = b.Mass.ToString("0") + " g in the hand";
                     break;
                 default:
-                {
-                    var t = Defs.Tier(TrackId.Radio, d.RadioTier);
-                    int extras = 0;
-                    foreach (var pl in d.Parts) if (pl.Kind >= (int)PartKind.Audio) extras++;
-                    pic = ArtKeys.Radio(d.RadioTier); big = extras > 0 ? "+" + extras : b.Axis[4].ToString("0"); word = "Extras";
-                    more = (t != null ? t.Name : "Radio") + " radio" + (extras > 0 ? " and " + extras + (extras > 1 ? " extras" : " extra") : "");
+                    if (TestPhoto.HasCamera(d))
+                    {
+                        pic = Lines.Gen(LineId.Camera, d.Gen(LineId.Camera)).Picture; big = Game.PhoneNumber(LineId.Camera, d, b); word = "Camera";
+                        more = Lines.Gen(LineId.Camera, d.Gen(LineId.Camera)).Name + " camera" + (b.ExtraCount > 0 ? " and " + b.ExtraCount + (b.ExtraCount > 1 ? " extras" : " extra") : "");
+                        break;
+                    }
+                    pic = Lines.Gen(LineId.Network, d.Gen(LineId.Network)).Picture; big = b.ExtraCount > 0 ? "+" + b.ExtraCount : Game.PhoneNumber(LineId.Network, d, b); word = b.ExtraCount > 0 ? "Extras" : "Network";
+                    more = Lines.Gen(LineId.Network, d.Gen(LineId.Network)).Name + " network" + (b.ExtraCount > 0 ? " and " + b.ExtraCount + (b.ExtraCount > 1 ? " extras" : " extra") : "");
                     break;
-                }
             }
             double ratio = p.Review != null ? p.Review.R_k[k] : 1;
             var c = StageKit.Panel(Layout.Compact ? 5 : 10);

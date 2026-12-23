@@ -413,7 +413,7 @@ namespace DeviceForge.Client.SetPieces
                 var cfs = f.Counterfactuals(1);
                 if (cfs.Count == 0) return null;
                 var c = cfs[0];
-                pic = StageKit.FixPicture(c.Label); words = StageKit.FixWords(c.Label);
+                pic = string.IsNullOrEmpty(c.Picture) ? StageKit.FixPicture(c.Label) : c.Picture; words = string.IsNullOrEmpty(c.Short) ? StageKit.FixWords(c.Label) : c.Short;
                 score = c.NewR.ToString("0.0"); better = c.NewR;
                 more = c.Label + ": " + c.Detail + ".\n" + c.Why;
             }
