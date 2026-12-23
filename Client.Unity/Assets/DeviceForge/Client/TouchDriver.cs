@@ -26,7 +26,9 @@ namespace DeviceForge.Client
     ///
     /// Commands come from "-touchscript file" or, one batch at a time, from dir/cmd.txt; the log is dir/touch.log. See Do().
     /// Two things are simulated and marked so in the log: pause and resume (the messages Unity sends), and window size.
-    /// It does nothing without the argument.
+    /// "prepare ..." sets up a state no finger could reach in a short run (a year, money) and says PREPARED in the log.
+    /// Other files: Play (lesson, sheets, random touches), Long (whole years, event cards, a killed app), Cover (what was
+    /// touched). It does nothing without the argument.
     /// </summary>
     public sealed partial class TouchDriver : MonoBehaviour
     {
@@ -68,7 +70,11 @@ namespace DeviceForge.Client
             string script = GameApp.Arg("-touchscript");
             if (script != null)
             {
-                foreach (var l in File.ReadAllLines(script)) yield return Guarded(l);
+                var all = File.ReadAllLines(script);
+                // the app was killed on purpose: go on where the script was
+                string resume = File_("resume.txt");
+                if (File.Exists(resume)) { int.TryParse(File.ReadAllText(resume), out _firstLine); File.Delete(resume); Log("started again at line " + (_firstLine + 1)); }
+                for (_line = _firstLine; _line < all.Length; _line++) yield return Guarded(all[_line]);
                 Quit();
                 yield break;
             }
@@ -87,6 +93,7 @@ namespace DeviceForge.Client
 
         private void Quit()
         {
+            SaveCover();
             Log((_fails == 0 && _errors.Count == 0 ? "PASS" : "FAIL") + " run: " + _fails + " failed checks, " + _errors.Count + " errors");
             Application.Quit(_fails == 0 && _errors.Count == 0 ? 0 : 1);
         }
@@ -224,6 +231,8 @@ namespace DeviceForge.Client
             }
             Touch(id, cancel ? TouchPhase.Canceled : TouchPhase.Ended, at + d);
             yield return null; yield return null; yield return null;
+            Touched();
+            if (_shotDue != null) { string s = _shotDue; _shotDue = null; yield return Shot(s); }
         }
 
         /// <summary>Down, a move over a number of frames, a rest, up.</summary>
@@ -238,6 +247,7 @@ namespace DeviceForge.Client
             if (rest > 0) yield return Wait(rest);
             Touch(id, cancel ? TouchPhase.Canceled : TouchPhase.Ended, b);
             yield return null; yield return null; yield return null;
+            Touched();
         }
 
         // ---------------------------------------------------------------- finding things on the screen
@@ -365,7 +375,9 @@ namespace DeviceForge.Client
                     bool end = up ? before.y > room.y / 2 : before.x > room.x / 2;
                     var to = at + (up ? new Vector2(0, end ? len : -len) : new Vector2(end ? len : -len, 0));
                     string was = State0();
+                    _expectNothing = true;
                     yield return Drag(at, to, 10, 0);
+                    _expectNothing = false;
                     Seen c;
                     bool click = Find("click", out c);
                     yield return Wait(0.5f);
@@ -451,6 +463,14 @@ namespace DeviceForge.Client
 
         private static float F(string s) { return float.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture); }
 
+        /// <summary>What must be the same after the app was killed and started again.</summary>
+        private static string Remembered()
+        {
+            var g = Session.G;
+            return "company=" + g.S.CompanyName + " week=" + g.S.Week + " cash=" + g.S.Cash.ToString("0", CultureInfo.InvariantCulture) + " points=" + g.Rp.ToString("0.0", CultureInfo.InvariantCulture)
+                + " team=" + g.TeamSize + " phones=" + g.S.Products.Count + " screen=" + GameApp.I.Shell.Current;
+        }
+
         // ---------------------------------------------------------------- commands
 
         private IEnumerator Do(string line)
@@ -462,6 +482,8 @@ namespace DeviceForge.Client
                 // positions are in u from the top left; what = see Look()
                 case "tap": yield return TapOn(a[1], num(2, 0.08f), num(3, 0), num(4, 0.5f), num(5, 0.5f)); break;           // what, hold s, drift u, place in it
                 case "trytap": if (Look(a[1], false) != null) yield return TapOn(a[1]); break;
+                case "press": yield return PressIt(a[1]); if (!_ok) Fail("press " + a[1] + ": it can not be reached. " + State()); yield return Wait(num(2, 0.5f)); break;   // scrolls to it first
+                case "trypress": yield return PressIt(a[1]); yield return Wait(num(2, 0.4f)); break;
                 case "tapat": yield return Tap(new Vector2(F(a[1]), F(a[2])), num(3, 0.08f)); break;
                 case "double":
                 {
@@ -553,7 +575,16 @@ namespace DeviceForge.Client
                     yield return Wait(0.3f);
                     break;
                 case "size": Log("simulated window size"); Screen.SetResolution(int.Parse(a[1]), int.Parse(a[2]), FullScreenMode.Windowed); yield return Wait(1); break;
-                case "lesson": yield return PlayLesson(a.Length > 1 ? a[1] : "clean", a.Length > 2 ? a[2] : null); break;
+                case "lesson": yield return PlayLesson(a); break;   // how, then to=step body=1 price=2 batch=0 hire=later spend=lean deal=ask
+                case "prepare": yield return Prepare(a); break;
+                case "years": yield return Years((int)F(a[1]), a.Length > 2 && a[2] == "rich"); break;   // until January of that year
+                case "chores": CheckChores(line.Substring(7)); break;
+                case "cards": yield return EveryCard(a.Length > 1 ? a[1] : null); break;
+                case "walk": yield return Walk(num(1, 240)); break;
+                case "die": yield return Die(_line + 1, true); break;      // left the app, then killed; the script goes on in a new start
+                case "crash": yield return Die(_line + 1, false); break;   // killed while playing
+                case "remember": File.WriteAllText(File_("remember.txt"), Remembered()); break;
+                case "same": { string was = File.Exists(File_("remember.txt")) ? File.ReadAllText(File_("remember.txt")) : "", now = Remembered(); Check(was == now, "as it was: " + was + (was == now ? "" : ", now " + now)); break; }
                 case "clear": yield return ClearStage(num(1, 20)); break;
                 case "weeks": yield return Weeks((int)F(a[1]), a.Length > 2 ? a[2] : "speed-play"); break;   // number, the button that starts time
                 case "monkey": yield return Monkey(F(a[1]), (int)num(2, 1)); break;

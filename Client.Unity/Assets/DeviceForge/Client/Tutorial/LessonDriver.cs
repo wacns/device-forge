@@ -87,6 +87,13 @@ namespace DeviceForge.Client.Tutorial
                 }
                 if (s.Targets == null || s.Clock == LessonClock.Runs || step == "done") continue;   // a wait
                 if (Lesson.Hits.Count == 0) continue;
+                if (s.Leave.Length > 0)
+                {
+                    // a step that asks for nothing more: its own button goes on
+                    actedAt = now;
+                    if (!Press(Lesson.Ui.Layer.Q("lesson-help")) && tries++ > 6) { report("FAIL lesson " + step + ": no way on"); Lesson.DoIt(); }
+                    continue;
+                }
 
                 actedAt = now;
                 if (tries++ >= 6)

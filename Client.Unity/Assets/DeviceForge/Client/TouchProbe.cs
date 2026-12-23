@@ -83,6 +83,7 @@ namespace DeviceForge.Client
                     // where the lesson's hand points, as LessonDriver picks it
                     var c = Lesson.Context;
                     LessonTargets.Hit hit;
+                    if (s.Leave.Length > 0) Put(sb, ref n, "lesson-help", shell.Root.Q("lesson-help"));   // a step that asks for nothing more: its own button goes on
                     var hands = s.Hands != null ? s.Hands(c) : s.Targets != null ? s.Targets(c) : new string[0];
                     if (hands.Length > 0 && LessonTargets.Find(shell, hands[Mathf.Min(hands.Length - 1, hands.Length == 3 ? 1 : 0)], out hit)) Put(sb, ref n, hit.Name, hit.World);
                     foreach (var h in Lesson.Hits) Put(sb, ref n, h.Name, h.World);
