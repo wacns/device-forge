@@ -118,6 +118,17 @@ namespace DeviceForge.Client.Screens
             return s + a.ToString("0", CultureInfo.InvariantCulture);
         }
 
+        /// <summary>Core's figure for a narrow place: "4 things", "1.1M apps".</summary>
+        public static string Short(string s) { return (s ?? "").Replace(" things to do", " things").Replace(" million apps", "M apps"); }
+
+        /// <summary>A pair without what both begin with: 1.9" 40 nits and 1.9" 48 nits become 40 nits and 48 nits.</summary>
+        public static void Pair(ref string before, ref string after)
+        {
+            before = Short(before); after = Short(after);
+            int i = before.IndexOf("\" ", StringComparison.Ordinal);
+            if (i > 0 && after.StartsWith(before.Substring(0, i + 2), StringComparison.Ordinal)) { before = before.Substring(i + 2); after = after.Substring(i + 2); }
+        }
+
         public static string Weeks(int w) { return w == 1 ? "1 week" : w >= 999 ? "waits" : w + " weeks"; }
         public static string Points(double rp) { return Math.Ceiling(rp - 1e-9).ToString("0", CultureInfo.InvariantCulture); }
 

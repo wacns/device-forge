@@ -12,6 +12,14 @@ namespace DeviceForge.Client.Screens
     {
         private static Game G { get { return Session.G; } }
 
+        [AppInit]
+        private static void Init(Shell shell)
+        {
+            Flows.OpenPerson = PersonCard.Open;
+            Flows.OpenTalent = Open;
+            Flows.OpenRest = TeamRest.Open;
+        }
+
         public static void Open(Shell shell, int personId)
         {
             if (shell == null || G == null) return;

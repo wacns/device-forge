@@ -72,7 +72,9 @@ namespace DeviceForge.Client.Screens
                     row.Add(c);
                 }
                 body.Add(row);
-                _card = shell.OpenSheet("Shrink a part", body, 900, false, new SheetAction("Later", () => { _snoozed = true; Close(shell); }, Kit.BtnKind.Ghost));
+                var later = new SheetAction("Later", () => { _snoozed = true; Close(shell); }, Kit.BtnKind.Ghost);
+                _card = shell.OpenSheet("Shrink a part", body, 900, false, later);
+                if (later.Button != null) later.Button.name = "shrink-later";
             }
             Sfx.Whoosh();
         }

@@ -294,9 +294,10 @@ namespace DeviceForge.Client.Screens
             Kit.Haptic(HapticKind.Refuse);
             var b = _body.Q(name);
             if (b == null) return;
-            Tween.Shake(b);
             int held = P != null ? G.HeldWeeks(P) : 0;
-            Reward.Pop(b, "icons/stat_time", why ?? "Busy for " + ResearchModel.Weeks(held), Theme.Warn, 28);
+            string words = why ?? "Busy for " + ResearchModel.Weeks(held);
+            // the card may have been filled a moment ago: its buttons need their place first
+            b.schedule.Execute(() => { Tween.Shake(b); Reward.Pop(b, "icons/stat_time", words, Theme.Warn, 28); }).StartingIn(40);
         }
 
         /// <summary>More than one breakthrough runs: which one?</summary>

@@ -43,6 +43,7 @@ namespace DeviceForge.Client.Screens
                 _sheet = null;
                 var s = shell.OpenSheet("At the door", body, 980, true, later);
                 _sheet = s;
+                shell.OnResize(s, () => { body.Clear(); Fill(shell, body, fill); });
                 if (later.Button != null) later.Button.name = "door-later";
             }
             Sfx.Whoosh();

@@ -122,7 +122,7 @@ namespace DeviceForge.Client.Screens
             {
                 int best = G.BestGen(_line);
                 var g = Lines.Gen(_line, best);
-                now = NowOf(on, best);
+                now = ResearchModel.Short(NowOf(on, best));
                 small = g == null ? "Not invented yet" : g.Name + (on != null ? " in " + on.Name : "");
             }
             _now = Kit.Display(now, Theme.FsHuge, Theme.Text, true);
@@ -448,6 +448,7 @@ namespace DeviceForge.Client.Screens
         /// <summary>"8.6 h → 9.0 h" on a dark well.</summary>
         private static VisualElement Change(string before, string after, float scale)
         {
+            ResearchModel.Pair(ref before, ref after);
             var well = TeamKit.Row(Justify.Center);
             well.style.backgroundColor = Theme.Well;
             Kit.Radius(well, 10);
@@ -569,10 +570,10 @@ namespace DeviceForge.Client.Screens
         {
             _lastBuy = Time.unscaledTime;
             Refresh();
-            // the price flies out of the bank into the number it changes
-            var to = _now;
-            Reward.Fly("icons/rp", _bankPill, to, Mathf.Clamp((int)(u.Rp / 8), 3, 8));
-            _body.schedule.Execute(() => { if (to.panel != null) Reward.Pop(to, icon, words, Theme.Lime, 32, true); }).StartingIn(420);
+            // the price flies out of the bank into the number it changes; both were just built and get their place first
+            VisualElement from = _bankPill, to = _now;
+            _body.schedule.Execute(() => { if (to.panel != null) Reward.Fly("icons/rp", from, to, Mathf.Clamp((int)(u.Rp / 8), 3, 8)); }).StartingIn(40);
+            _body.schedule.Execute(() => { if (to.panel != null) Reward.Pop(to, icon, words, Theme.Lime, 32, true); }).StartingIn(460);
             Kit.Haptic(HapticKind.Stamp);
             Session.Changed();
             _changed?.Invoke();
