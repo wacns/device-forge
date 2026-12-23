@@ -1,0 +1,10 @@
+# Random touches.
+quiet
+lesson clean
+wait 6
+monkey 60 1
+shot monkey1
+monkey 60 2
+shot monkey2
+monkey 60 3
+shot monkey3

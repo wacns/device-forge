@@ -1,0 +1,76 @@
+# After the lesson: every screen, every list, sheets, then 45 weeks and what they bring.
+quiet
+lesson clean
+wait 6
+clear 10
+tap rail-Research
+wait 1.2
+clear 10
+shot research
+sweep
+swipes
+tap rail-Market
+wait 1.2
+clear 10
+tap text:Buyers
+wait 0.6
+swipes
+tap text:Rivals
+wait 0.6
+swipes
+tap text:Soon
+wait 0.6
+swipes
+tap market-chart
+wait 0.8
+shot chart
+sweep
+swipes
+tap rail-Products
+wait 1.2
+clear 10
+shot products
+tap text:Pip_1#0
+wait 0.6
+tap text:Price
+wait 1
+sweep
+swipes
+tap price-set
+wait 0.6
+clear 10
+tap rail-Offers
+wait 1.2
+clear 10
+sweep
+swipes
+tap rail-Company
+wait 1.2
+clear 10
+shot company
+sweep
+tap tab-1
+wait 1
+clear 10
+shot hire
+swipes
+tap company-facility
+wait 1
+clear 10
+shot house
+swipes
+tap rail-Finance
+wait 1.2
+clear 10
+shot money
+sweep
+swipes
+tap topbar-menu
+wait 0.8
+tap menu-settings
+wait 0.8
+swipes
+tap sheet-close
+wait 0.6
+clear 10
+weeks 45 speed-skip

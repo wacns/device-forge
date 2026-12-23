@@ -1,0 +1,5 @@
+# The whole lesson by finger, from a real first launch. Then the first look at the game after it.
+lesson clean
+expect step=-
+wait 1
+shot after

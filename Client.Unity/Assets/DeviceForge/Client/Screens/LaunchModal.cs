@@ -156,6 +156,9 @@ namespace DeviceForge.Client.Screens
                 var ok = new SheetAction("OK", () =>
                 {
                     Lesson.ChosenPrice = _price;
+                    // say it before the sheet goes: a finger's ClickEvent comes after this action, and never reaches a
+                    // button that has left the panel, so the lesson would open this sheet again and again
+                    Lesson.Complete("set_price");
                     _shell.CloseModal(_card);
                 }, Kit.BtnKind.Primary);
                 _card = _shell.OpenSheet("Your price", body, SheetWidth, true, ok);

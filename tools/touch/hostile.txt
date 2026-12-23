@@ -1,0 +1,2 @@
+# Taps and swipes outside the light, double taps and cancelled touches in every step.
+lesson hostile

@@ -5,6 +5,8 @@
 #   .\tools\shot.ps1 -Width 1600 -Height 720 -Dpi 280      simulate a device (docs/LAYOUT.md §1.2)
 #   .\tools\shot.ps1 -Profiles          build once, then run phone, tablet and desktop into Logs\<Out>_phone|_tablet|_desktop
 #   .\tools\shot.ps1 -Profiles -Presets phone,phone-min,laptop   any of the LAYOUT §1.2 presets
+#   .\tools\shot.ps1 -SkipBuild -Touch lesson,hostile    plays tools\touch\<name>.txt with a virtual finger (Client/TouchDriver.cs)
+#                                       from a real first launch, at phone size (or -Presets ...), into Logs\touch_<name>_<preset>
 param(
     [switch]$SkipBuild,
     [switch]$BuildOnly,
@@ -15,7 +17,8 @@ param(
     [string]$Out = 'smoke',
     [int]$TimeoutSec = 420,
     [switch]$Profiles,
-    [string[]]$Presets = @('phone', 'tablet', 'desktop')
+    [string[]]$Presets = @('phone', 'tablet', 'desktop'),
+    [string[]]$Touch = @()   # scripts in tools\touch, without .txt
 )
 $ErrorActionPreference = 'Stop'
 # Under pwsh -File, -Args '-only','Home' arrives
@@ -39,6 +42,7 @@ $presetTable = @{
     'phone-min'    = @{ W = 1280; H = 720;  Flags = @('-dpi', '320', '-safe', '0,0,0,0') }            # 640 x 360 u, Compact (floor)
     'phone-notch'  = @{ W = 2400; H = 1080; Flags = @('-dpi', '400', '-safe', '120,0,0,40') }         # 960 x 432 u, notch left
     'phone-notch-r'= @{ W = 2400; H = 1080; Flags = @('-dpi', '400', '-safe', '0,0,120,40') }         # landscape-right
+    'iphone'       = @{ W = 2532; H = 1170; Flags = @('-dpi', '460', '-safe', '141,0,141,63') }       # 881 x 407 u, insets on both sides
     'tablet'       = @{ W = 1440; H = 1080; Flags = @('-dpi', '190', '-safe', '0,0,0,24') }           # 1213 x 909 u, Regular
     'tablet-small' = @{ W = 1920; H = 1200; Flags = @('-dpi', '283', '-safe', '0,0,0,32') }           # 1085 x 678 u, Regular (Compact frames)
     'regular-min'  = @{ W = 1100; H = 700;  Flags = @('-dpi', '96', '-form', 'desktop', '-touch') }   # 1100 x 700 u, Regular, touch
@@ -114,6 +118,53 @@ function Invoke-Run([string]$name, [int]$w, [int]$h, [string[]]$extra) {
     }
     Select-String -Path "$dir\player.log" -Pattern 'Exception|Error' | Select-Object -First 10 | ForEach-Object { Write-Host "   LOG: $($_.Line)" }
     return $p.ExitCode
+}
+
+function Invoke-Touch([string]$script, [string]$preset) {
+    $name = "touch_$($script)_$preset"
+    $dir = Join-Path $logs $name
+    if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $pr = $presetTable[$preset]
+    $fit = Fit-Preset $pr.W $pr.H $pr.Flags
+    $playerArgs = @('-touchrun', "`"$dir`"", '-touchscript', "`"$PSScriptRoot\touch\$script.txt`"", '-logFile', "`"$dir\player.log`"",
+        '-screen-width', "$($fit.W)", '-screen-height', "$($fit.H)", '-screen-fullscreen', '0') + $fit.Flags + $extraArgs
+    Write-Host "== $name  ($($fit.W) x $($fit.H))"
+    $p = Start-Process -FilePath $exe -ArgumentList $playerArgs -PassThru
+    $null = $p.Handle
+    $code = 2
+    if ($p.WaitForExit($TimeoutSec * 1000)) { $code = $p.ExitCode } else { Write-Host "PLAYER TIMED OUT after $TimeoutSec s; killing it"; Stop-Process -Id $p.Id -Force }
+    if (Test-Path "$dir\touch.log") {
+        Select-String -Path "$dir\touch.log" -Pattern ' (FAIL|ERROR|WARNING) ' | ForEach-Object { Write-Host "   $($_.Line)" }
+        Write-Host "   $(Get-Content "$dir\touch.log" -Tail 1)"
+    }
+    return $code
+}
+
+if ($Touch.Count -gt 0) {
+    # this is the player's own start path, so it also writes the player's own settings (PlayerPrefs): put them back afterwards
+    $Touch = @($Touch | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+    if (-not $PSBoundParameters.ContainsKey('Presets')) { $Presets = @('phone') }
+    $key = 'HKCU:\Software\DeviceForge\Solderline'
+    $before = @{}
+    if (Test-Path $key) { $k = Get-Item $key; $k.GetValueNames() | Where-Object { $_ -match '^df[._]' } | ForEach-Object { $before[$_] = @{ V = $k.GetValue($_); T = $k.GetValueKind($_) } } }
+    $worst = 0
+    try {
+        foreach ($s in $Touch) {
+            foreach ($preset in $Presets) {
+                # a first launch has no settings yet
+                if (Test-Path $key) { (Get-Item $key).GetValueNames() | Where-Object { $_ -match '^df[._]' } | ForEach-Object { Remove-ItemProperty $key -Name $_ } }
+                $code = Invoke-Touch $s $preset
+                if ($code -ne 0) { $worst = $code }
+            }
+        }
+    } finally {
+        if (Test-Path $key) {
+            (Get-Item $key).GetValueNames() | Where-Object { $_ -match '^df[._]' } | ForEach-Object { Remove-ItemProperty $key -Name $_ }
+            foreach ($n in $before.Keys) { New-ItemProperty $key -Name $n -Value $before[$n].V -PropertyType $before[$n].T -Force | Out-Null }
+        }
+    }
+    exit $worst
 }
 
 if ($Profiles) {
