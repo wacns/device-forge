@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
 using UnityEngine;
@@ -6,228 +7,191 @@ using UnityEngine.UIElements;
 
 namespace DeviceForge.Client.Screens
 {
-    public enum TileState { Owned, InProgress, Available, BaysFull, GateDate, GateMastery, Locked }
+    public enum TileState { Available, Saving, Working, Locked, Complete }
 
     /// <summary>
-    /// One research step as a picture (docs/VISUAL.md §3.3). A card (six on the screen, one per track, showing the step that
-    /// is next) has the picture, a plain name, what it is good for and its price or lock. A map tile has the picture and one
-    /// figure. A tap selects it; only Start in the drawer spends money.
+    /// One line of the spec sheet as a tile (docs/DEPTH.md 7.2): the picture of the newest generation, its name, the number on
+    /// the player's phone, the small upgrades as pips (lime Stronger, blue Leaner), and the cheapest price. Bright with an amber
+    /// price: it can be bought now. A star: a breakthrough can start. A red dot: shops expect more. The tenth is Extras.
     /// </summary>
     public sealed class ResearchTile : VisualElement
     {
-        public readonly TrackId Track;
-        public int Tier { get; private set; }
-        public TierDef Def { get; private set; }
+        /// <summary>The line, or -1 for Extras.</summary>
+        public readonly int Index;
         public TileState State { get; private set; }
-        public readonly bool Card;
 
-        private readonly VisualElement _art, _gain, _foot, _glow;
-        private readonly Picture _pic, _footPic, _corner;
-        private readonly Label _name, _footText;
+        private readonly Picture _pic, _star, _footPic;
+        private readonly Label _name, _now, _price;
+        private readonly VisualElement _pips, _foot, _dot, _art;
         private readonly Kit.Bar _bar;
-        private bool _selected;
-        private float _shown = -1;
 
-        /// <param name="card">True: one of the six big cards. False: a tile of the map.</param>
-        public ResearchTile(TrackId track, int tier, bool card, float pic)
+        public ResearchTile(int index, float width, float height, Action onTap)
         {
-            Track = track;
-            Card = card;
+            Index = index;
             var t = Theme.T;
+            name = "spec-" + (index < 0 ? "Extras" : ((LineId)index).ToString());
             AddToClassList("df-card");
             AddToClassList("df-card--hover");
-            Kit.Hit(this);
-            Kit.Radius(this, card ? t.Radius : 12);
-            Kit.Pad(this, card ? Mathf.Max(2, t.CardPad - 8) : 0);
-            style.alignItems = Align.Center;
-            style.overflow = Overflow.Hidden;
-            style.minWidth = 0;
+            float pad = Layout.Compact ? 5 : 10;
+            Kit.Pad(this, pad);
+            Kit.Radius(this, t.Radius);
+            style.width = width; style.height = height;
+            style.flexShrink = 0;
+            style.flexDirection = FlexDirection.Column;
+            Kit.Click(this, onTap);
 
-            _glow = new VisualElement();
-            _glow.style.position = Position.Absolute;
-            _glow.style.left = _glow.style.right = _glow.style.top = _glow.style.bottom = 0;
-            _glow.style.opacity = 0;
-            _glow.style.backgroundColor = Theme.Amber;
-            Add(_glow);
+            float inner = height - 2 * pad - 6;                       // the card's border is 3 u
+            float numberH = Layout.Compact ? 20 : 30, footH = 26;
+            float pic = Mathf.Floor(Mathf.Clamp(inner - numberH - footH - 2, 28, Mathf.Min(150, (width - 2 * pad) * 0.46f)));
 
-            _art = new VisualElement();
-            _art.style.flexShrink = 0;
-            if (card)
-            {
-                var tile = Kit.PicTile(ArtKeys.Tier(track, tier), pic, ArtKeys.TrackColor(track));
-                _pic = tile.Q<Picture>();
-                _art.Add(tile);
-            }
-            else
-            {
-                _pic = Kit.Pic(ArtKeys.Tier(track, tier), pic);
-                _art.Add(_pic);
-            }
-            _corner = Kit.Pic("icons/state_ok", card ? 26 : 20);
-            _corner.style.position = Position.Absolute;
-            _corner.style.right = -4; _corner.style.bottom = -2;
-            _art.Add(_corner);
-            Add(_art);
+            var top = TeamKit.Row();
+            top.style.flexGrow = 1;
+            top.style.minHeight = 0;
+            _art = Kit.PicTile("parts/part_unknown", pic, index < 0 ? ArtKeys.Extras : ResearchModel.LineColor((LineId)index));
+            _pic = _art.Q<Picture>();
+            top.Add(_art);
+            _name = Kit.Display(index < 0 ? "Extras" : Lines.Line((LineId)index).Name, Theme.Fs, Theme.Text, true);
+            _name.style.marginLeft = 6;
+            _name.style.flexShrink = 1;
+            _name.style.whiteSpace = WhiteSpace.NoWrap;
+            top.Add(_name);
+            Add(top);
 
-            _name = Kit.Display("", Theme.Fs, Theme.Text, true);
-            _name.style.unityTextAlign = TextAnchor.MiddleCenter;
-            _name.style.marginTop = 4;
-            _name.style.flexShrink = 0;
-            _gain = new VisualElement();
-            _gain.style.marginTop = 4;
-            _gain.style.flexShrink = 0;
-            if (card) { Add(Kit.Spacer()); Add(_name); Add(_gain); Add(Kit.Spacer()); }
+            _now = Kit.Display("", Theme.FsBig, Theme.Text, true);
+            _now.style.fontSize = Layout.Compact ? 15 : Theme.T.FsBig;
+            _now.style.height = numberH;
+            _now.style.flexShrink = 0;
+            _now.style.whiteSpace = WhiteSpace.NoWrap;
+            _now.style.unityTextAlign = TextAnchor.MiddleLeft;
+            Add(_now);
 
-            _bar = new Kit.Bar(Theme.Teal, card ? 10 : 6);
-            _bar.style.alignSelf = Align.Stretch;
-            _bar.style.marginLeft = _bar.style.marginRight = 4;
-            Add(_bar);
-            _foot = new VisualElement();
-            _foot.style.flexDirection = FlexDirection.Row;
-            _foot.style.alignItems = Align.Center;
-            _foot.style.justifyContent = Justify.Center;
+            _foot = TeamKit.Row();
+            _foot.style.height = footH;
             _foot.style.flexShrink = 0;
-            if (card)
-            {
-                _foot.style.backgroundColor = Theme.Well;
-                Kit.Radius(_foot, 12);
-                _foot.style.height = 28;
-                _foot.style.marginTop = 4;
-                _foot.style.paddingLeft = 4; _foot.style.paddingRight = 8;
-            }
-            _footPic = Kit.Pic("icons/cash", card ? 22 : 16);
+            _foot.style.backgroundColor = Theme.Well;
+            _foot.style.paddingLeft = 6; _foot.style.paddingRight = 7;
+            Kit.Radius(_foot, 9);
+            _pips = TeamKit.Row();
+            _foot.Add(_pips);
+            _bar = new Kit.Bar(Theme.Violet, 8);
+            _bar.style.flexGrow = 1;
+            _bar.style.marginRight = 6;
+            _foot.Add(_bar);
+            _foot.Add(Kit.Spacer());
+            _footPic = Kit.Pic("icons/rp", 18);
             _foot.Add(_footPic);
-            _footText = Kit.Display("", card ? Theme.FsSmall : Theme.FsTiny, Theme.Text, true);
-            _footText.style.whiteSpace = WhiteSpace.NoWrap;
-            _footText.style.marginLeft = 3;
-            _foot.Add(_footText);
+            _price = Kit.Display("", Theme.FsSmall, Theme.Text, true);
+            _price.style.marginLeft = 3;
+            _price.style.whiteSpace = WhiteSpace.NoWrap;
+            _foot.Add(_price);
             Add(_foot);
-            SetTier(tier);
+
+            _star = Kit.Pic("icons/star", 24);
+            _star.style.position = Position.Absolute;
+            _star.style.right = 1; _star.style.top = 1;
+            Add(_star);
+            _dot = new VisualElement();
+            _dot.style.position = Position.Absolute;
+            _dot.style.width = _dot.style.height = 14;
+            _dot.style.left = 1; _dot.style.top = 1;
+            _dot.style.backgroundColor = Theme.Red;
+            Kit.Radius(_dot, 7);
+            Kit.Border(_dot, Theme.Well, 2);
+            Add(_dot);
             this.Query<VisualElement>().ForEach(e => { if (e != this) e.pickingMode = PickingMode.Ignore; });
         }
 
-        private void SetTier(int tier)
+        public void Show(Game g, SpecRow row)
         {
-            if (Tier == tier) return;
-            Tier = tier;
-            Def = Defs.Tier(Track, tier);
-            _shown = -1;
-            _pic.Key = ArtKeys.Tier(Track, tier);
-            if (!Card) return;
-            _name.text = ResearchModel.PlainName(Track, tier);
-            _gain.Clear();
-            var chip = Kit.Chip(ResearchModel.GainPicture(Track, tier), ResearchModel.GainSign(Track, tier), Theme.Lime);
-            chip.pickingMode = PickingMode.Ignore;
-            _gain.Add(chip);
-        }
+            var line = (LineId)Index;
+            int best = g.BestGen(line);
+            _pic.Key = ResearchModel.LinePicture(g, line);
+            _now.text = row != null && row.Now.Length > 0 ? row.Now : Lines.Number(line, best, best > 0 ? g.S.Tech.Strong[Game.TechKey(line, best)] : 0);
 
-        /// <summary>While the drawer is open a card keeps its picture, and its name where there is room.</summary>
-        public void Fold(bool folded, bool name)
-        {
-            if (!Card) return;
-            _gain.style.display = _foot.style.display = folded ? DisplayStyle.None : DisplayStyle.Flex;
-            _name.style.display = folded && !name ? DisplayStyle.None : DisplayStyle.Flex;
-        }
-
-        public bool Selected
-        {
-            get { return _selected; }
-            set { _selected = value; EnableInClassList("df-card--selected", value); Edge(); }
-        }
-
-        /// <summary>Works out the state from the game. A card moves on to its track's next step by itself.</summary>
-        public void Apply(Game g, ResearchModel.BaySim sim)
-        {
-            int owned = g.S.Tiers[(int)Track];
-            if (Card) SetTier(Math.Min(owned + 1, Defs.Track(Track).Tiers));
-            if (Def == null) return;
-            int bay = ResearchModel.BayOf(g, Track);
-            string why;
-            if (Tier <= owned) State = TileState.Owned;
-            else if (Tier > owned + 1) State = TileState.Locked;
-            else if (bay >= 0 && g.S.Bays[bay].Tier == Tier) State = TileState.InProgress;
-            else if (g.NextTierAvailable(Track, out why)) State = ResearchModel.FreeBay(g) >= 0 ? TileState.Available : TileState.BaysFull;
-            else if (Def.Year > g.Year) State = TileState.GateDate;
-            else if (Def.MasteryUnits > 0 && g.UnitsWithTier(Track, Tier - 1) < Def.MasteryUnits) State = TileState.GateMastery;
-            else State = TileState.Locked;
-
-            bool locked = State == TileState.GateDate || State == TileState.GateMastery || State == TileState.Locked;
-            bool busy = State == TileState.InProgress;
-            _art[0].style.opacity = locked ? 0.45f : 1;
-            _corner.style.display = locked || State == TileState.Owned ? DisplayStyle.Flex : DisplayStyle.None;
-            _corner.Key = locked ? "icons/state_lock" : "icons/state_ok";
-            _bar.style.display = busy || State == TileState.GateMastery ? DisplayStyle.Flex : DisplayStyle.None;
-            var ink = Theme.Text;
-            double cash = g.ResearchCash(Track, Tier);
-            switch (State)
+            Upgrade cheap = null, big = null, ahead = null;
+            foreach (var u in g.Upgrades(line, null))
             {
-                case TileState.Owned:
-                    Foot("icons/state_ok", Card ? "Done" : "");
-                    break;
-                case TileState.InProgress:
-                    int eta = sim != null && bay < sim.Eta.Length ? sim.Eta[bay] : -1;
-                    _bar.SetColor(Theme.Lime);
-                    Fill(Def.Rp > 0 ? (float)(g.S.Bays[bay].RpDone / Def.Rp) : 1);
-                    Foot("icons/stat_time", eta > 0 ? eta + " wk" : "stuck");
-                    break;
-                case TileState.Available:
-                case TileState.BaysFull:
-                    if (Card && !g.CanSpend(cash)) ink = Theme.Red;
-                    Foot("icons/cash", ResearchModel.CompactMoney(cash));
-                    break;
-                case TileState.GateMastery:
-                    long have = g.UnitsWithTier(Track, Tier - 1);
-                    _bar.SetColor(Theme.Warn);
-                    Fill((float)have / Def.MasteryUnits);
-                    Foot("icons/nav_products", Game.Units(Def.MasteryUnits));
-                    break;
-                default:
-                    Foot("icons/calendar", Def.Year.ToString());
-                    break;
+                if (u.Big) big = u;
+                if (u.OpensWeek > g.S.Week) { ahead = u; continue; }
+                if (u.Big && ResearchModel.ProjectOn(g, line) != null) continue;
+                if (cheap == null || u.Rp < cheap.Rp || u.CanBuy && !cheap.CanBuy) cheap = u;
             }
-            _footText.style.color = ink;
-            if (!Card)
+            _pips.Clear();
+            if (best > 0)
             {
-                var c = ArtKeys.TrackColor(Track);
-                if (State == TileState.Owned) Kit.PaintGradient(this, c, Color.Lerp(c, Color.black, 0.3f));
-                else style.backgroundImage = StyleKeyword.None;
-                style.backgroundColor = State == TileState.Owned ? c : locked ? ResearchModel.A(Theme.Well, 0.85f) : Theme.W.CardLight;
-                _footPic.style.display = State == TileState.Owned ? DisplayStyle.None : DisplayStyle.Flex;
+                int key = Game.TechKey(line, best), strong = g.S.Tech.Strong[key], lean = g.S.Tech.Lean[key], refine = g.S.Tech.Refine[key];
+                for (int i = 0; i < 2; i++) _pips.Add(Pip(i < strong, Theme.Lime));
+                for (int i = 0; i < 2; i++) _pips.Add(Pip(i < lean, Theme.Blue));
+                for (int i = 0; i < refine; i++) _pips.Add(Pip(true, Theme.Violet));
             }
-            Edge();
+            var work = ResearchModel.ProjectOn(g, line);
+            Foot(g, cheap, ahead, work);
+            bool star = big != null && big.CanBuy;
+            _star.style.display = star ? DisplayStyle.Flex : DisplayStyle.None;
+            _dot.style.display = row != null && row.Missing ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
-        /// <summary>Ready steps have a light edge, the selected one an amber one (Main.uss).</summary>
-        private void Edge()
+        public void ShowExtras(Game g)
         {
-            bool lit = !_selected && (State == TileState.Available || State == TileState.InProgress);
-            var c = lit ? new StyleColor(Card || State == TileState.InProgress ? Theme.W.Accent : Theme.Amber) : new StyleColor(StyleKeyword.Null);
-            style.borderLeftColor = style.borderRightColor = style.borderTopColor = style.borderBottomColor = c;
+            Upgrade cheap = null, ahead = null;
+            foreach (var u in g.ExtraOffers(null))
+            {
+                if (u.OpensWeek > g.S.Week) { if (ahead == null) ahead = u; continue; }
+                if (cheap == null || u.Rp < cheap.Rp) cheap = u;
+            }
+            var own = g.S.Tech.Extras;
+            _pic.Key = cheap != null ? ResearchModel.ExtraPicture(cheap.Extra) : own.Count > 0 ? ResearchModel.ExtraPicture(own[own.Count - 1]) : "icons/line_extras";
+            _now.text = (3 + own.Count) + " of " + (3 + Lines.Extras.Length);
+            _pips.Clear();
+            Foot(g, cheap, ahead, null);
+            _star.style.display = DisplayStyle.None;
+            _dot.style.display = MissingExtra(g) ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
-        private void Foot(string key, string text)
+        /// <summary>Shops of this year want an extra the company cannot make yet.</summary>
+        private static bool MissingExtra(Game g)
         {
-            _footPic.Key = key;
-            _footText.text = text;
-            _footText.style.display = text.Length == 0 ? DisplayStyle.None : DisplayStyle.Flex;
+            foreach (var m in Rating.MustHaves)
+            {
+                if (m.Extra < 0 || g.Year < m.Year || g.S.Tech.Extras.Contains(m.Extra)) continue;
+                if (m.Extra == 8 && g.S.Tech.Extras.Contains(12)) continue;   // a face key opens a phone as well as a finger key
+                return true;
+            }
+            return false;
         }
 
-        private void Fill(float to)
+        private void Foot(Game g, Upgrade cheap, Upgrade ahead, Project work)
         {
-            to = Mathf.Clamp01(to);
-            if (_shown < 0 || panel == null || Mathf.Abs(_shown - to) < 0.001f) { _shown = to; Tween.Cancel(_bar); _bar.SetValue(to); return; }
-            float from = _shown;
-            _shown = to;
-            Tween.To(0.6f, k => _bar.SetValue(Mathf.Lerp(from, to, k)), Tween.OutCubic, null, 0, _bar);
+            bool now = cheap != null && cheap.CanBuy;
+            _bar.style.display = work != null ? DisplayStyle.Flex : DisplayStyle.None;
+            if (work != null) _bar.SetValue(ResearchModel.Share(work));
+            State = now ? TileState.Available : work != null ? TileState.Working : cheap != null ? TileState.Saving : ahead != null ? TileState.Locked : TileState.Complete;
+            if (cheap != null) { _footPic.Key = "icons/rp"; _price.text = ResearchModel.Points(cheap.Rp); }
+            else if (ahead != null) { _footPic.Key = "icons/calendar"; _price.text = ResearchModel.Month(ahead.OpensWeek); }
+            else { _footPic.Key = "icons/state_ok"; _price.text = "All"; }
+            _foot.style.backgroundColor = now ? Theme.Amber : Theme.Well;
+            _price.style.color = now ? Theme.OnAmber : Theme.Text;
+            bool locked = State == TileState.Locked && (Index >= 0 && g.BestGen((LineId)Index) == 0);
+            _art.style.opacity = locked ? 0.45f : now ? 1 : 0.8f;
         }
 
-        /// <summary>The moment a step is invented (or started): a warm wash and a hop.</summary>
+        private static VisualElement Pip(bool on, Color c)
+        {
+            var p = new VisualElement();
+            p.style.width = p.style.height = 11;
+            p.style.marginRight = 3;
+            Kit.Radius(p, 6);
+            Kit.Border(p, on ? Theme.Well : Theme.TextDim, 1.5f);
+            p.style.backgroundColor = on ? c : Color.clear;
+            return p;
+        }
+
+        /// <summary>The picture jumps: something new is on this line.</summary>
         public void Celebrate(float delay = 0)
         {
-            Tween.To(1.2f, k => _glow.style.opacity = 0.7f * (1 - k), Tween.OutCubic, null, delay, _glow);
-            Tween.Pulse(_art, 0.18f, 0.5f);
+            if (panel == null) return;
+            if (delay <= 0) { Tween.Pulse(this, 0.06f, 0.4f); return; }
+            schedule.Execute(() => { if (panel != null) Tween.Pulse(this, 0.06f, 0.4f); }).StartingIn((long)(delay * 1000));
         }
-
-        public void Nudge() { Tween.Shake(this, 4, 0.3f); }
     }
 }

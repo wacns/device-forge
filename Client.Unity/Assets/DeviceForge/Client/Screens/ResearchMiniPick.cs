@@ -30,7 +30,7 @@ namespace DeviceForge.Client.Screens
             Session.OnChanged += () => AutoOpen(_shell);
         }
 
-        public static bool Due { get { return G != null && (G.S.Flags & Game.FlagMiniPickDue) != 0; } }
+        public static bool Due { get { return G != null && G.MiniPickDue; } }
 
         /// <summary>Opens the pick when it is due, unless the player put it off, a lesson runs or another sheet is up.</summary>
         public static void AutoOpen(Shell shell)
