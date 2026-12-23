@@ -123,6 +123,13 @@ namespace DeviceForge.Client.UI
         /// <summary>Once, before the shell is built: nothing may listen earlier. Tips live on the visual tree itself, so this must too.</summary>
         public static void Install(VisualElement root)
         {
+            if (root.panel == null)
+            {
+                EventCallback<AttachToPanelEvent> later = null;
+                later = _ => { root.UnregisterCallback(later); Install(root); };
+                root.RegisterCallback(later);
+                return;
+            }
             var top = root.panel.visualTree;
             if (_top == top) return;
             _top = top;
