@@ -80,7 +80,7 @@ namespace DeviceForge.Client.App
             _count.pickingMode = PickingMode.Ignore;
             _count.style.fontSize = 12;
             _count.style.position = Position.Absolute;
-            _count.style.left = 26; _count.style.top = -3;
+            _count.style.left = 26; _count.style.top = 0;   // it swells when it grows: still inside a small screen
             _count.style.minWidth = _count.style.height = 18;
             _count.style.paddingLeft = _count.style.paddingRight = 4;
             _count.style.backgroundColor = Theme.Amber;

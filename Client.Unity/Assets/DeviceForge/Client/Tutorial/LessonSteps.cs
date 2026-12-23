@@ -391,7 +391,7 @@ namespace DeviceForge.Client.Tutorial
                 {
                     Id = "pick_research", Screen = ScreenId.Research, On = LessonPlace.Either, Line = "Points buy ideas.", SayFor = ResearchLine, Pose = "pip_wow",
                     Done = c => c.Did(TutorialStep.StartResearch),
-                    Targets = ResearchTargets, Show = c => Names("rp-tile"),
+                    Targets = ResearchTargets, Hands = c => c.Sees("res-start") ? Names("res-start") : ResearchTargets(c), Show = c => Names("rp-tile"),   // the face is chosen: Start is next
                     Act = Invent, ActLabel = "Start it",
                 },
                 new LessonStep

@@ -19,7 +19,7 @@ namespace DeviceForge.Client
     /// </summary>
     public sealed partial class SmokeRunner
     {
-        private const float RunLimit = 345;   // seconds: a run must stay under six minutes
+        private static float RunLimit { get { return Application.isMobilePlatform ? 900 : 345; } }   // seconds: under six minutes here; the simulated phone draws much slower
 
         /// <summary>True when the run has used up its time: the rest of a long part is left out, and the run says so.</summary>
         private bool Late(string part)
