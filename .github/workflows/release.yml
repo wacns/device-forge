@@ -478,6 +478,8 @@ jobs:
     uses: ./.github/workflows/ios-unsigned.yml
     with:
       export_artifact: ios-xcode-export
+      # the repository variable IOS_RUNNER=macos-15-intel: when no Apple silicon Mac is free (the job is cancelled after 15 minutes without one)
+      runner: ${{ vars.IOS_RUNNER || 'macos-latest' }}
 
   # Runs the packaged Windows build as a downloader would (-smoke <dir>: the scripted session that
   # plays the opening and screenshots every screen, then writes smoke_result.json). Off unless the repository
