@@ -135,7 +135,7 @@ namespace DeviceForge.Client.Screens
                 if (HoverId >= 0) Clicked?.Invoke(HoverId);
             });
             // touch: a tap (a click, so a scroll that starts on the chart does not open anything)
-            RegisterCallback<ClickEvent>(e => { if (Tapped != null && Layout.Touch) TapAt(e.localPosition); });
+            RegisterCallback<ClickEvent>(e => { if (Tapped != null && Layout.Touch && Finger.Tap(e)) TapAt(e.localPosition); });
         }
 
         public Rect Plot()
@@ -448,7 +448,7 @@ namespace DeviceForge.Client.Screens
             });
             RegisterCallback<PointerDownEvent>(e => { if (!Layout.Touch) At(e.localPosition.x, false); });
             // touch: a tap (not a scroll) reads a week; a second tap on it clears the readout
-            RegisterCallback<ClickEvent>(e => { if (Layout.Touch) At(e.localPosition.x, true); });
+            RegisterCallback<ClickEvent>(e => { if (Layout.Touch && Finger.Tap(e)) At(e.localPosition.x, true); });
             RegisterCallback<PointerLeaveEvent>(_ => { if (Layout.Touch) return; HoverIndex = -1; Redraw(); HoverChanged?.Invoke(-1); });
             RegisterCallback<GeometryChangedEvent>(_ => PlaceTags());
         }
@@ -604,6 +604,99 @@ namespace DeviceForge.Client.Screens
             else { p.MoveTo(new Vector2(r.xMin, r.yMax - 2)); p.LineTo(new Vector2(r.xMax, r.yMax - 2)); p.LineTo(new Vector2(r.center.x, r.yMin + 1)); }
             p.ClosePath();
             p.Fill();
+        }
+    }
+
+    /// <summary>
+    /// Who sold how much of a band, week by week, as stacked colours: the player at the bottom, the rivals above in their own
+    /// colours. Up to eight years; long stretches are averaged so that it stays quick to draw.
+    /// </summary>
+    public sealed class MarketShareChart : Drawn
+    {
+        private const int MaxPoints = 104;
+        private readonly List<float[]> _points = new List<float[]>();   // share of each owner, 0..1; all 0 = nobody sold anything
+        private readonly List<Color> _colors = new List<Color>();
+        private readonly VisualElement _years;
+        public float Reveal = 1;
+
+        public MarketShareChart()
+        {
+            pickingMode = PickingMode.Position;
+            _years = new VisualElement { pickingMode = PickingMode.Ignore };
+            _years.style.position = Position.Absolute;
+            _years.style.left = 0; _years.style.right = 0; _years.style.bottom = 0; _years.style.height = 18;
+            Add(_years);
+        }
+
+        public bool Any { get { return _points.Count > 1; } }
+
+        public void Set(List<ShareWeek> weeks, int band, IList<Color> colors)
+        {
+            _points.Clear(); _colors.Clear(); _colors.AddRange(colors);
+            _years.Clear();
+            int n = weeks.Count, step = Math.Max(1, (n + MaxPoints - 1) / MaxPoints);
+            for (int i = 0; i < n; i += step)
+            {
+                var sum = new double[_colors.Count];
+                double all = 0;
+                for (int k = i; k < Math.Min(n, i + step); k++)
+                {
+                    var w = weeks[k];
+                    for (int o = 0; o < w.Owners && o < sum.Length; o++)
+                    {
+                        int at = band * w.Owners + o;
+                        if (w.Units == null || at >= w.Units.Length) continue;
+                        sum[o] += w.Units[at]; all += w.Units[at];
+                    }
+                }
+                var p = new float[sum.Length];
+                if (all > 0) for (int o = 0; o < p.Length; o++) p[o] = (float)(sum[o] / all);
+                _points.Add(p);
+            }
+            if (n > 1)
+            {
+                int y0 = Market.YearOf(weeks[0].Week), y1 = Market.YearOf(weeks[n - 1].Week), every = y1 - y0 > 5 ? 2 : 1;
+                for (int y = y0 + (Market.WeekOfYear(weeks[0].Week) > 4 ? 1 : 0); y <= y1; y += every)
+                {
+                    float x = ((y - Defs.StartYear) * Defs.WeeksPerYear - weeks[0].Week) / (float)(n - 1);
+                    if (x < 0 || x > 0.97f) continue;
+                    var l = MarketDraw.TinyLabel(Theme.TextDim);
+                    l.text = y.ToString();
+                    l.style.position = Position.Absolute;
+                    l.style.left = Length.Percent(x * 100); l.style.bottom = 0;
+                    _years.Add(l);
+                }
+            }
+            Redraw();
+        }
+
+        public void Animate() { Tween.To(0.6f, k => { Reveal = k; Redraw(); }, Tween.OutCubic, null, 0, this); }
+
+        protected override void Draw(Painter2D p, Rect r)
+        {
+            int n = _points.Count;
+            if (n < 2) return;
+            var plot = new Rect(r.xMin, r.yMin, r.width, r.height - 20);
+            var foot = new float[n];
+            for (int o = 0; o < _colors.Count; o++)
+            {
+                bool any = false;
+                for (int i = 0; i < n && !any; i++) any = _points[i][o] > 0;
+                if (!any) continue;
+                p.fillColor = _colors[o];
+                p.BeginPath();
+                for (int i = 0; i < n; i++)
+                {
+                    float x = plot.xMin + plot.width * i / (n - 1), y = plot.yMax - plot.height * (foot[i] + _points[i][o]) * Reveal;
+                    if (i == 0) p.MoveTo(new Vector2(x, y)); else p.LineTo(new Vector2(x, y));
+                }
+                for (int i = n - 1; i >= 0; i--) p.LineTo(new Vector2(plot.xMin + plot.width * i / (n - 1), plot.yMax - plot.height * foot[i] * Reveal));
+                p.ClosePath();
+                p.Fill();
+                for (int i = 0; i < n; i++) foot[i] += _points[i][o];
+            }
+            // half the market
+            for (float x = plot.xMin; x < plot.xMax; x += 11) Line(p, new Vector2(x, plot.center.y), new Vector2(Mathf.Min(x + 6, plot.xMax), plot.center.y), new Color(1, 1, 1, 0.35f), 1);
         }
     }
 }

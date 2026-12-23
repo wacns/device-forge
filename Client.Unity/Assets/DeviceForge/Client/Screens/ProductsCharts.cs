@@ -268,6 +268,8 @@ namespace DeviceForge.Client.Screens
         private double _yMax = 1;
         private readonly VisualElement _labels;
         private bool _drag;
+        private int _finger = -1;
+        private Vector2 _down;
 
         public ProductPriceCurve()
         {
@@ -276,9 +278,39 @@ namespace DeviceForge.Client.Screens
             _labels.style.position = Position.Absolute;
             _labels.style.left = 0; _labels.style.right = 0; _labels.style.top = 0; _labels.style.bottom = 0;
             Add(_labels);
-            RegisterCallback<PointerDownEvent>(e => { _drag = true; this.CapturePointer(e.pointerId); Pick(e.localPosition.x); });
-            RegisterCallback<PointerMoveEvent>(e => { if (_drag) Pick(e.localPosition.x); });
-            RegisterCallback<PointerUpEvent>(e => { _drag = false; this.ReleasePointer(e.pointerId); });
+            // a swipe that starts here and goes up or down scrolls the sheet; a tap or a sideways drag sets the price
+            RegisterCallback<PointerDownEvent>(e => { if (e.button != 0 || _finger >= 0) return; _finger = e.pointerId; _down = e.localPosition; _drag = false; });
+            RegisterCallback<PointerMoveEvent>(e =>
+            {
+                if (e.pointerId != _finger) return;
+                if (!_drag)
+                {
+                    float dx = Mathf.Abs(e.localPosition.x - _down.x), dy = Mathf.Abs(e.localPosition.y - _down.y);
+                    if (dy > 10 && dy > dx) { _finger = -1; return; }
+                    if (dx < 6) return;
+                    _drag = true;
+                    this.CapturePointer(e.pointerId);
+                }
+                Pick(e.localPosition.x);
+                e.StopPropagation();
+            });
+            RegisterCallback<PointerUpEvent>(e =>
+            {
+                if (e.pointerId != _finger) return;
+                bool tap = !_drag && ((Vector2)e.localPosition - _down).sqrMagnitude < 100;
+                Release();
+                if (tap) Pick(e.localPosition.x);
+            });
+            RegisterCallback<PointerCancelEvent>(e => { if (e.pointerId == _finger) Release(); });
+            RegisterCallback<PointerCaptureOutEvent>(e => { _drag = false; _finger = -1; });
+            RegisterCallback<DetachFromPanelEvent>(_ => { _drag = false; _finger = -1; });
+        }
+
+        private void Release()
+        {
+            int id = _finger;
+            _finger = -1; _drag = false;
+            if (id >= 0 && this.HasPointerCapture(id)) this.ReleasePointer(id);
         }
 
         private void Pick(float x)

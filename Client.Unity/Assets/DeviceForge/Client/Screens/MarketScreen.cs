@@ -124,6 +124,7 @@ namespace DeviceForge.Client.Screens
             var chartPane = Kit.Scroll();
             chartPane.style.flexGrow = 1;
             BuildShelf(chartPane.contentContainer, _frame == Frame.Compact ? Mathf.Clamp(area.y - 150, 150, 260) : Mathf.Clamp(area.y - 420, 300, 460), false);
+            BuildShares(chartPane.contentContainer);
             BuildTable(chartPane.contentContainer);
             _panes.Add(chartPane);
             _panes.Changed = i =>
@@ -206,6 +207,8 @@ namespace DeviceForge.Client.Screens
                 tabs.name = "market-bands";
                 _bands.Add(tabs);
             }
+            // a week passes under a pressing finger: rebuilding now would take the button away before it is let go
+            if (!_animate && Finger.IsDown) { _root.schedule.Execute(() => { if (_root.panel != null) Refresh(); }).StartingIn(300); return; }
             var band = (Band)_band;
             _onShelf = ShelfProducts(band);
             RefreshRow();
@@ -354,46 +357,69 @@ namespace DeviceForge.Client.Screens
             if (p.Owner < 0) Flows.OpenProduct?.Invoke(Shell, id); else OpenPhone(p);
         }
 
+        /// <summary>A rival's phone: what it costs and sells on the left, and line by line beside the player's own on the right.</summary>
         private void OpenPhone(Product p)
         {
             using (Theme.Use(World.Market))
             {
                 var t = Theme.T;
+                float width = SellUi.CardW(980), body = SellUi.BodyWidth(Shell, width);
+                bool narrow = body < 560;
+                float leftW = narrow ? body : Layout.Compact ? 206 : 260;
                 var row = HRow(Align.FlexStart);
+                if (narrow) { row.style.flexDirection = FlexDirection.Column; row.style.alignItems = Align.Stretch; }
+                var left = new VisualElement();
+                left.style.width = leftW; left.style.flexShrink = 0;
+                row.Add(left);
                 var tile = new VisualElement();
                 tile.style.alignItems = Align.Center; tile.style.justifyContent = Justify.Center;
-                tile.style.width = t.Hero; tile.style.height = t.Hero * 1.1f; tile.style.flexShrink = 0;
+                float tall = Layout.Compact ? 132 : 220;
+                tile.style.height = tall; tile.style.flexShrink = 0;
+                tile.style.marginBottom = t.Gap;
                 var oc = OwnerColor(p.Owner);
                 Kit.Radius(tile, t.Radius);
                 Kit.PaintGradient(tile, Color.Lerp(oc, Theme.Well, 0.15f), Color.Lerp(oc, Theme.Well, 0.6f));
-                tile.Add(SellUi.PhoneOf(p, t.Hero * 0.92f));
-                var boss = Kit.Portrait(SellUi.Boss(p.Owner), t.Hero * 0.36f, oc);
-                boss.style.position = Position.Absolute; boss.style.right = -6; boss.style.bottom = -6;
+                tile.Add(SellUi.PhoneOf(p, tall * 0.92f));
+                var boss = Kit.Portrait(SellUi.Boss(p.Owner), tall * 0.4f, oc, SellUi.Emblem(p.Owner));
+                boss.style.position = Position.Absolute; boss.style.right = 4; boss.style.bottom = 4;
                 tile.Add(boss);
-                row.Add(tile);
+                left.Add(tile);
                 var grid = HRow(Align.FlexStart);
                 grid.style.flexWrap = Wrap.Wrap;
-                grid.style.marginLeft = t.Gap * 2; grid.style.flexGrow = 1; grid.style.flexShrink = 1; grid.style.flexBasis = 0; grid.style.minWidth = 0;
-                void Fig(string key, string v, Color c, string tip)
+                left.Add(grid);
+                void Fig(string key, string v, Color c, Func<string> tip)
                 {
-                    var s = new Kit.StatPill(key, v, () => tip, true, -1, Theme.FsBig);
+                    var s = new Kit.StatPill(key, v, tip, true);
                     s.SetColor(c);
-                    s.style.marginRight = t.Gap; s.style.marginBottom = t.Gap;
+                    s.style.width = Length.Percent(48); s.style.marginRight = Length.Percent(2); s.style.marginBottom = 4;
                     s.style.minHeight = 44;
                     grid.Add(s);
                 }
                 double rf = Market.Ref((Band)p.Band, G.Year);
-                int weeks = G.S.Week - p.LaunchWeek;
-                Fig("icons/stat_price", Game.Money(p.Price), Theme.Text, "Its price: " + Pct(p.Price / rf - 1, true) + " against the usual " + Game.Money(rf) + " here.");
-                Fig("icons/star", p.Review.R.ToString("0.0"), Theme.RatingColor(p.Review.R), "The review at its launch.");
-                Fig("icons/stat_appeal", p.Reff.ToString("0.0"), Theme.RatingColor(p.Reff), "How much buyers like it now, against today's phones.");
-                Fig("icons/stat_sales", Game.Units(LastUnits(p)), Theme.Text, "Sold last week.");
-                Fig("icons/stat_share", (p.LastShare * 100).ToString("0") + "%", Theme.Text, "Its part of everything sold in this band last week.");
-                Fig("icons/stat_reach", (p.A * 100).ToString("0") + "%", Theme.Text, "So many buyers know it.");
-                Fig("icons/stat_time", SellUi.Weeks(Math.Max(0, weeks)), Theme.Text, "On sale since " + SellUi.When(p.LaunchWeek) + "." + (weeks > 13 ? " Buyers start to find it old." : " Still fresh."));
-                if (p.Bundle > 0) Fig("icons/fx_reputation", SellUi.Weeks(p.BundleWeeks), Theme.Warn, "Special edition: buyers like it a little more while it lasts.");
-                row.Add(grid);
-                Shell.OpenSheet(p.Name, row, 620, true);
+                int weeks = Math.Max(0, G.S.Week - p.LaunchWeek);
+                Fig("icons/stat_price", Game.Money(p.Price), Theme.Text, () => "Its price: " + Pct(p.Price / rf - 1, true) + " against the usual " + Game.Money(rf) + " here.");
+                Fig("icons/star", p.Review.R.ToString("0.0"), Theme.RatingColor(p.Review.R), () => "The review at its launch.");
+                Fig("icons/stat_sales", Game.Units(LastUnits(p)), Theme.Text, () => "Sold last week: " + (p.LastShare * 100).ToString("0") + "% of everything sold in this band.");
+                Fig("icons/stat_appeal", p.Reff.ToString("0.0"), Theme.RatingColor(p.Reff), () => "How much buyers like it now, against today's phones.");
+                Fig("icons/stat_reach", (p.A * 100).ToString("0") + "%", Theme.Text, () => "So many buyers know it.");
+                Fig("icons/stat_time", weeks + " wk", Theme.Text, () => "On sale since " + SellUi.When(p.LaunchWeek) + "." + (weeks > 13 ? " Buyers start to find it old." : " Still fresh."));
+                if (p.Bundle > 0) Fig("icons/fx_reputation", p.BundleWeeks + " wk", Theme.Warn, () => "Special edition: buyers like it a little more while it lasts.");
+
+                if (p.Design != null)
+                {
+                    // the player's phone nearest in price stands on the left of the comparison; without one, the usual phone on the right
+                    Product mine = null;
+                    foreach (var q in G.S.Products)
+                        if (q.Owner < 0 && q.Design != null && G.OnSale(q) && (mine == null || Math.Abs(q.Price - p.Price) < Math.Abs(mine.Price - p.Price))) mine = q;
+                    if (mine == null) mine = Newest();
+                    var them = PhoneSide.Of(G, p);
+                    float room = narrow ? body : body - leftW - t.Gap * 2;
+                    var cmp = mine != null ? PhoneCompare.Grid(Shell, G, PhoneSide.Of(G, mine), them, room, "phone-spec") : PhoneCompare.Grid(Shell, G, them, PhoneSide.Usual(G, p.Band), room, "phone-spec");
+                    if (narrow) cmp.style.marginTop = t.Gap;
+                    else { cmp.style.marginLeft = t.Gap * 2; cmp.style.flexGrow = 1; cmp.style.flexShrink = 1; cmp.style.flexBasis = 0; cmp.style.minWidth = 0; }
+                    row.Add(cmp);
+                }
+                Shell.OpenSheet(p.Name, row, width, true);
             }
         }
 

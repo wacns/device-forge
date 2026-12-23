@@ -71,6 +71,7 @@ namespace DeviceForge.Client.Screens
         private void RefreshChart(Band band, bool animate)
         {
             RefreshShelf(band, animate);
+            RefreshShares(band, animate);
             RefreshTable(band);
         }
 
@@ -147,7 +148,7 @@ namespace DeviceForge.Client.Screens
         {
             // ---- medians
             VisualElement h;
-            var med = Section("Shelf medians", () => "Every product is scored against these medians: an axis at the median scores 1.0 on that axis, double the median caps at 2.0. They are the medians of launches in this band over the last 52 weeks. Until 3 launches count, a formula stands in (the fallback), which grows each axis a fixed % a year.", out h);
+            var med = Section("Shelf medians", () => "Every product is scored against these medians: an axis at the median scores 1.0 on that axis, double the median caps at 2.0. They are the medians of launches in this band over the last 52 weeks. Until 3 launches count, a stand-in fills the gaps: a growth curve until 2002, the usual phone of the year after that.", out h);
             _medChipHost = new VisualElement();
             h.Add(_medChipHost);
             _medBody = new VisualElement();
@@ -221,6 +222,56 @@ namespace DeviceForge.Client.Screens
                 shelf.Add(_legend);
             }
             col.Add(shelf);
+        }
+
+        private MarketShareChart _shares;
+        private VisualElement _sharesCard, _sharesNow;
+
+        /// <summary>Who sold how much here over the last years.</summary>
+        private void BuildShares(VisualElement col)
+        {
+            VisualElement h;
+            _sharesCard = Section("Who sells here", () => "Each colour is one maker's part of the phones sold in this band, week by week. Yours is at the bottom.", out h);
+            _sharesCard.name = "market-shares";
+            _shares = new MarketShareChart();
+            _shares.style.height = _frame == Frame.Compact ? 130 : 200;
+            _shares.style.marginTop = 8;
+            Kit.Tip(_shares, () => "Each colour is one maker's part of the phones sold in this band, week by week. Yours is at the bottom.");
+            _sharesCard.Add(_shares);
+            _sharesNow = HRow();
+            _sharesNow.style.flexWrap = Wrap.Wrap;
+            _sharesNow.style.marginTop = 6;
+            _sharesCard.Add(_sharesNow);
+            col.Add(_sharesCard);
+        }
+
+        private void RefreshShares(Band band, bool animate)
+        {
+            if (_shares == null) return;
+            var weeks = G.S.ShareWeeks;
+            bool any = weeks != null && weeks.Count > 1;
+            _sharesCard.style.display = any ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!any) return;
+            var colors = new List<Color> { OwnerColor(-1) };
+            for (int i = 0; i < G.S.Rivals.Count; i++) colors.Add(OwnerColor(i));
+            _shares.Set(weeks, (int)band, colors);
+            if (animate) _shares.Animate();
+            // today's parts, largest first
+            _sharesNow.Clear();
+            var now = new List<KeyValuePair<int, double>>();
+            for (int o = -1; o < G.S.Rivals.Count; o++)
+            {
+                double s = 0;
+                foreach (var p in _onShelf) if (p.Owner == o) s += p.LastShare;
+                if (s > 0.004) now.Add(new KeyValuePair<int, double>(o, s));
+            }
+            now.Sort((a, b) => b.Value.CompareTo(a.Value));
+            foreach (var kv in now)
+            {
+                var c = Kit.Chip(kv.Key < 0 ? "icons/star" : SellUi.Emblem(kv.Key), (kv.Value * 100).ToString("0") + "%", colors[kv.Key + 1]);
+                c.style.marginRight = 6; c.style.marginTop = 4;
+                _sharesNow.Add(c);
+            }
         }
 
         private void BuildTable(VisualElement col)
@@ -409,10 +460,11 @@ namespace DeviceForge.Client.Screens
             _medChipHost.Clear();
             var med = G.Medians(band);
             int counted = CountedLaunches(band);
-            bool live = counted >= 3;
-            var chip = Kit.Chip(live ? "LIVE · " + counted + " LAUNCHES" : "FALLBACK · " + counted + " OF 3", live ? Theme.Teal : Theme.TextDim);
+            bool live = counted >= 3, late = G.Year >= Game.TypicalFrom;   // later the usual phone, not a growth curve, fills the gaps
+            var chip = Kit.Chip(live ? "LIVE · " + counted + " LAUNCHES" : late ? "USUAL PHONE · " + counted + " OF 3" : "FALLBACK · " + counted + " OF 3", live ? Theme.Teal : Theme.TextDim);
             Kit.Tip(chip, () => live
-                ? counted + " launches in this band over the last 52 weeks set these medians."
+                ? counted + " launches in this band over the last 52 weeks set these medians." + (late ? " They never stray far from what a usual phone of this year offers." : "")
+                : late ? "Only " + counted + " new phone" + (counted == 1 ? "" : "s") + " came out in this band in the last 52 weeks. The usual phone of this year stands in for the missing ones."
                 : "Only " + counted + " launch" + (counted == 1 ? "" : "es") + " in this band in the last 52 weeks count (products that were already on sale when the game began do not). At 3, the medians switch from the formula to real launches.");
             _medChipHost.Add(chip);
 
@@ -425,7 +477,7 @@ namespace DeviceForge.Client.Screens
             heads.style.marginBottom = 8;
             heads.Add(Fixed(Theme.T.StatPic + 12));
             heads.Add(ColCap("Median", 52));
-            heads.Add(ColCap(live ? "Formula" : "Growth", 62));
+            heads.Add(late ? Fixed(62) : ColCap(live ? "Formula" : "Growth", 62));
             if (mine != null) { var yc = ColCap("Your " + mine.Name, 0); yc.style.flexGrow = 1; yc.style.unityTextAlign = TextAnchor.MiddleRight; yc.style.color = OwnerColor(-1); heads.Add(yc); }
             _medBody.Add(heads);
 
@@ -441,7 +493,7 @@ namespace DeviceForge.Client.Screens
                 var val = Kit.Display(med[k].ToString("0.0"), Theme.Fs, Theme.Text, true);
                 val.style.width = 52; val.style.flexShrink = 0; val.style.whiteSpace = WhiteSpace.NoWrap;
                 row.Add(val);
-                string fText = live ? fb.ToString("0.0") + " " + Pct(med[k] / fb - 1, true) : "+" + ((Defs.AxisGrowth[k] - 1) * 100).ToString("0") + "%/yr";
+                string fText = late ? "" : live ? fb.ToString("0.0") + " " + Pct(med[k] / fb - 1, true) : "+" + ((Defs.AxisGrowth[k] - 1) * 100).ToString("0") + "%/yr";
                 var fcol = Kit.Display(fText, Theme.FsTiny, Theme.TextDim);
                 fcol.style.width = 62; fcol.style.flexShrink = 0; fcol.style.whiteSpace = WhiteSpace.NoWrap;
                 row.Add(fcol);
@@ -464,7 +516,7 @@ namespace DeviceForge.Client.Screens
                 Kit.Tip(row, () =>
                 {
                     string t = "Median " + AxisWord[kx] + " in " + Defs.BandNames[_band] + ": " + mk.ToString("0.0") + " points. "
-                        + (live ? "The formula alone would say " + fb.ToString("0.0") + "." : "From the formula: start-of-game median × " + Defs.AxisGrowth[kx].ToString("0.00") + " a year.");
+                        + (late ? "" : live ? "The formula alone would say " + fb.ToString("0.0") + "." : "From the formula: start-of-game median × " + Defs.AxisGrowth[kx].ToString("0.00") + " a year.");
                     if (mine != null)
                     {
                         double r = mk > 0 ? mine.Axis[kx] / mk : 1;
@@ -674,13 +726,15 @@ namespace DeviceForge.Client.Screens
             // the player's own products: an [Open] button (the callout itself is not a link on touch)
             var mine = new List<int>();
             foreach (var id in ids) { var q = G.ProductById(id); if (q != null && q.Owner < 0) mine.Add(id); }
-            if (mine.Count > 0 && Flows.OpenProduct != null)
+            if (mine.Count == 0) mine.Add(p.Id);   // a rival's phone opens too: its figures beside yours
             {
                 var row = HRow();
                 row.style.marginTop = 8;
                 row.Add(Kit.Spacer());
                 int openId = mine[0];
-                row.Add(Kit.Button("Open " + G.ProductById(openId).Name, () => { _shelfTip.style.display = DisplayStyle.None; Flows.OpenProduct(Shell, openId); }, Kit.BtnKind.Normal, true));
+                var open = Kit.Button("Open " + G.ProductById(openId).Name, () => { _shelfTip.style.display = DisplayStyle.None; TapPhone(openId); }, Kit.BtnKind.Normal, true);
+                open.name = "shelf-open";
+                row.Add(open);
                 _shelfTip.Add(row);
             }
             _shelfTip.userData = p;
@@ -708,7 +762,8 @@ namespace DeviceForge.Client.Screens
         {
             var p = G != null ? G.ProductById(id) : null;
             if (p == null) return;
-            if (p.Owner < 0 && Flows.OpenProduct != null) { Sfx.Click(); Flows.OpenProduct(Shell, id); }
+            Sfx.Click();
+            TapPhone(id);
         }
 
         /// <summary>The rich hover card for a product on the shelf.</summary>
@@ -811,6 +866,7 @@ namespace DeviceForge.Client.Screens
                 if (active && c.Right) { var a = new MarketSortArrow { Down = _sortDesc }; a.style.marginRight = 5; cell.Add(a); }
                 cell.Add(Kit.Caps(c.Name, active ? Theme.Amber : Theme.TextDim));
                 if (active && !c.Right) { var a = new MarketSortArrow { Down = _sortDesc }; a.style.marginLeft = 5; cell.Add(a); }
+                cell.name = "sort-" + i;
                 Kit.Click(cell, () =>
                 {
                     if (_sortCol == ci) _sortDesc = !_sortDesc; else { _sortCol = ci; _sortDesc = cols[ci].Right; }
@@ -938,8 +994,9 @@ namespace DeviceForge.Client.Screens
                 {
                     row.RegisterCallback<PointerEnterEvent>(_ => { _shelf.HighlightId = id; _shelf.Redraw(); });
                     row.RegisterCallback<PointerLeaveEvent>(_ => { if (_shelf.HighlightId == id) { _shelf.HighlightId = -1; _shelf.Redraw(); } });
-                    if (p.Owner < 0) Kit.Click(row, () => { if (Flows.OpenProduct != null) Flows.OpenProduct(Shell, id); });
+                    Kit.Click(row, () => TapPhone(id));
                 }
+                row.name = "table-" + id;
                 _rows[id] = row;
                 _tableRows.Add(wrap);
                 if (_animate) Tween.FadeIn(wrap, 0.25f, 0.03f * i);
@@ -961,10 +1018,10 @@ namespace DeviceForge.Client.Screens
             Line((p.A * 100).ToString("0") + "% of buyers know it · " + (p.LastShare * 100).ToString("0.0") + "% of the band's units last week");
             Line(weeks + " weeks on sale" + (weeks > 13 ? ": buyers mark it down for age (" + Kit.Signed(-Math.Min(1, (weeks - 13) / 52.0)) + " appeal)" : ": still fresh"));
             if (p.Bundle > 0) Line("Special edition on: +" + p.Bundle.ToString("0.0") + " appeal, " + p.BundleWeeks + " weeks left");
-            if (p.Owner < 0 && Flows.OpenProduct != null)
             {
                 int id = p.Id;
-                var b = Kit.Button("Open " + p.Name, () => Flows.OpenProduct(Shell, id), Kit.BtnKind.Normal, true);
+                var b = Kit.Button("Open " + p.Name, () => TapPhone(id), Kit.BtnKind.Normal, true);
+                b.name = "table-open";
                 b.style.alignSelf = Align.FlexStart; b.style.marginTop = 6;
                 d.Add(b);
             }

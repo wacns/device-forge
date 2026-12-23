@@ -85,9 +85,22 @@ namespace DeviceForge.Client.Screens
             var foot = mid[mid.childCount - 1];
             foot.style.justifyContent = Justify.Center;
             foot.Add(Kit.Why(() => SellUi.OpenWhy(shell, "The two phones", "icons/act_copy", Compare(mine, copy), Inside(g, mine), Inside(g, copy))));
+            var specs = SellUi.RoundButton("icons/act_compare", () => OpenSpecs(shell, g, mine, copy), "Line by line");
+            specs.name = "clone-specs";
+            foot.Add(specs);
             row.Add(mid);
             row.Add(Side(g, copy, side, tall));
             return row;
+        }
+
+        /// <summary>The two phones line by line: what the copy got from yours, and where a step would put you ahead again.</summary>
+        private static void OpenSpecs(Shell shell, Game g, Product mine, Product copy)
+        {
+            using (Theme.Use(World.Market))
+            {
+                float w = SellUi.CardW(940);
+                shell.OpenSheet("Side by side", PhoneCompare.Grid(shell, g, PhoneSide.Of(g, mine), PhoneSide.Of(g, copy), SellUi.BodyWidth(shell, w), "clone-spec"), w, true);
+            }
         }
 
         /// <summary>A phone on its maker's colour, with the boss or the player's star, its name and its price.</summary>

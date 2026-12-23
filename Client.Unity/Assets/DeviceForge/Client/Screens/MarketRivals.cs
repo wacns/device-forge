@@ -8,7 +8,7 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.Screens
 {
     /// <summary>
-    /// The Market's rivals (§7.5): the three bosses with one trait, their share and when they launch next, a sheet with the
+    /// The Market's rivals (§7.5; docs/DEPTH.md 6): the bosses, three at first, Corvane from 2007 and Zhurav from 2016, with one trait, their share and when they launch next, a sheet with the
     /// rest behind each; and "Soon", the coming year as pictures on a line.
     /// </summary>
     public sealed partial class MarketScreen
@@ -21,6 +21,8 @@ namespace DeviceForge.Client.Screens
             new Trait { Pic = "icons/stat_price", Words = "Cuts prices", Says = "Bright shells, prices that sting. Undercut me and I start a price war." },
             new Trait { Pic = "icons/axis_build", Words = "Fine and dear", Says = "I launch rarely, and I never cut a price. A special edition will do." },
             new Trait { Pic = "icons/act_copy", Words = "Copies the best", Says = "Lovely phone you have there. Mine will look familiar, and cost less." },
+            new Trait { Pic = "parts/phone_corvane", Words = "One glass phone", Says = "One phone, all glass. Take my buyers, and I only get louder." },
+            new Trait { Pic = "parts/phone_zhurav", Words = "Big and everywhere", Says = "Big, bright, in every shop. Beat one of mine, and two more arrive." },
         };
 
         private static Trait TraitOf(int i) { return Traits[Mathf.Clamp(i, 0, Traits.Length - 1)]; }
@@ -47,12 +49,13 @@ namespace DeviceForge.Client.Screens
 
         private void RefreshRivals(Band band)
         {
-            int n = Math.Min(Defs.Rivals.Length, G.S.Rivals.Count);
+            var here = new List<int>();
+            for (int i = 0; i < Defs.Rivals.Length && i < G.S.Rivals.Count; i++) if (G.RivalHere(i)) here.Add(i);
             var sb = new System.Text.StringBuilder().Append(_band);
-            for (int i = 0; i < n; i++)
+            foreach (int i in here)
             {
                 int ph;
-                sb.Append('|').Append((int)Math.Round(BandShare(i, out ph) * 100)).Append(',').Append(NextLaunch(i)).Append(',').Append(G.S.Rivals[i].Bankrupt).Append(',').Append(Fighting(i));
+                sb.Append('|').Append(i).Append(':').Append((int)Math.Round(BandShare(i, out ph) * 100)).Append(',').Append(NextLaunch(i)).Append(',').Append(G.S.Rivals[i].Bankrupt).Append(',').Append(Fighting(i));
             }
             string sig = sb.ToString();
             if (sig == _rivalsSig) return;
@@ -60,12 +63,12 @@ namespace DeviceForge.Client.Screens
             _rivals.Clear();
             var row = HRow(Align.Stretch);
             _rivals.Add(row);
-            for (int i = 0; i < n; i++)
+            foreach (int i in here)
             {
                 var c = RivalCard(i);
-                if (i > 0) c.style.marginLeft = Theme.Gap;
+                if (row.childCount > 0) c.style.marginLeft = here.Count > 3 ? Theme.T.GapS : Theme.Gap;
                 row.Add(c);
-                if (_animate) Tween.SlideIn(c, 30, 0.3f, 0.05f * i);
+                if (_animate) Tween.SlideIn(c, 30, 0.3f, 0.05f * row.childCount);
             }
         }
 
@@ -188,7 +191,8 @@ namespace DeviceForge.Client.Screens
                         var r = Kit.Well(4);
                         r.style.flexDirection = FlexDirection.Row; r.style.alignItems = Align.Center;
                         r.style.marginTop = t.GapS; r.style.minHeight = 44;
-                        r.Add(Kit.Pic(ArtKeys.RivalPhone(i), 38));
+                        r.name = "rival-phone-" + p.Id;
+                        r.Add(SellUi.PhoneOf(p, 38));
                         var n = Kit.Display(p.Name, Theme.Fs, Theme.Text, true);
                         n.style.marginLeft = 6; n.style.flexGrow = 1; n.style.flexBasis = 0; n.style.whiteSpace = WhiteSpace.NoWrap; n.style.overflow = Overflow.Hidden;
                         r.Add(n);
@@ -248,24 +252,27 @@ namespace DeviceForge.Client.Screens
             if (cash < 5_000_000) return "$2.5–5M";
             if (cash < 10_000_000) return "$5–10M";
             if (cash < 25_000_000) return "$10–25M";
-            return "Over $25M";
+            if (cash < 100_000_000) return "$25–100M";
+            if (cash < 500_000_000) return "$100–500M";
+            return "Over $0.5B";
         }
 
         private static string LowerFirst(string s) { return string.IsNullOrEmpty(s) ? s : char.ToLowerInvariant(s[0]) + s.Substring(1); }
 
         // ================================================================ soon
 
-        private struct SoonItem { public int Weeks; public string Pic, Title, Line, Why; public bool Bad; }
+        private struct SoonItem { public int Weeks; public string Pic, Title, Line, Why; public bool Bad; public Action Tap; }
 
         private static int WeeksUntilYear(int year, int week) { return (year - Defs.StartYear) * Defs.WeeksPerYear - week; }
 
-        private static string MustPic(string name)
+        /// <summary>The player's newest phone that shops still sell or will sell, or null.</summary>
+        private Product Newest()
         {
-            string n = name.ToLowerInvariant();
-            return n.Contains("colour") ? "parts/display_t3" : n.Contains("stamina") ? "icons/axis_stamina" : "icons/axis_features";
+            Product best = null;
+            foreach (var p in G.S.Products)
+                if (p.Owner < 0 && p.Design != null && p.Stage <= (int)ProductStage.Clearance && (best == null || p.Id > best.Id)) best = p;
+            return best;
         }
-
-        private static string MustWord(string name) { return name.Contains("stamina") ? "8 hours of battery" : name; }
 
         private void RefreshSoon(Band band)
         {
@@ -275,6 +282,7 @@ namespace DeviceForge.Client.Screens
             foreach (var m in Rating.MustHaves)
             {
                 if (!m.Bands[(int)band] || m.Year <= y || m.Year > y + 1) continue;
+                var must = m;
                 var lacking = new List<string>();
                 foreach (var p in G.S.Products)
                 {
@@ -284,44 +292,58 @@ namespace DeviceForge.Client.Screens
                 }
                 list.Add(new SoonItem
                 {
-                    Weeks = WeeksUntilYear(m.Year, wk), Pic = MustPic(m.Name), Title = MustWord(m.Name), Bad = lacking.Count > 0,
-                    Line = lacking.Count > 0 ? lacking[0] + " lacks it" : "Everyone will expect it",
-                    Why = "From January " + m.Year + " these buyers expect it. A phone without it loses 0.6 of its score, also one that is on sale already." + (lacking.Count > 0 ? " Missing on: " + string.Join(", ", lacking.ToArray()) + "." : ""),
+                    Weeks = WeeksUntilYear(m.Year, wk), Pic = SellMust.Pic(m), Title = SellMust.Word(m.Name), Bad = lacking.Count > 0,
+                    Line = lacking.Count > 0 ? lacking[0] + " lacks it" : "Shops expect it",
+                    Why = "From January " + m.Year + " these buyers expect " + SellMust.Say(m.Name, true) + ". A phone without it loses 0.6 of its score, also one that is on sale already." + (lacking.Count > 0 ? " Missing on: " + string.Join(", ", lacking.ToArray()) + "." : ""),
+                    Tap = () => SellMust.Open(Shell, must),
                 });
             }
-            // new parts that open for research within a year
-            foreach (var tr in Defs.Tracks)
-                foreach (var td in Defs.TiersOf(tr.Id))
-                    if (td.Year == y + 1)
-                        list.Add(new SoonItem
-                        {
-                            Weeks = WeeksUntilYear(td.Year, wk), Pic = ArtKeys.Tier(tr.Id, td.Tier), Title = ResearchModel.PlainName(tr.Id, td.Tier), Line = "New to research",
-                            Why = tr.Name + " step " + td.Tier + ", " + td.Name + ": " + td.Effect + ". Open to research from January " + td.Year + ". Rivals follow half a year to a year and a half later.",
-                        });
+            // what opens for research within a year: generations of the nine lines, and extras
+            foreach (int year in new[] { y, y + 1 })
+                foreach (var gd in Game.Dawning(year))
+                {
+                    if (gd.Week <= wk || gd.Week > wk + 52) continue;
+                    var line = gd.Line;
+                    list.Add(new SoonItem
+                    {
+                        Weeks = gd.Week - wk, Pic = gd.Picture, Title = SellUi.GenName(line, gd.Gen), Line = "New to invent",
+                        Why = Lines.Line(line).Name + ": " + gd.Name + ", " + gd.Number + (string.IsNullOrEmpty(gd.News) ? "" : ", " + gd.News) + ". It opens " + SuccessorFlow.Month(gd.Week) + ". The rivals follow half a year to a year and a half later.",
+                        Tap = () => SellUi.OpenLine(Shell, line),
+                    });
+                }
+            foreach (var x in Lines.Extras)
+                if (x.Week > wk && x.Week <= wk + 52)
+                    list.Add(new SoonItem { Weeks = x.Week - wk, Pic = x.Picture, Title = x.Name, Line = "New extra", Why = x.Name + ": " + x.Effect + ". It opens " + SuccessorFlow.Month(x.Week) + ".", Tap = () => SellUi.OpenExtras(Shell) });
             // the season
             if (woy < 40) list.Add(new SoonItem { Weeks = 40 - woy, Pic = "icons/stat_buyers", Title = "Holidays", Line = "Many more buyers", Why = "Weeks 40 to 50: 35% more buyers everywhere. Have boxes ready: they take about " + Defs.ContractLeadWeeks + " weeks." });
             else if (woy <= 50) list.Add(new SoonItem { Weeks = 0, Pic = "icons/stat_buyers", Title = "Holidays", Line = "Many more buyers", Why = "35% more buyers for " + SellUi.Weeks(51 - woy) + " more. Then it gets quiet until week 8." });
             if (woy > 50 || woy <= 8) list.Add(new SoonItem { Weeks = woy <= 8 ? 0 : 53 - woy, Pic = "icons/fx_nothing", Title = "Quiet weeks", Line = "Fewer buyers", Why = "Weeks 1 to 8 of a year: 15% fewer buyers everywhere." });
             list.Sort((a, b) => a.Weeks.CompareTo(b.Weeks));
 
-            var need = new List<string>();
-            foreach (var m in Rating.MustHaves) if (m.Bands[(int)band] && m.Year <= y) need.Add(m.Name);
+            var need = new List<Rating.MustHave>();
+            foreach (var m in Rating.MustHaves) if (m.Bands[(int)band] && m.Year <= y) need.Add(m);
+            var newest = Newest();
+            var bench = newest != null ? G.Evaluate(newest.Design) : null;
 
             var sb = new System.Text.StringBuilder().Append(_band);
             foreach (var x in list) sb.Append('|').Append(x.Weeks).Append(x.Title).Append(x.Bad).Append(x.Line);
-            sb.Append(need.Count);
+            sb.Append(need.Count).Append(newest != null ? newest.Name : "");
             string sig = sb.ToString();
             if (sig == _soonSig) return;
             _soonSig = sig;
-            FillSoon(_soon, list, need, false);
-            if (_soon2 != null) FillSoon(_soon2, list, need, true);
+            FillSoon(_soon, list, need, newest, bench, false);
+            if (_soon2 != null) FillSoon(_soon2, list, need, newest, bench, true);
         }
 
-        private void FillSoon(VisualElement host, List<SoonItem> list, List<string> need, bool under)
+        private void FillSoon(VisualElement host, List<SoonItem> list, List<Rating.MustHave> need, Product newest, BenchResult bench, bool under)
         {
             var t = Theme.T;
+            // the weeks count down while the player looks: stay where the row was swiped to
+            var before = host.Q<ScrollView>("soon-row");
+            float at = before != null && !_animate ? before.scrollOffset.x : 0;
             host.Clear();
-            var sc = new ScrollView(ScrollViewMode.Horizontal);
+            var sc = new ScrollView(ScrollViewMode.Horizontal) { name = "soon-row" };
+            if (at > 0) sc.RegisterCallback<GeometryChangedEvent>(_ => { if (at <= 0) return; sc.scrollOffset = new Vector2(at, 0); at = 0; });
             sc.AddToClassList("df-scroll");
             sc.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
             sc.style.flexShrink = 0;
@@ -333,7 +355,7 @@ namespace DeviceForge.Client.Screens
             var area = Shell.ContentSize;
             bool large = !under && Roomy;
             float w = Mathf.Clamp((area.x - 2 * t.Pad - 8) / Mathf.Max(1, list.Count), Layout.Compact ? 132 : 190, Layout.Compact ? 200 : 300);
-            float pic = Layout.Compact ? Mathf.Clamp(area.y - 224 - (need.Count > 0 ? 44 : 0), 64, 112) : large ? 160 : t.CardPic;
+            float pic = Layout.Compact ? Mathf.Clamp(area.y - 224 - (need.Count > 0 ? 54 : 0), 48, 112) : large ? 160 : t.CardPic;
             for (int i = 0; i < list.Count; i++)
             {
                 var x = list[i];
@@ -354,7 +376,8 @@ namespace DeviceForge.Client.Screens
                 line.Add(bar);
                 line.Add(Kit.Dot(x.Bad ? Theme.Red : Theme.Accent, 16));
                 c.Add(line);
-                var card = new Kit.PicCard(x.Pic, x.Title, x.Line, null, false, pic);
+                var card = new Kit.PicCard(x.Pic, x.Title, x.Line, x.Tap, false, pic);
+                card.name = "soon-" + i;
                 card.style.justifyContent = Justify.Center;
                 card.style.alignSelf = Align.Stretch;
                 card.style.flexGrow = 1;
@@ -366,21 +389,40 @@ namespace DeviceForge.Client.Screens
                     card.Add(bad);
                 }
                 string why = x.Why;
-                Kit.Tip(card, () => why);
+                if (x.Tap == null) Kit.Tip(card, () => why);
+                else
+                {
+                    // the card's own tap opens the drawer, so its story needs a place of its own
+                    var q = Kit.Why(why);
+                    q.style.position = Position.Absolute; q.style.left = 0; q.style.top = 0;
+                    card.Add(q);
+                }
                 c.Add(card);
                 row.Add(c);
                 if (_animate) Tween.SlideIn(c, 30, 0.3f, 0.05f * i);
             }
             if (need.Count == 0) return;
+            // what shops expect already, each with a tick or a cross for the player's newest phone; a tap leads to what is missing
             var now = HRow();
+            now.name = under ? "market-expects-under" : "market-expects";
             now.style.flexWrap = Wrap.Wrap;
             now.style.marginTop = t.Gap;
-            now.Add(Kit.Pic("icons/goal", t.StatPic));
-            var lab = Kit.Display("Needed now", Theme.Fs, Theme.Text, true);
+            now.Add(newest != null ? SellUi.Phone(newest.Design, 40) : (VisualElement)Kit.Pic("icons/goal", t.StatPic));
+            var lab = Kit.Display(newest != null ? newest.Name : "Needed now", Theme.Fs, Theme.Text, true);
             lab.style.marginLeft = 6; lab.style.marginRight = t.Gap;
             now.Add(lab);
-            foreach (var n in need) { var ch = Kit.Chip(MustPic(n), MustWord(n)); ch.style.marginRight = 6; now.Add(ch); }
-            Kit.Tip(now, () => "These buyers expect it already. Every one that is missing costs 0.6 of the score.");
+            for (int i = 0; i < need.Count; i++)
+            {
+                var m = need[i];
+                bool lacks = newest != null && !m.Met(newest.Design, bench);
+                var ch = newest != null ? SellMust.Chip(m, lacks) : Kit.Chip(SellMust.Pic(m), SellMust.Word(m.Name));
+                ch.name = "expect-" + i;
+                ch.style.minHeight = 44; ch.style.marginRight = 6; ch.style.marginBottom = 4;
+                ch.style.paddingLeft = ch.style.paddingRight = 8;
+                if (lacks) Kit.Click(ch, () => SellMust.Open(Shell, m));
+                else Kit.Tip(ch, () => "Shops expect " + SellMust.Say(m.Name, true) + " since " + m.Year + ". A phone without it loses 0.6 of its score.");
+                now.Add(ch);
+            }
             host.Add(now);
         }
     }
