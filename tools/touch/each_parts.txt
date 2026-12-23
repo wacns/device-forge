@@ -1,0 +1,14 @@
+# Every button of the part sheets alone.
+#time 900
+quiet
+prepare start 2007
+prepare points 3000
+prepare money 900
+clear 20
+each prepare draft; trypress bench-tab-specs; press specs-Memory|spec-Memory
+each prepare draft; trypress bench-tab-specs; press specs-Body|spec-Body
+each prepare draft; trypress bench-tab-specs; press specs-Chip|spec-Chip
+each prepare draft; trypress bench-tab-specs; press specs-Extras|spec-Extras
+each prepare draft; press bench-tab-body; trypress shape-open
+each prepare draft; press bench-tab-body; trypress bench-paint
+state

@@ -3,6 +3,14 @@
 Each `## vX.Y.Z` entry becomes the notes of that release (tools/release_notes.py). Add the entry for
 the version in `VERSION` before running `python tools/release.py`.
 
+## v0.3.1
+
+A small repair.
+
+- Fixed: a tap could be lost when a new week began while your finger was on the button, for example on
+  "Ask more" in a deal. The week now waits a moment for your finger.
+- Fixed: "Show Pip's cards again" in Settings looked as if it did nothing. The button now says "Done".
+
 ## v0.3.0
 
 The big one: a real team, real upgrades and phones up to today.

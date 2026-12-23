@@ -1,0 +1,12 @@
+# A company with nothing yet.
+#time 900
+quiet
+prepare start 2000
+prepare points 3000
+prepare money 900
+clear 20
+each press rail-Home
+each press rail-Offers
+each press rail-Products
+each press rail-Bench
+state

@@ -572,6 +572,7 @@ namespace DeviceForge.Client
                     break;
                 }
                 case "swipes": yield return SwipeLists(); break;
+                case "each": yield return Each(line.Substring(line.IndexOf("each", StringComparison.Ordinal) + 5)); break;   // see TouchDriver.Each.cs
                 case "steppers": yield return Steppers(); break;
                 case "switches": yield return Switches(); break;
                 case "sweep": Sweep(); break;
@@ -621,6 +622,14 @@ namespace DeviceForge.Client
                     yield return Wait(8);
                     Fail("the game did not close");
                     break;
+                case "quitby":   // presses the button that saves and closes the game; the next start goes on here
+                    File.WriteAllText(File_("resume.txt"), (_line + 1).ToString());
+                    yield return TapOn(a[1]);
+                    SaveCover();
+                    yield return Wait(8);
+                    Fail("the game did not close by " + a[1]);
+                    break;
+                case "weekpress": yield return WeekPress(a[1], a[2]); break;   // see TouchDriver.Each.cs
                 case "remember": File.WriteAllText(File_("remember.txt"), Remembered()); break;
                 case "same": { string was = File.Exists(File_("remember.txt")) ? File.ReadAllText(File_("remember.txt")) : "", now = Remembered(); Check(was == now, "as it was: " + was + (was == now ? "" : ", now " + now)); break; }
                 case "clear": yield return ClearStage(num(1, 20)); break;

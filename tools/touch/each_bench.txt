@@ -1,0 +1,12 @@
+# Every button of the bench alone, each time from the same company.
+#time 900
+quiet
+prepare start 2007
+prepare points 3000
+prepare money 900
+clear 20
+each prepare draft; press bench-tab-body
+each prepare draft
+each prepare broken; trypress bench-tab-check
+each prepare draft; press bench-more
+state

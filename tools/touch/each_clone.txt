@@ -1,0 +1,13 @@
+# A copy of the player's phone, the expo and the research drawers.
+#time 900
+quiet
+prepare start 2007
+prepare money 900
+prepare points 3000
+clear 20
+each prepare clone; press clone-specs
+each prepare clone
+each prepare expo
+each press rail-Research
+each press rail-Research; trypress research-map|map-open
+state

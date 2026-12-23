@@ -7,6 +7,7 @@ screen and that no player touched; one with a line in reasons.txt is listed apar
 """
 import argparse
 import pathlib
+import re
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -22,6 +23,16 @@ def reasons(path):
     return out
 
 
+NEWS = re.compile(r"^\? .*@ #(sheet|modal-overlay)/.*(VisualElement/){3}VisualElement$|^\? .*#wire-strip$")
+
+
+def kind(name):
+    """Every news line is the same kind of row, and so is every countdown on Home."""
+    if name.startswith("timer-"):
+        return "timer-*"
+    return "news-row" if NEWS.match(name) else name
+
+
 def collect(logs, prefix):
     seen = {}
     runs = 0
@@ -33,6 +44,7 @@ def collect(logs, prefix):
                 parts = line.split("\t")
                 if len(parts) < 4 or not parts[1].isdigit() or not parts[2].isdigit():
                     continue
+                parts[0] = kind(parts[0])
                 e = seen.setdefault(parts[0], {"seen": 0, "touched": 0, "where": parts[3], "by": set()})
                 e["seen"] += int(parts[1])
                 e["touched"] += int(parts[2])

@@ -1,0 +1,14 @@
+# A person's sheet, a talent to pick, and the money pages.
+#time 900
+quiet
+prepare start 2016
+prepare money 900
+clear 20
+each prepare talent
+each prepare person
+each prepare person 1
+each press rail-Company
+each press rail-Finance
+each prepare person; trypress tab-1
+each prepare person; trypress tab-2
+state

@@ -1079,6 +1079,7 @@ namespace DeviceForge.Client.App
                     var row = new VisualElement();
                     row.AddToClassList("df-row");
                     row.style.minHeight = Theme.T.RowH;
+                    row.name = "news-row";
                     var pic = Kit.PicTile(Words.TickerPicture(item), 40, item.Kind == 1 ? Theme.OwnerColor(item.Rival, 0) : item.Kind == 2 ? ArtKeys.Extras : item.Kind == 3 ? ArtKeys.RadioC : (Color?)null);
                     pic.style.marginRight = 12;
                     row.Add(pic);

@@ -89,7 +89,7 @@ namespace DeviceForge.Client
                         if (Lesson.StepId != step) continue;
                     }
                 }
-                if (s.On == LessonPlace.Card) { tries++; yield return TapOn("name-ok"); continue; }
+                if (s.On == LessonPlace.Card) { tries++; if (tries == 1) yield return PressIt("name-color-3"); yield return TapOn("name-ok"); continue; }
                 if (s.Targets == null || s.Clock == LessonClock.Runs || step == "done") continue;
                 if (Lesson.Hits.Count == 0)
                 {

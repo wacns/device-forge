@@ -1,0 +1,19 @@
+# A new week begins while a finger holds a button: the press counts on every screen.
+#time 700
+quiet
+prepare start 2007
+prepare money 900
+clear 20
+prepare offer
+prepare clock 6
+weekpress Offers deal-ask
+weekpress Home home-phone
+weekpress Home desk-1
+weekpress Products product-price
+weekpress Products card-more
+weekpress Bench bench-more
+weekpress Bench bench-tab-body|bench-build
+weekpress Market market-chart
+weekpress Company company-why
+weekpress Finance money-tab-flow
+state

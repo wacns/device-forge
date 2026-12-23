@@ -352,7 +352,12 @@ namespace DeviceForge.Client.App
                     if (StartPractice != null && !Session.InPractice)
                         c.Add(SettingRow("people/pip_wave", "Play the lesson again", Named("lesson-again", Kit.Button("Play", () => { shell.CloseAll(); StartPractice(shell); }))));
                     if (ResetIntros != null)
-                        c.Add(SettingRow("people/pip_think", "Show Pip's cards again", Named("cards-again", Kit.Button("Show", () => { ResetIntros(); shell.Toast("Pip's cards are back", Theme.Lime, "people/pip_think"); }))));
+                    {
+                        Button again = null;
+                        // on a phone a message waits until the sheet is closed, so the button itself answers
+                        again = Kit.Button("Show", () => { ResetIntros(); again.text = "Done"; again.SetEnabled(false); });
+                        c.Add(SettingRow("people/pip_think", "Show Pip's cards again", Named("cards-again", again)));
+                    }
                     c.Add(Diagnostics.VersionLine(shell));
                     return c;
                 };

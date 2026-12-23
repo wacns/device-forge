@@ -1,0 +1,14 @@
+# Home with a card, a phone being built, a batch on its way, and the menu.
+#time 900
+quiet
+prepare start 2007
+prepare points 3000
+prepare money 900
+clear 20
+each prepare building
+each prepare batch
+each prepare card JobOffer
+each prepare card JobOffer; press rail-Offers
+each press topbar-menu; press menu-settings; trytap text:Sound
+each press topbar-menu; press menu-settings; trytap text:Pause
+state

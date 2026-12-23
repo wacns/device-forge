@@ -1,0 +1,19 @@
+# The sheets behind the menu, the boot chime, and Save and quit.
+#time 900
+quiet
+prepare start 2007
+prepare points 3000
+prepare money 900
+clear 20
+each press topbar-menu; press menu-save
+each press topbar-menu; press menu-settings; trytap text:Sound; press chime-change
+each press topbar-menu
+each press topbar-menu; press menu-settings
+each press topbar-menu; trypress menu-load
+each press topbar-menu; trypress menu-story
+each press topbar-menu; trypress menu-new-company; trypress start-2000
+clear 10
+press topbar-menu
+quitby text:Save_and_quit
+expect title=True
+state

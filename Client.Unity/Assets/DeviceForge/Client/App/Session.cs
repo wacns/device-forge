@@ -106,12 +106,20 @@ namespace DeviceForge.Client.App
         /// <summary>True while the clock must wait: a sheet or a dialog covers the game (a phone sheet hides the date and pause).</summary>
         public static Func<bool> Hold;
 
+        /// <summary>Off only in a test that shows what happens without it.</summary>
+        public static bool WaitsForFinger = true;
+        private static float _heldBack;
+
         /// <summary>Called every frame by GameApp with unscaled delta time.</summary>
         public static void Update(float dt)
         {
+            if (!Finger.IsDown) _heldBack = 0;
             if (G == null || Speed == 0 || G.S.Bankrupt || (Hold != null && Hold())) return;
             _acc += Mathf.Min(dt, 0.25f);   // a long frame (resume from background, a hitch) never fast-forwards weeks
             float spw = SecondsPerWeek[Mathf.Clamp(Speed, 0, 4)];
+            // A new week builds the screens anew, and the button under a pressing finger would be gone before it is let go: the
+            // week waits for the finger, but not for long, so a thumb that rests on the glass does not stop the game.
+            if (_acc >= spw && WaitsForFinger && Finger.IsDown && _heldBack < 1.5f) { _heldBack += dt; _acc = spw; return; }
             int guard = 0;
             while (_acc >= spw && Speed > 0 && guard++ < 8 && !(Hold != null && Hold()))
             {

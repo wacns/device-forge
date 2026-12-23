@@ -1,0 +1,19 @@
+# An old company: weak phones, small steps, and the end of the first chapter.
+#time 900
+quiet
+prepare start 2000
+prepare year 2002
+clear 20
+each prepare review old
+each prepare review old; trypress tab-1
+each prepare review old; trypress tab-2
+each prepare review; trypress tab-1
+each prepare drawer Chip
+each prepare drawer Screen
+each prepare drawer Battery
+prepare year 2003
+clear 20
+each prepare ending 0; wait 7
+each prepare refine Chip
+each prepare nopoints; prepare refine Chip
+state

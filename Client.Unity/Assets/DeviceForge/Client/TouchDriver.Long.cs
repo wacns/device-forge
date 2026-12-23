@@ -69,7 +69,7 @@ namespace DeviceForge.Client
                     Prepared("a calendar " + a[2] + " times as fast");
                     break;
                 }
-                default: Fail("unknown: " + string.Join(" ", a)); break;
+                default: if (!Situation(a[1], a.Length > 2 ? a[2] : null)) Fail("unknown or not possible now: " + string.Join(" ", a)); break;
             }
             yield return Wait(0.6f);
         }
@@ -379,6 +379,7 @@ namespace DeviceForge.Client
         {
             var u = BestBig(Session.G);
             yield return Go(ScreenId.Research);
+            yield return ClearStage(20);   // a first-time card may come up with the screen, over its buttons
             yield return PressIt("spec-" + u.Line); yield return Wait(0.6f);
             yield return PressIt("big-start"); yield return Wait(0.6f);
             yield return PressIt("res-start"); yield return Wait(0.6f);

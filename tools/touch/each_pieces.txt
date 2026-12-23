@@ -1,0 +1,12 @@
+# The year show and the end of the last chapter.
+#time 900
+quiet
+prepare start 2016
+prepare year 2018
+clear 20
+each prepare yearend; wait 4
+each prepare yearend; wait 3; press year-next; wait 3
+each prepare ending 5; wait 7
+each prepare ending 1; wait 7
+each press rail-Finance; press finance-table; press table-period-2
+state

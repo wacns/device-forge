@@ -1,0 +1,13 @@
+# The phones, their reviews and their sheets, a year on.
+#time 900
+quiet
+prepare start 2007
+prepare points 3000
+prepare money 900
+prepare year 2008
+clear 20
+each press rail-Products
+each prepare review
+each press rail-Products; press card-more
+each press rail-Products; press card-more; press more-selloff
+state

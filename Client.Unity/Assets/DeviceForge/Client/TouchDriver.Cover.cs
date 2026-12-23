@@ -42,6 +42,7 @@ namespace DeviceForge.Client
             }
             if (n.StartsWith("start-", StringComparison.Ordinal)) return n;   // each door into the story counts by itself
             if (n.StartsWith("slot-", StringComparison.Ordinal)) return "slot-*";
+            if (n.StartsWith("timer-", StringComparison.Ordinal)) return "timer-*";
             int dash = n.LastIndexOf('-');
             if (dash > 0 && LineNames.Contains(n.Substring(dash + 1))) return n.Substring(0, dash) + "-<line>";
             string s = Number.Replace(n, "-*");

@@ -1,0 +1,10 @@
+# A bulk order on the table, asked about, and taken.
+#time 900
+quiet
+prepare start 2007
+prepare money 900
+clear 20
+each prepare offer short; press deal-accept
+each prepare offer; trypress deal-ask
+each prepare offer short; press deal-accept; wait 2
+state

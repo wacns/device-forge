@@ -3,6 +3,9 @@
 quiet
 lesson clean to=build_it
 press lesson-skip
+press lesson-stay
+wait 0.6
+press lesson-skip
 press lesson-go
 wait 1
 clear 20
