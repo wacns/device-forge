@@ -120,6 +120,26 @@ A wait of 8 weeks is 0.8 minutes running and 2.3 to 2.8 played; the slow bot's 1
   Finger key already does its job, and it needs the Front camera as well.
 - Nobody upgrades the first battery: Lithium comes at once.
 
+### Second look at the rules (after the tables above)
+
+Bugs and holes found by reading, and by random taps on whole companies (`FuzzTests`, `RepairTests`). The numbers above were measured before these changes; 60 seeds of nine bots
+afterwards give the same passes and misses, except All-Ideas: 9 weeks in nine games of ten to 2026 (12% of games over 8), where 400 seeds had given 8 (8%).
+
+| Was | Now |
+|---|---|
+| A Night Owl's week was promised and shown in the talent list, but no phone was ever ready sooner | The week counts |
+| Cheap rival phones could carry memory, storage or software four and more generations old (24 MB in 2020) | No part is more than two generations behind what its maker can use. Rival ratings moved by at most 0.06 |
+| Investors came again and again, over 100% of the company | They own 60% together at most |
+| Their money counted as a deal, so "Sales" on the Money page could read $0 | A line of its own: not a sale and not a profit |
+| Planning a launch twice paid for the event twice | Only the difference is paid or given back |
+| Stopping a phone called off boxes that a signed bulk order waited for | Those boxes still come |
+| Five people waited for a talent, and an event card came, in the first week of a start in 2016 | One waits; no card for eight weeks |
+| Companies from old saves that had played past 2007 never met Corvane or Zhurav | They arrive with the first week |
+| A cheaper sister of a phone in sell-off could be planned below $0 | $19 at least |
+
+Left as it is: the Supply badge works at the moment an order is placed and is paid by the week, so moving it round before each order saves a few hundred dollars a week. A matched
+job offer adds a fifth to the pay each time it comes. Both are far too small to matter.
+
 ### Talents that did little
 
 | Talent | Before | Now | Worth now, about |

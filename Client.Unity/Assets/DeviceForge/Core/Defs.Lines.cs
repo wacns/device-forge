@@ -60,8 +60,25 @@ namespace DeviceForge.Core
 
         private static LineDef L(LineId id, string name, Skill skill, double weight, double k, int gens, string strong, string lean)
         {
-            return new LineDef { Id = id, Name = name, Icon = "icons/line_" + name.ToLowerInvariant(), Skill = skill, Weight = weight, CashK = k, Gens = gens, StrongerText = strong, LeanerText = lean };
+            return new LineDef { Id = id, Name = name, Icon = IconOf(id), Skill = skill, Weight = weight, CashK = k, Gens = gens, StrongerText = strong, LeanerText = lean };
         }
+
+        /// <summary>The small sign of a line: five of them are the signs of the old tracks.</summary>
+        private static string IconOf(LineId id)
+        {
+            switch (id)
+            {
+                case LineId.Chip: return "research/track_silicon";
+                case LineId.Screen: return "research/track_display";
+                case LineId.Battery: return "research/track_cells";
+                case LineId.Network: return "research/track_radio";
+                case LineId.Body: return "research/track_assembly";
+                default: return "icons/line_" + id.ToString().ToLowerInvariant();
+            }
+        }
+
+        // the drawn pictures of the extras, by id
+        private static readonly string[] ExtraKeys = { "torch", "music", "loud", "card", "flash", "way", "front", "finger", "pay", "seal", "air", "face", "big", "sky", "magnet" };
 
         private static readonly GenDef[] Table =
         {
@@ -195,7 +212,7 @@ namespace DeviceForge.Core
 
         private static ExtraDef X(int id, PartKind kind, string name, int year, int month, double cost, int cells, EdgeRule edge, double draw = 0, bool touchOnly = false, double share = 0.05)
         {
-            return new ExtraDef { Id = id, Kind = kind, Name = name, Picture = "parts/extra_" + name.ToLowerInvariant().Replace(' ', '_'), Effect = "Features +" + Math.Round(share * 100) + "%", Year = year, Month = month, Cost = cost, Draw = draw, FeatureShare = share, Cells = cells, Edge = edge, TouchOnly = touchOnly };
+            return new ExtraDef { Id = id, Kind = kind, Name = name, Picture = "parts/extra_" + ExtraKeys[id - 1], Effect = "Features +" + Math.Round(share * 100) + "%", Year = year, Month = month, Cost = cost, Draw = draw, FeatureShare = share, Cells = cells, Edge = edge, TouchOnly = touchOnly };
         }
 
         public static LineDef Line(LineId line) { return All[(int)line]; }

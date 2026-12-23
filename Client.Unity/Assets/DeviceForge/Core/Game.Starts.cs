@@ -61,6 +61,7 @@ namespace DeviceForge.Core
             var due = TalentsWaiting();
             for (int i = 1; i < due.Count; i++) due[i].Talent2 = TalentChoices(due[i].Id)[0];
             S.People.NextDoor = S.CandidatesRefresh = S.Week + 4;
+            S.LastDilemmaWeek = S.Week;                     // time to look round before the first event card
 
             // what shops had a year ago, each with one Stronger
             int then = S.Week - StartLag;

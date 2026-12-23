@@ -58,7 +58,7 @@ namespace DeviceForge.Core.Tests
             return s;
         }
 
-        private static Game Reload(Game g, bool zeros) { return Game.FromState(LikeUnity(JsonSerializer.Serialize(g.S, CoreFeatureTests.JsonFields), zeros)); }
+        internal static Game Reload(Game g, bool zeros) { return Game.FromState(LikeUnity(JsonSerializer.Serialize(g.S, CoreFeatureTests.JsonFields), zeros)); }
 
         private static string Text(string name, [CallerFilePath] string here = "")
         {
@@ -326,6 +326,74 @@ namespace DeviceForge.Core.Tests
             int most = 0;
             for (int w = 0; w < 52; w++) { g.Tick(); most = Math.Max(most, g.Events.Count(x => x.Kind == EventKind.TalentDue)); foreach (var p in g.TalentsWaiting()) g.PickTalent(p.Id, g.TalentChoices(p.Id)[0]); }
             Assert.True(most <= 1, most + " in one week");
+        }
+
+        // ------------------------------------------------------------ what the screens lean on
+
+        [Fact]
+        public void EveryPictureOfALineAnExtraAndAPersonIsDrawn()
+        {
+            string root = Path.Combine(Here(), "..", "..", "Client.Unity", "Assets", "DeviceForge"), art = Directory.GetDirectories(root, "DFArt", SearchOption.AllDirectories).Single();
+            var keys = Lines.All.Select(l => l.Icon).Concat(Lines.Extras.Select(x => x.Picture)).Concat(Defs.Cast.Select(c => c.Face)).Concat(Defs.Talents.Select(t => t.Icon));
+            for (int i = 0; i < Lines.Count; i++) for (int g = 1; g <= Lines.All[i].Gens; g++) keys = keys.Append(Lines.Gen((LineId)i, g).Picture);
+            var missing = keys.Distinct().Where(k => !File.Exists(Path.Combine(art, k + ".png"))).ToList();
+            Assert.True(missing.Count == 0, string.Join(", ", missing));
+        }
+
+        private static string Here([CallerFilePath] string here = "") { return Path.GetDirectoryName(here); }
+
+        [Fact]
+        public void EveryCardCanBePutOnTheTableAndEveryChoiceTaken()
+        {
+            string e;
+            foreach (DilemmaType t in Enum.GetValues(typeof(DilemmaType)))
+                for (int choice = 0; choice < 4; choice++)
+                {
+                    var g = Game.NewGame(new NewGameOptions { Seed = 4, Tutorial = false, StartYear = 2016 });
+                    g.Tick();
+                    Assert.Empty(g.S.Dilemmas);                       // no card in the first weeks
+                    var phone = g.S.Products.Last(p => p.Owner < 0);
+                    g.OrderBatch(phone.Id, 5000, false, out e);
+                    Assert.NotNull(g.StartPrototype(g.S.Designs.Last(d => !d.Locked).Id, out e));
+                    ulong dice = g.S.RngState;
+                    Assert.True(g.OpenCard(t), t.ToString()); Assert.False(g.OpenCard(t)); Assert.Equal(dice, g.S.RngState);
+                    var d0 = g.S.Dilemmas.Single();
+                    Assert.False(string.IsNullOrWhiteSpace(d0.Text));
+                    var options = g.DilemmaOptions(d0);
+                    if (choice >= options.Count) continue;
+                    Assert.Equal(options[choice].Available, g.ChooseDilemma(d0.Id, choice));
+                    g.Tick();
+                }
+            Assert.False(Game.NewGame(3).OpenCard(DilemmaType.RadioJingle));
+        }
+
+        [Fact]
+        public void NobodySellsAPhoneWithPartsFromAnotherAge()
+        {
+            foreach (int year in new[] { 2007, 2016 })
+            {
+                var g = Game.NewGame(new NewGameOptions { Seed = 9, Tutorial = false, StartYear = year });
+                for (int w = 0; w < 200; w++) { g.S.Cash = 1e8; g.Tick(); if (g.EraEndDue) g.AnswerEraEnd(true); }
+                foreach (var p in g.S.Products.Where(x => x.Owner >= 0 && x.CreatedWeek > g.S.Week - 190))
+                {
+                    var r = Defs.Rivals[p.Owner];
+                    for (int i = 0; i < Lines.Count; i++)
+                    {
+                        if (Game.UsedGen(p.Design, (LineId)i) == 0) continue;
+                        int can = Lines.Frontier((LineId)i, p.CreatedWeek - (int)(Math.Max(r.LagYears, r.ScreenLagYears) * 2 * 52));   // more than their slowest years
+                        Assert.True(p.Design.Gen((LineId)i) >= can - 2, p.Name + " " + (LineId)i);
+                    }
+                }
+            }
+        }
+
+        [Fact]
+        public void TheCompanyGoesOnLongAfterTheLastChapter()
+        {
+            var g = Game.NewGame(new NewGameOptions { Seed = 4, Tutorial = false, StartYear = 2016 });
+            for (int w = 0; w < 30 * 52; w++) { g.S.Cash = 1e9; g.Tick(); if (g.EraEndDue) g.AnswerEraEnd(true); }
+            Assert.Equal(2046, g.Year); Assert.Equal(EraEndState.KeptPlaying, g.S.EraEnd);
+            Assert.NotEmpty(g.SpecSheet(g.S.Designs[0], null)); Assert.NotNull(g.NextGoal()); Assert.NotNull(g.TypicalPhone(Band.Value));
         }
     }
 }

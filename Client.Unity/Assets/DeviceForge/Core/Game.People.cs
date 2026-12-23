@@ -496,6 +496,13 @@ namespace DeviceForge.Core
             else p.Back = left.Id;
         }
 
+        /// <summary>Who would take over the breakthrough this person is alone on when they go to rest or to school; null when nobody has to or can.</summary>
+        private Person Cover(Person p)
+        {
+            var pr = p.Here && p.Job == (int)Job.Breakthrough ? ProjectNo(p.Target) : null;
+            return pr == null || pr.People.Count != 1 ? null : Suggested(pr, p.Id);
+        }
+
         private Person Suggested(Project pr, int notId)
         {
             foreach (int id in SuggestTeam((LineId)pr.Line, 99)) if (id != notId) { var p = PersonById(id); if (p.Job == (int)Job.Ideas) return p; }
@@ -555,6 +562,11 @@ namespace DeviceForge.Core
             string err;
             Person q;
             if (p.Here && !Free(personId, out q, out err)) { v.RpAfter = v.RpBefore; v.WeeksBefore = v.WeeksAfter = HeldWeeks(p); v.Line = err; return v; }
+            if (job == Job.Rest || job == Job.Course)
+            {
+                var stand = Cover(p);   // somebody leaves their desk for it
+                if (stand != null) v.RpAfter -= IdeasPerWeek(stand);
+            }
             switch (job)
             {
                 case Job.Ideas:

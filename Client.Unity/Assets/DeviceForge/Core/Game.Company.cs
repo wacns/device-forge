@@ -71,11 +71,13 @@ namespace DeviceForge.Core
             Emit(EventKind.FacilityUnlocked, "You can move into a " + next.Name + ": " + next.People + " desks beside yours, " + next.Projects + " breakthroughs and " + next.Phones + " phones at once.");
         }
 
+        /// <summary>The highest lab level this building has room for.</summary>
+        public int LabCap { get { return 2 * S.Facility + 2; } }
+
         public bool BuyLabLevel(out string error)
         {
             error = null;
-            int cap = 2 * S.Facility + 2;
-            if (S.LabLevel >= cap) { error = "Lab is at its cap for this facility"; return false; }
+            if (S.LabLevel >= LabCap) { error = "Lab is at its cap for this facility"; return false; }
             double c = Defs.LabCost(S.LabLevel);
             if (!CanSpend(c)) { error = "Costs " + Money(c); return false; }
             S.Cash -= c; S.Week0.Facilities += c;

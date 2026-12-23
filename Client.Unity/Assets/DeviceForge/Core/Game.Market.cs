@@ -26,7 +26,7 @@ namespace DeviceForge.Core
                 if (d.Gen(line) - 1 >= least) SetGen(d, line, d.Gen(line) - 1, out error);
             }
             d.Parts.RemoveAll(x => Bench.PartRule((PartKind)x.Kind, d) != null);   // a second chip the older memory cannot have
-            d.PlannedPrice = Math.Round(p.Price * 0.7 / 10) * 10 - 1;
+            d.PlannedPrice = Math.Max(19, Math.Round(p.Price * 0.7 / 10) * 10 - 1);   // never a gift, however low the first one was cut
             return d;
         }
 

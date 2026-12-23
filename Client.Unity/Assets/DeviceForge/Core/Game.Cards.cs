@@ -110,7 +110,7 @@ namespace DeviceForge.Core
             add(DilemmaType.TakeBack, top.Id, 1);
             add(DilemmaType.BadChargers, top.Id, weeksOn >= 8 ? 1 : 0);
 
-            add(DilemmaType.PictureCraze, top.Id, top.Design.CameraTier > 0 ? 1 : 0);
+            add(DilemmaType.PictureCraze, top.Id, UsedGen(top.Design, LineId.Camera) > 0 ? 1 : 0);   // on the board, not only invented
             add(DilemmaType.QuietTrain, top.Id, 1);
             add(DilemmaType.AppKid, top.Id, top.Design.SoftwareTier >= 6 ? 1 : 0);
             add(DilemmaType.FlatBattery, top.Id, woy >= 20 && woy <= 38 ? 2 : 0);
@@ -190,6 +190,22 @@ namespace DeviceForge.Core
             S.Dilemmas.Add(d);
             S.LastDilemmaWeek = S.Week;
             Emit(EventKind.DilemmaNew, d.Text, productId, d.Id);
+        }
+
+        /// <summary>
+        /// For the test finger only: puts one kind of card on the table now, about the best seller, so that every choice of every card can
+        /// be touched. False when it makes no sense in this company or a card is waiting. Rolls none of the game's dice.
+        /// </summary>
+        public bool OpenCard(DilemmaType t)
+        {
+            if (S.Dilemmas.Count > 0 || (int)t < 0 || (int)t > (int)DilemmaType.RepairDay) return false;
+            var p = Seller();
+            if (t == DilemmaType.CrunchRequest) p = S.Products.Find(x => x.Owner < 0 && x.Stage == (int)ProductStage.Prototyping);
+            else if (t == DilemmaType.PartsJam) p = S.Products.Find(x => x.Owner < 0 && x.Stage == (int)ProductStage.OnSale && x.Batches.Count > 0);
+            else if (t == DilemmaType.PictureCraze && p != null && UsedGen(p.Design, LineId.Camera) == 0) p = null;
+            if (t == DilemmaType.JobOffer ? Wanted(0) == null : p == null) return false;
+            Spawn(t, t == DilemmaType.JobOffer ? -1 : p.Id);
+            return true;
         }
 
         private string CardText(Dilemma d, Product p)

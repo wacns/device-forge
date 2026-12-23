@@ -60,7 +60,7 @@ namespace DeviceForge.Core
             S.Week0.Clear();
             if (S.RevenueWeeks.Count > 52) S.RevenueWeeks.RemoveAt(0);
             S.CashHistory.Add(S.Cash);
-            if (S.CashHistory.Count > 520) S.CashHistory.RemoveAt(0);
+            if (S.CashHistory.Count > CashWeeksKept) S.CashHistory.RemoveAt(0);
 
             if (BelowFloor && !GentleStart)
             {
@@ -89,6 +89,9 @@ namespace DeviceForge.Core
                 if (S.Cash > 0) S.Flags &= ~FlagOverdraftWarned;
             }
         }
+
+        /// <summary>Weeks of cash kept for the chart: the whole story, 2000 to 2026, and some free play.</summary>
+        public const int CashWeeksKept = 30 * Defs.WeeksPerYear;
 
         public const int FlagOverdraftWarned = 1 << 1;
 

@@ -52,6 +52,9 @@ namespace DeviceForge.Core
             return least;
         }
 
+        /// <summary>However cheap a phone is, no part of it is more than two generations behind what its maker can use.</summary>
+        private static int Oldest(DraftTech t, LineId line) { return Math.Max(1, t.Gen[(int)line] - 2); }
+
         private static void Use(Design d, DraftTech t, LineId line, int gen)
         {
             switch (line)
@@ -78,7 +81,7 @@ namespace DeviceForge.Core
             {
                 // the cheaper the phone, the older its parts may be
                 int back = band == Band.Value ? rng.Int(0, 4) : band == Band.Mainstream ? Math.Min(rng.Int(0, 3), rng.Int(0, 3)) : Math.Min(rng.Int(0, 2), rng.Int(0, 2));
-                best = Math.Max(1, Math.Max(best - back, Math.Min(best, LeastGen(line, band, year, d.Input))));
+                best = Math.Max(Oldest(t, line), Math.Max(best - back, Math.Min(best, LeastGen(line, band, year, d.Input))));
             }
             Use(d, t, line, best);
         }
@@ -188,7 +191,7 @@ namespace DeviceForge.Core
                         d.Parts.Add(new Placement { Kind = (int)PartKind.Camera });
                         g = t.Gen[(int)line];
                     }
-                    if (tc.Year < OldPartsFrom || g < LeastGen(line, band, tc.Year, d.Input) || g > t.Gen[(int)line]) return null;
+                    if (tc.Year < OldPartsFrom || g < Math.Max(Oldest(t, line), LeastGen(line, band, tc.Year, d.Input)) || g > t.Gen[(int)line]) return null;
                     Use(d, t, line, g);
                     d.Parts.RemoveAll(p => Bench.PartRule((PartKind)p.Kind, d) != null);
                     break;
