@@ -17,7 +17,8 @@ namespace DeviceForge.Client
         {
             yield return ClearStage(12);
             bool phone = Look("speed-cycle", false) != null;
-            for (int i = 0; i < 3; i++)
+            int tried = 0;
+            for (int i = 0; i < 8 && tried < 3; i++)
             {
                 Session.SetSpeed(0);
                 yield return ClearStage(12);
@@ -25,6 +26,8 @@ namespace DeviceForge.Client
                 int week = Session.G.S.Week;
                 Session.SetSpeed(1);
                 yield return Wait(Session.SecondsPerWeek[1] * 0.9f);
+                if (GameApp.I.Shell.ModalOpen) { Log("speedup: a card came up, once more"); continue; }
+                tried++;
                 Check(Session.G.S.Week == week, "speedup: the slow week still runs, " + (Session.G.S.Week - week) + " weeks gone");
                 if (phone) { yield return PressIt("speed-cycle"); yield return PressIt("speed-cycle"); }
                 else yield return PressIt("speed-3");
@@ -34,6 +37,7 @@ namespace DeviceForge.Client
                 Check(gone <= 1, "speedup: " + gone + " weeks within a moment of going faster");
                 Session.SetSpeed(0);
             }
+            Check(tried == 3, "speedup: tried " + tried + " times");
         }
 
         /// <summary>The cheer over the screen: a finger reaches what lies under every part of it.</summary>
@@ -78,8 +82,9 @@ namespace DeviceForge.Client
             for (float y = size.height - 12; y > size.height * 0.3f && free == Vector2.zero; y -= 14)
                 for (float x = size.width - 12; x > size.width * 0.15f; x -= 14)
                 {
-                    bool hit = false;
-                    for (var e = Panel.Pick(new Vector2(x, y)); e != null; e = e.hierarchy.parent) hit |= LayoutAudit.IsHit(e);
+                    var there = Panel.Pick(new Vector2(x, y));
+                    bool hit = there == null;   // where nothing at all is, the game hears no touch
+                    for (var e = there; e != null; e = e.hierarchy.parent) hit |= LayoutAudit.IsHit(e);
                     if (!hit) { free = new Vector2(x, y); break; }
                 }
             Check(free != Vector2.zero, "thumb: a free place at " + free);

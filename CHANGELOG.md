@@ -3,6 +3,15 @@
 Each `## vX.Y.Z` entry becomes the notes of that release (tools/release_notes.py). Add the entry for
 the version in `VERSION` before running `python tools/release.py`.
 
+## v0.3.2
+
+Four small repairs.
+
+- Fixed: going faster late in a week could make several weeks pass at once. Now the week simply ends sooner.
+- Fixed: "First sale!" and the points and coins that fly by no longer block the buttons under them.
+- Fixed: the switch "Pip's tips" shows at once that the tips are on again after "Show Pip's cards again".
+- Fixed: with a thumb resting on the screen, a tap with another finger could still be lost when a new week began.
+
 ## v0.3.1
 
 A small repair.
