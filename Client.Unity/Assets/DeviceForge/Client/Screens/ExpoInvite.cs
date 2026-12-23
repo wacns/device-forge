@@ -42,10 +42,19 @@ namespace DeviceForge.Client.Screens
 
         private static void Build(Shell shell, Game g)
         {
-            var t = Theme.T;
             VisualElement sheet = null;
             int choice = g.CanSpend(g.ExpoStandCost(0)) ? 1 : 0;
             var col = Kit.Col(0);
+            Action fill = () => Fill(shell, g, col, () => sheet, () => choice, v => choice = v);
+            fill();
+            sheet = shell.OpenSheet("Pocket Expo " + g.Year, col, 860);
+            shell.OnResize(sheet, fill);
+        }
+
+        private static void Fill(Shell shell, Game g, VisualElement col, Func<VisualElement> sheet, Func<int> choice, Action<int> choose)
+        {
+            var t = Theme.T;
+            col.Clear();
             int deadline = DeadlineWeek(g);
 
             if (!Layout.Compact)
@@ -69,7 +78,7 @@ namespace DeviceForge.Client.Screens
                 c = new Kit.PicCard(ArtKeys.Expo(i), Names[i], null, () =>
                 {
                     if (!afford) { Sfx.Error(); Tween.Shake(c, 4, 0.25f); shell.Toast("Not enough money", Theme.Red, "icons/cash"); return; }
-                    choice = idx;
+                    choose(idx);
                     refresh();
                 }, false, Layout.Compact ? 104 : 150);
                 c.name = "expo-" + i;
@@ -120,7 +129,7 @@ namespace DeviceForge.Client.Screens
             fuse.Set(deadline - 3, deadline, g.S.Week);
             fuse.style.marginRight = t.Gap;
             foot.Add(fuse);
-            var go = Kit.ActionButton("Book it", "icons/state_ok", () => Commit(shell, sheet, choice), Kit.BtnKind.Primary, "$0");
+            var go = Kit.ActionButton("Book it", "icons/state_ok", () => Commit(shell, sheet(), choice()), Kit.BtnKind.Primary, "$0");
             go.name = "expo-go";
             go.style.flexShrink = 0;
             foot.Add(go);
@@ -128,11 +137,10 @@ namespace DeviceForge.Client.Screens
 
             refresh = () =>
             {
-                for (int i = 0; i < cards.Count; i++) cards[i].Selected = i == choice;
-                Kit.SetAction(go, choice == 0 ? "Stay home" : "Book it", choice == 0 ? "" : Game.Money(g.ExpoStandCost(choice - 1)));
+                for (int i = 0; i < cards.Count; i++) cards[i].Selected = i == choice();
+                Kit.SetAction(go, choice() == 0 ? "Stay home" : "Book it", choice() == 0 ? "" : Game.Money(g.ExpoStandCost(choice() - 1)));
             };
             refresh();
-            sheet = shell.OpenSheet("Pocket Expo " + g.Year, col, 860);
         }
 
         private static VisualElement Race(Game g)

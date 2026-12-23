@@ -121,52 +121,64 @@ namespace DeviceForge.Client.Screens
             if (d == null) { shell.Toast("Already settled", Theme.TextDim, "icons/state_ok"); return; }
             var def = Cards.Of((DilemmaType)d.Type);
             var options = g.DilemmaOptions(d);
+            var body = new VisualElement();
+            VisualElement card = null;
+            CardOutcome came = null;             // what the choice led to, once it is made
+            Action fill = () =>
+            {
+                body.Clear();
+                VisualElement right, art;
+                body.Add(Halves(ArtKeys.Choice(def.Picture), d.Text, out right, out art));
+                if (came != null) ShowOutcome(shell, card, right, came.Text, PoseOf(came), came.Effects);
+                else
+                {
+                    var fuse = new FusePill(Layout.Compact ? 80 : 120, () => "Answer by " + Game.DateString(d.Deadline) + ". No answer means " + Unanswered(Session.G, d) + ".");
+                    fuse.Set(d.CreatedWeek, d.Deadline, g.S.Week);
+                    fuse.style.position = Position.Absolute;
+                    fuse.style.left = 8; fuse.style.top = 8;
+                    fuse.name = "card-fuse";
+                    art.Add(fuse);
+                    var p = g.ProductById(d.ProductId);
+                    string more = Context(g, d, p);
+                    if (more.Length > 0)
+                    {
+                        var why = Kit.Why(() => more);
+                        why.name = "card-why";
+                        why.style.position = Position.Absolute;
+                        why.style.right = 4; why.style.top = 6;
+                        art.Add(why);
+                    }
+
+                    // whom a job offer is about: the face of the person, large, over the scene
+                    var wanted = d.Type == (int)DilemmaType.JobOffer ? g.OfferedTo(d) : null;
+                    if (wanted != null)
+                    {
+                        var face = Kit.Portrait(Lab.Desk.FaceOf(wanted), Layout.Compact ? 84 : 128, Theme.Amber, "icons/skill_" + Game.BestSkill(wanted).ToString().ToLowerInvariant());
+                        face.name = "card-person";
+                        face.style.position = Position.Absolute;
+                        face.style.left = 10; face.style.top = 50;
+                        art.Add(face);
+                    }
+
+                    var tiles = new List<Choice>();
+                    for (int i = 0; i < options.Count; i++)
+                    {
+                        int idx = i;
+                        var tile = new Choice((DilemmaType)d.Type, options[i], i);
+                        tile.Decide = () => { if (Choose(shell, card, right, dilemmaId, idx)) came = g.LastCardOutcome; };
+                        tile.Tapped = () => { foreach (var o in tiles) o.Select(o == tile); };
+                        tiles.Add(tile);
+                        right.Add(tile);
+                        Tween.SlideIn(tile, 24, 0.3f, 0.12f + 0.06f * i);
+                    }
+                }
+            };
             using (Theme.Use(World.Deals))
             {
-                VisualElement right, art, card = null;
-                var body = Halves(ArtKeys.Choice(def.Picture), d.Text, out right, out art);
-
-                var fuse = new FusePill(Layout.Compact ? 80 : 120, () => "Answer by " + Game.DateString(d.Deadline) + ". No answer means " + Unanswered(Session.G, d) + ".");
-                fuse.Set(d.CreatedWeek, d.Deadline, g.S.Week);
-                fuse.style.position = Position.Absolute;
-                fuse.style.left = 8; fuse.style.top = 8;
-                fuse.name = "card-fuse";
-                art.Add(fuse);
-                var p = g.ProductById(d.ProductId);
-                string more = Context(g, d, p);
-                if (more.Length > 0)
-                {
-                    var why = Kit.Why(() => more);
-                    why.name = "card-why";
-                    why.style.position = Position.Absolute;
-                    why.style.right = 4; why.style.top = 6;
-                    art.Add(why);
-                }
-
-                // whom a job offer is about: the face of the person, large, over the scene
-                var wanted = d.Type == (int)DilemmaType.JobOffer ? g.OfferedTo(d) : null;
-                if (wanted != null)
-                {
-                    var face = Kit.Portrait(Lab.Desk.FaceOf(wanted), Layout.Compact ? 84 : 128, Theme.Amber, "icons/skill_" + Game.BestSkill(wanted).ToString().ToLowerInvariant());
-                    face.name = "card-person";
-                    face.style.position = Position.Absolute;
-                    face.style.left = 10; face.style.top = 50;
-                    art.Add(face);
-                }
-
-                var tiles = new List<Choice>();
-                for (int i = 0; i < options.Count; i++)
-                {
-                    int idx = i;
-                    var tile = new Choice((DilemmaType)d.Type, options[i], i);
-                    tile.Decide = () => Choose(shell, card, right, dilemmaId, idx);
-                    tile.Tapped = () => { foreach (var o in tiles) o.Select(o == tile); };
-                    tiles.Add(tile);
-                    right.Add(tile);
-                    Tween.SlideIn(tile, 24, 0.3f, 0.12f + 0.06f * i);
-                }
+                fill();
                 card = shell.OpenSheet(def.Title, body, Width);
             }
+            shell.OnResize(card, fill);
             Sfx.Whoosh();
         }
 
@@ -267,25 +279,28 @@ namespace DeviceForge.Client.Screens
 
         // ---------------------------------------------------------------- what came of it
 
-        private static void Choose(Shell shell, VisualElement card, VisualElement right, int id, int option)
+        private static bool Choose(Shell shell, VisualElement card, VisualElement right, int id, int option)
         {
             var g = Session.G;
-            if (Find(g, id) == null) { shell.CloseModal(card); shell.Toast("Too late, it is settled", Theme.TextDim, "icons/stat_time"); return; }
+            if (Find(g, id) == null) { shell.CloseModal(card); shell.Toast("Too late, it is settled", Theme.TextDim, "icons/stat_time"); return false; }
             if (!g.ChooseDilemma(id, option))
             {
                 Sfx.Error();
                 shell.Toast("Not enough money", Theme.Red, "icons/cash");
-                return;
+                return false;
             }
             Sfx.Stamp();
             var r = g.LastCardOutcome;
             // answered: no more time running
             card?.Q("card-fuse")?.RemoveFromHierarchy();
             card?.Q("card-why")?.RemoveFromHierarchy();
-            using (Theme.Use(World.Deals)) ShowOutcome(shell, card, right, r.Text, r.Neutral ? "pip_think" : r.Good ? "pip_cheer" : "pip_worried", r.Effects);
+            using (Theme.Use(World.Deals)) ShowOutcome(shell, card, right, r.Text, PoseOf(r), r.Effects);
             if (r.Good && !r.Neutral) Reward.Confetti(24, 1f);
             Session.Changed();
+            return true;
         }
+
+        private static string PoseOf(CardOutcome r) { return r.Neutral ? "pip_think" : r.Good ? "pip_cheer" : "pip_worried"; }
 
         private static void ShowOutcome(Shell shell, VisualElement card, VisualElement right, string text, string pose, List<CardEffect> effects)
         {

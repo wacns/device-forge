@@ -97,19 +97,15 @@ namespace DeviceForge.Client.Screens
             var p = g.ProductById(productId);
             if (p == null) return;
             int left = Math.Max(0, g.DropWeek(productId) - g.S.Week);
-            VisualElement card = null;
-            using (Theme.Use(World.Deals))
+            Show(shell, "Shops give up", "scenes/ev_dropped", "Nobody asks for the " + p.Name + " any more.", (right, close) =>
             {
-                VisualElement right;
-                var body = Page("scenes/ev_dropped", "Nobody asks for the " + p.Name + " any more.", out right);
                 float s = Layout.Compact ? 110 : 170;
                 right.Add(ProductThumb.Make(p.Design, s, s));
                 var time = new Kit.StatPill("icons/stat_time", HomeCards.Weeks(left), null, true, -1, Theme.FsBig);
                 time.SetColor(Theme.Red);
                 right.Add(time);
-                Buttons(right, "Next phone", "icons/nav_bench", () => { shell.CloseModal(card); SuccessorFlow.Start(productId); }, "OK", () => shell.CloseModal(card));
-                card = shell.OpenSheet("Shops give up", body, 860);
-            }
+                Buttons(right, "Next phone", "icons/nav_bench", () => { close(); SuccessorFlow.Start(productId); }, close);
+            });
             Sfx.Whoosh();
         }
 
@@ -119,22 +115,38 @@ namespace DeviceForge.Client.Screens
         {
             var def = Defs.Rivals[rival];
             string who = Bosses[Mathf.Clamp(rival, 0, Bosses.Length - 1)];
-            VisualElement card = null;
-            using (Theme.Use(World.Deals))
+            string scene = Defs.Chapters[Mathf.Clamp(Session.G.Chapter - 1, 0, Defs.Chapters.Length - 1)].Picture;
+            Show(shell, "A new rival: " + def.Name, scene, "\u201C" + def.Personality + ".\u201D", (right, close) =>
             {
-                VisualElement right;
-                string scene = Defs.Chapters[Mathf.Clamp(Session.G.Chapter - 1, 0, Defs.Chapters.Length - 1)].Picture;
-                var body = Page(scene, "\u201C" + def.Personality + ".\u201D", out right);
                 var face = Kit.Portrait("people/boss_" + who, Layout.Compact ? 128 : 200, Theme.Amber, "people/emblem_" + who);
                 right.Add(face);
                 Tween.PopIn(face, 0.4f);
                 var phone = Kit.Pic("parts/phone_" + who, Layout.Compact ? 64 : 96);
                 phone.style.marginTop = 6;
                 right.Add(phone);
-                Buttons(right, "Market", "icons/nav_market", () => { shell.CloseModal(card); shell.Show(ScreenId.Market); }, "OK", () => shell.CloseModal(card));
-                card = shell.OpenSheet("A new rival: " + def.Name, body, 860);
-            }
+                Buttons(right, "Market", "icons/nav_market", () => { close(); shell.Show(ScreenId.Market); }, close);
+            });
             Sfx.Fanfare();
+        }
+
+        /// <summary>Opens a page as a sheet; more fills the column beside the scene and gets the action that closes it.</summary>
+        private static void Show(Shell shell, string title, string scene, string line, Action<VisualElement, Action> more)
+        {
+            VisualElement card = null;
+            var body = new VisualElement();
+            Action fill = () =>
+            {
+                body.Clear();
+                VisualElement right;
+                body.Add(Page(scene, line, out right));
+                more(right, () => shell.CloseModal(card));
+            };
+            using (Theme.Use(World.Deals))
+            {
+                fill();
+                card = shell.OpenSheet(title, body, 860);
+            }
+            shell.OnResize(card, fill);
         }
 
         /// <summary>A scene with one line on it, and a column beside it for the rest.</summary>
@@ -155,13 +167,13 @@ namespace DeviceForge.Client.Screens
             return two;
         }
 
-        private static void Buttons(VisualElement host, string go, string picture, Action onGo, string ok, Action onOk)
+        private static void Buttons(VisualElement host, string go, string picture, Action onGo, Action onOk)
         {
             var row = Kit.Row(0);
             row.style.marginTop = Theme.T.Gap; row.style.flexWrap = Wrap.Wrap; row.style.justifyContent = Justify.Center;
             var a = Kit.ActionButton(go, picture, onGo, Kit.BtnKind.Primary);
             a.name = "news-go";
-            var b = Kit.Button(ok, onOk);
+            var b = Kit.Button("OK", onOk);
             b.name = "news-ok";
             b.style.marginLeft = 8;
             row.Add(a); row.Add(b);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using DeviceForge.Client.App;
 using DeviceForge.Client.Screens;
+using DeviceForge.Client.SetPieces;
 using DeviceForge.Client.Tutorial;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
@@ -321,6 +322,7 @@ namespace DeviceForge.Client.Lab
         private readonly List<Picture> _stickers = new List<Picture>();
         private readonly List<VisualElement> _protos = new List<VisualElement>();   // phones being built
         private Picture _box;
+        private VisualElement _photo;
 
         private void SyncThings(Game g)
         {
@@ -345,7 +347,7 @@ namespace DeviceForge.Client.Lab
             if (sig == _thingSig || _ph < 10) return;
             _thingSig = sig;
             _things.Clear(); _shelf.Clear(); _stickers.Clear();
-            _protos.Clear(); _box = null;
+            _protos.Clear(); _box = null; _photo = null;
 
             foreach (var key in stick)
             {
@@ -361,6 +363,15 @@ namespace DeviceForge.Client.Lab
                 e.style.opacity = g.OnSale(p) ? 1f : 0.7f;
                 _things.Add(e); _shelf.Add(e);
             }
+            // the test photo of the newest phone with a camera hangs under the shelf, at its left end
+            for (int i = shipped.Count - 1; i >= 0 && _photo == null; i--)
+                if (TestPhoto.Has(shipped[i]))
+                {
+                    _photo = TestPhoto.Of(g, shipped[i], Mathf.Round(_ph * 0.125f));
+                    _photo.style.position = Position.Absolute;
+                    _photo.style.rotate = new Rotate(new Angle(-3));
+                    _things.Add(_photo);
+                }
             for (int i = 0; i < cups; i++)
             {
                 var c = Kit.Pic(i == 0 ? "icons/trophy_device" : "icons/trophy_value", Mathf.Round(h * 0.6f));
@@ -412,6 +423,7 @@ namespace DeviceForge.Client.Lab
             float gap = _shelf.Count > 1 ? Mathf.Min(w * 1.12f, (right - left - w) / (_shelf.Count - 1)) : 0;
             for (int i = 0; i < _shelf.Count; i++) Stand(_shelf[i], left + w / 2 + gap * i, Y(plan.ShelfL.y), _shelf[i] is Picture ? 0.05f : ThumbFoot);
             for (int i = 0; i < _protos.Count; i++) Stand(_protos[i], X(plan.Bench.x) - i * _ph * 0.1f, Y(plan.Bench.y) + _ph * 0.03f, ThumbFoot);
+            if (_photo != null) { _photo.style.left = left; _photo.style.top = Y(plan.ShelfL.y) + _ph * 0.035f; }
             if (_box != null) Stand(_box, X(plan.Box.x), Y(plan.Box.y), 0);
             for (int i = 0; i < _stickers.Count; i++)
             {
