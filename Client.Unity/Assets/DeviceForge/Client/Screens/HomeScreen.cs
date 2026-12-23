@@ -32,6 +32,12 @@ namespace DeviceForge.Client.Screens
         /// </summary>
         internal static bool Strip { get; private set; }
 
+        // the points of the weeks that passed too fast to show one by one
+        private readonly Dictionary<int, double> _points = new Dictionary<int, double>();
+        private int _weeks;
+        private float _flown = -10;
+        private Game _of;
+
         private bool WantsStrip()
         {
             var c = Shell.ContentSize;
@@ -62,7 +68,7 @@ namespace DeviceForge.Client.Screens
             root.Add(left);
             _room = null; _drawn = null;
             VisualElement view;
-            if (Art.Has(ArtKeys.Room(G != null ? G.S.Facility : 1))) view = _room = new LabRoom(Shell);
+            if (Art.Has(LabRoom.RoomKey(G != null ? G.S.Facility : 1))) view = _room = new LabRoom(Shell);
             else view = _drawn = new LabView(Shell);
             view.style.position = Position.Absolute;
             view.style.left = view.style.right = view.style.top = view.style.bottom = 0;
@@ -140,12 +146,48 @@ namespace DeviceForge.Client.Screens
             _cards.Refresh(g);
         }
 
+        /// <summary>
+        /// Every week a violet drop with its number rises from each head that had ideas and flies to the total in the top bar
+        /// (docs/DEPTH.md 2.3). At 3x speed four weeks go together, and weeks shorter than a flight are saved up.
+        /// </summary>
+        private void FlyPoints()
+        {
+            if (_weeks == 0 || _room == null || Root == null || Root.panel == null) return;
+            if (_weeks < (Session.Speed == 3 ? 4 : 1) || Time.unscaledTime - _flown < 0.55f) return;
+            _flown = Time.unscaledTime;
+            if (Shell.DropsFly)
+            {
+                var drops = new List<KeyValuePair<VisualElement, double>>();
+                foreach (var kv in _points)
+                {
+                    var head = kv.Key >= 0 ? _room.HeadOf(kv.Key) : _room.Board;   // from the company: a launch, a card, a refund
+                    if (head != null && kv.Value >= 0.05) drops.Add(new KeyValuePair<VisualElement, double>(head, kv.Value));
+                }
+                Reward.Drops(drops, Shell.RpTarget);
+            }
+            _points.Clear();
+            _weeks = 0;
+        }
+
         public override void OnWeek(List<GameEvent> events)
         {
             var g = G;
+            if (!ReferenceEquals(g, _of)) { _of = g; _points.Clear(); _weeks = 0; }
             if (g == null || _room == null || Root == null || Root.panel == null || Shell.Current != ScreenId.Home) return;
+            foreach (var d in Shell.TakeDrops())
+            {
+                double have;
+                _points.TryGetValue(d.Person, out have);
+                _points[d.Person] = have + d.Amount;
+            }
+            _weeks++;
+            if (Session.Speed == 4) { _points.Clear(); _weeks = 0; }   // skipped weeks are only counted
+            FlyPoints();
             foreach (var e in events)
                 if (e.Kind == EventKind.PrototypeReady || e.Kind == EventKind.Launched || e.Kind == EventKind.ResearchDone) { _room.Cheer(); break; }
+            if (!Shell.ModalOpen && !Lesson.Active)
+                foreach (var e in events)
+                    if (e.Kind == EventKind.PersonLevelUp) { string t = e.Text; int at = t.IndexOf(": ", StringComparison.Ordinal); _room.LevelUp(g.PersonById(e.Id), at > 0 ? t.Substring(at + 2) : t); }
             // the week's sales fly from the shelf to the purse, at the speeds where one can see it
             double sold = 0;
             foreach (var p in g.S.Products) if (p.Owner < 0 && g.OnSale(p) && p.Weekly.Count > 0) sold += p.Weekly[p.Weekly.Count - 1];

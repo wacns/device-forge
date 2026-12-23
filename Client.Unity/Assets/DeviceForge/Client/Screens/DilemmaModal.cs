@@ -34,6 +34,14 @@ namespace DeviceForge.Client.Screens
             };
         }
 
+        /// <summary>What happens when nobody answers, in the words of that choice.</summary>
+        public static string Unanswered(Game g, Dilemma d)
+        {
+            var options = g != null ? g.DilemmaOptions(d) : null;
+            int i = options != null && options.Count > 0 ? g.DefaultOption(d) : -1;
+            return i >= 0 && i < options.Count ? "\u201C" + options[i].Short + "\u201D" : "nothing";
+        }
+
         public static string TitleOf(Dilemma d) { return Cards.Of((DilemmaType)d.Type).Title; }
 
         private static Dilemma Find(Game g, int id)
@@ -57,11 +65,23 @@ namespace DeviceForge.Client.Screens
             { "reissue", "icons/stat_sales" }, { "recycle", "icons/act_restock" }, { "reuse", "icons/nav_bench" }, { "swap", "icons/act_restock" }, { "warn", "icons/state_warn" },
         };
 
+        // the same word means another thing on these cards
+        private static readonly Dictionary<string, string> Special = new Dictionary<string, string>
+        {
+            { "OldSlow:promise", "parts/software_t5" }, { "OldSlow:recycle", "parts/cells_t4" }, { "FlatBattery:gift", "icons/axis_stamina" }, { "RepairDay:gift", "icons/stat_delivery" },
+            { "QuietTrain:warn", "research/market_posters" }, { "PictureCraze:newspaper", "research/market_billboards" }, { "AppKid:game", "parts/software_t4" }, { "BentPhone:open", "icons/nav_research" },
+            { "HomeYear:truck", "scenes/desk_empty" }, { "HomeYear:skip", "icons/nav_home" }, { "JobOffer:raise", "icons/cash" }, { "JobOffer:teach", "icons/job_course" }, { "JobOffer:handshake", "people/seat_empty" },
+        };
+
+        /// <summary>The picture of an effect.</summary>
+        private static string EffectPic(EffectKind k) { return k == EffectKind.Pay ? "icons/stat_cost" : k == EffectKind.Leaves ? "people/seat_empty" : ArtKeys.Effect(k); }
+
         /// <summary>The picture of a choice; one that is not in the list shows its first effect.</summary>
-        private static string PictureOf(Game.DilemmaOption o)
+        private static string PictureOf(DilemmaType type, Game.DilemmaOption o)
         {
             string key = o.Picture ?? "", p;
             if (key.StartsWith("opt_", StringComparison.Ordinal)) key = key.Substring(4);
+            if (Special.TryGetValue(type + ":" + key, out p)) return p;
             return Pictures.TryGetValue(key, out p) ? p : ArtKeys.Option(o);
         }
 
@@ -106,7 +126,7 @@ namespace DeviceForge.Client.Screens
                 VisualElement right, art, card = null;
                 var body = Halves(ArtKeys.Choice(def.Picture), d.Text, out right, out art);
 
-                var fuse = new FusePill(Layout.Compact ? 80 : 120, () => "Answer by " + Game.DateString(d.Deadline) + ". No answer means \u201C" + options[options.Count - 1].Short + "\u201D.");
+                var fuse = new FusePill(Layout.Compact ? 80 : 120, () => "Answer by " + Game.DateString(d.Deadline) + ". No answer means " + Unanswered(Session.G, d) + ".");
                 fuse.Set(d.CreatedWeek, d.Deadline, g.S.Week);
                 fuse.style.position = Position.Absolute;
                 fuse.style.left = 8; fuse.style.top = 8;
@@ -123,11 +143,22 @@ namespace DeviceForge.Client.Screens
                     art.Add(why);
                 }
 
+                // whom a job offer is about: the face of the person, large, over the scene
+                var wanted = d.Type == (int)DilemmaType.JobOffer ? g.OfferedTo(d) : null;
+                if (wanted != null)
+                {
+                    var face = Kit.Portrait(Lab.Desk.FaceOf(wanted), Layout.Compact ? 84 : 128, Theme.Amber, "icons/skill_" + Game.BestSkill(wanted).ToString().ToLowerInvariant());
+                    face.name = "card-person";
+                    face.style.position = Position.Absolute;
+                    face.style.left = 10; face.style.top = 50;
+                    art.Add(face);
+                }
+
                 var tiles = new List<Choice>();
                 for (int i = 0; i < options.Count; i++)
                 {
                     int idx = i;
-                    var tile = new Choice(options[i], i);
+                    var tile = new Choice((DilemmaType)d.Type, options[i], i);
                     tile.Decide = () => Choose(shell, card, right, dilemmaId, idx);
                     tile.Tapped = () => { foreach (var o in tiles) o.Select(o == tile); };
                     tiles.Add(tile);
@@ -146,7 +177,7 @@ namespace DeviceForge.Client.Screens
             private readonly Game.DilemmaOption _o;
             private readonly VisualElement _more;
 
-            public Choice(Game.DilemmaOption o, int index)
+            public Choice(DilemmaType type, Game.DilemmaOption o, int index)
             {
                 _o = o;
                 name = "card-choice-" + index;
@@ -158,7 +189,7 @@ namespace DeviceForge.Client.Screens
                 style.flexShrink = 0;
                 var row = Kit.Row(0);
                 row.pickingMode = PickingMode.Ignore;
-                var tile = Kit.PicTile(PictureOf(o), Theme.T.TilePic);
+                var tile = Kit.PicTile(PictureOf(type, o), Theme.T.TilePic);
                 row.Add(tile);
                 var col = new VisualElement { pickingMode = PickingMode.Ignore };
                 col.style.flexGrow = 1; col.style.flexShrink = 1; col.style.minWidth = 0; col.style.marginLeft = 10;
@@ -213,7 +244,7 @@ namespace DeviceForge.Client.Screens
         private static bool Nothing(List<CardEffect> effects)
         {
             if (effects == null || effects.Count == 0) return true;
-            foreach (var e in effects) if (ArtKeys.Effect(e.Kind) != "icons/fx_nothing") return false;
+            foreach (var e in effects) if (e.Kind != EffectKind.Nothing) return false;
             return true;
         }
 
@@ -283,7 +314,7 @@ namespace DeviceForge.Client.Screens
                 for (int i = 0; i < effects.Count; i++)
                 {
                     var e = effects[i];
-                    var chip = new Kit.StatPill(ArtKeys.Effect(e.Kind), e.Text ?? "", null, true, Layout.Compact ? 34 : 44, Theme.FsBig);
+                    var chip = new Kit.StatPill(EffectPic(e.Kind), e.Text ?? "", null, true, Layout.Compact ? 34 : 44, Theme.FsBig);
                     chip.SetColor(e.Good ? Theme.Lime : Theme.Red);
                     chip.style.marginLeft = chip.style.marginRight = 4; chip.style.marginBottom = 6;
                     row.Add(chip);

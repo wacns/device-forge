@@ -38,7 +38,7 @@ namespace DeviceForge.Client.Screens
             // money
             if (g.BelowFloor)
             {
-                int left = Math.Max(0, Defs.InsolvencyWeeks - s.WeeksBelowFloor);
+                int left = WeeksToRescue(g);
                 list.Add(new HomeStep { Id = "floor", Picture = "icons/nav_money", Short = "Help!", Urgent = true, Priority = 100, Screen = ScreenId.Finance, Icon = IconKind.Warn, Color = Theme.Red,
                     Text = "Cash is below the overdraft floor (" + Game.Money(g.OverdraftFloor) + "). " + Plural(left, "week") + " before the creditors take the lab.",
                     Tip = "Raise cash: cut a price to clear stock, take a loan or an investor's offer, or pause research. Burn is about " + Game.Money(s.ExpenseAvg) + " a week." });
@@ -50,10 +50,10 @@ namespace DeviceForge.Client.Screens
                     Tip = "The floor is " + Game.Money(g.OverdraftFloor) + ". Eight weeks below it and the company is bankrupt." });
             }
 
-            if ((s.Flags & Game.FlagMiniPickDue) != 0)
+            if (g.MiniPickDue)
             {
                 list.Add(new HomeStep { Id = "minipick", Picture = "research/assembly_t2", Short = "Shrink", Priority = 80, Screen = ScreenId.Research, Icon = IconKind.Research, Color = Theme.Teal,
-                    Text = "Assembly research is done: pick one part to make smaller.",
+                    Text = "The new body has room to spare: pick one part to make smaller.",
                     Action = sh => { if (Flows.OpenMiniPick != null) Flows.OpenMiniPick(sh); else sh.Show(ScreenId.Research); } });
             }
 
@@ -110,12 +110,32 @@ namespace DeviceForge.Client.Screens
                     Tip = "Prototyping pays for tooling now and takes a few weeks. Then you price it, order a batch and launch." });
             }
 
-            // research
-            int idle = 0;
-            foreach (var b in s.Bays) if (b.Track < 0) idle++;
-            if (idle > 0)
-                list.Add(new HomeStep { Id = "idle" + idle, Picture = "research/bay_idle", Short = "Free desk", Priority = 55, Screen = ScreenId.Research, Icon = IconKind.Research, Color = Theme.Teal,
-                    Text = (idle == 1 ? "A desk is free" : idle + " desks are free") + ". Pick something to invent." });
+            // the points: something to invent while nobody does, else the best thing they buy today
+            var idea = Affordable(g);
+            if (idea != null)
+                list.Add(new HomeStep { Id = "idea" + idea.Key, Picture = idea.Picture, Short = idea.Big ? "Invent!" : "Upgrade", Priority = idea.Big ? 55 : 42, Screen = ScreenId.Research, Icon = IconKind.Research, Color = Theme.Teal,
+                    Text = (idea.Big ? "You can start a breakthrough: " : "Your points buy ") + idea.Title + ".",
+                    Action = sh => { if (idea.Extra >= 0) Lab.LabLinks.Extras(sh); else Lab.LabLinks.Line(sh, idea.Line); } });
+
+            // shops lose patience with a phone
+            foreach (var p in s.Products)
+            {
+                if (p.Owner >= 0) continue;
+                int drop = g.DropWeek(p.Id);
+                if (drop < 0) continue;
+                int pid = p.Id;
+                list.Add(new HomeStep { Id = "drop" + pid, Picture = "icons/state_soldout", Short = "Last weeks", Priority = 52, Screen = ScreenId.Products, Icon = IconKind.Warn, Color = Theme.Warn,
+                    Text = "Shops stop selling the " + p.Name + " in " + Plural(Math.Max(0, drop - s.Week), "week") + ". Make it cheaper, or follow it with a better one.",
+                    Action = sh => { Session.SelectedProductId = pid; if (Flows.OpenProduct != null) Flows.OpenProduct(sh, pid); else sh.Show(ScreenId.Products); } });
+            }
+
+            // people at the door, and a desk for one of them
+            string whyNot;
+            var door = g.AtTheDoor();
+            if (door.Count > 0 && g.CanHire(out whyNot))
+                list.Add(new HomeStep { Id = "door" + door[0].Id, Picture = door[0].Face, Short = door.Count == 1 ? "Knock!" : door.Count + " people", Priority = 38, Screen = ScreenId.Company, Icon = IconKind.Company, Color = Theme.Lime,
+                    Text = Plural(door.Count, "person", "people") + " would like to work with you.",
+                    Action = Lab.LabLinks.Door });
 
             // offers and the Expo
             int offers = g.OpenOffers();
@@ -137,8 +157,8 @@ namespace DeviceForge.Client.Screens
             {
                 var next = Defs.Facilities[s.Facility];
                 list.Add(new HomeStep { Id = "facility", Picture = ArtKeys.Facility(next.Tier), Short = "Move house", Priority = 40, Screen = ScreenId.Company, Icon = IconKind.Home, Color = Theme.Lime,
-                    Text = "You can move into the " + next.Name + " (" + Game.Money(next.Cost) + "): " + next.Bays + " research " + (next.Bays == 1 ? "desk" : "desks") + ", room for " + next.StaffCap + ".",
-                    Tip = "Upkeep is " + Game.Money(next.WeeklyCost) + " a week. Expo booth launches unlock there." });
+                    Text = "You can move into the " + next.Name + " (" + Game.Money(next.Cost) + "): " + next.People + " desks, " + Plural(next.Projects, "breakthrough") + " at once.",
+                    Tip = "It costs " + Game.Money(next.WeeklyCost) + " a week. More helpers there make every idea worth more.", Action = Lab.LabLinks.Building });
             }
 
             // the best seller is ageing and nothing follows it (one line at most; g.SuccessorDue is a pure query)
@@ -174,17 +194,31 @@ namespace DeviceForge.Client.Screens
             else sh.Show(ScreenId.Products);
         }
 
-        /// <summary>Weeks left on a desk at this week's rate (shares by priority, at most a third of the tier a week). 99: no progress.</summary>
-        internal static int Eta(Game g, Bay bay)
+        /// <summary>Weeks until the creditors close a company that stays below the lowest allowed cash.</summary>
+        public static int WeeksToRescue(Game g)
         {
-            var td = Defs.Tier((TrackId)bay.Track, bay.Tier);
-            if (td == null) return 0;
-            double[] w = { 0.2, 0.3, 0.5 };
-            double sum = 0;
-            foreach (var b in g.S.Bays) if (b.Track >= 0) sum += w[Mathf.Clamp(b.Priority, 0, 2)];
-            double rate = Math.Min(td.Rp / 3.0, g.RpPerWeek() * w[Mathf.Clamp(bay.Priority, 0, 2)] / Math.Max(0.01, sum));
-            if (rate <= 0.01) return 99;
-            return (int)Math.Ceiling(Math.Max(0, td.Rp - bay.RpDone) / rate);
+            int start = g.S.InsolvencyStart >= 0 ? g.S.InsolvencyStart : g.S.Week;
+            return Math.Max(0, Defs.InsolvencyWeeks - (g.S.Week - start));
+        }
+
+        private static Game _ideaOf;
+        private static string _ideaSig;
+        private static Upgrade _idea;
+
+        /// <summary>
+        /// What to buy with the points now, or null: a breakthrough while a place for one is free, else a small upgrade. Worked
+        /// out again only when the week, the points or the work changed, because it evaluates the whole board.
+        /// </summary>
+        private static Upgrade Affordable(Game g)
+        {
+            string sig = g.S.Week + "|" + g.Rp.ToString("0.0") + "|" + g.S.Tech.Projects.Count + "|" + g.S.Designs.Count + "|" + (int)(g.S.Cash / 1000);
+            if (ReferenceEquals(g, _ideaOf) && sig == _ideaSig) return _idea;
+            _ideaOf = g; _ideaSig = sig; _idea = null;
+            var all = g.ExtraOffers(null);
+            foreach (var line in (LineId[])Enum.GetValues(typeof(LineId))) all.AddRange(g.Upgrades(line, null));
+            foreach (var u in all)
+                if (u.CanBuy && (_idea == null || u.Big && !_idea.Big || u.Big == _idea.Big && u.Rp < _idea.Rp)) _idea = u;
+            return _idea;
         }
 
         internal static string Weeks(int n) { return n + " wk"; }

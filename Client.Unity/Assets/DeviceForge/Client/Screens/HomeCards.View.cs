@@ -153,7 +153,7 @@ namespace DeviceForge.Client.Screens
                 {
                     var n = Session.G;
                     return n.BelowFloor
-                        ? "You are under the lowest amount the bank allows (" + Game.Money(n.OverdraftFloor) + "). " + HomeCards.Plural(Math.Max(0, Defs.InsolvencyWeeks - n.S.WeeksBelowFloor), "week") + " left to get out of it: sell stock or borrow."
+                        ? "You are under the lowest amount the bank allows (" + Game.Money(n.OverdraftFloor) + "). " + HomeCards.Plural(HomeCards.WeeksToRescue(n), "week") + " left to get out of it: sell stock or borrow."
                         : "The bank lends you this for " + (Defs.OverdraftRate * 100).ToString("0") + "% a year, down to " + Game.Money(n.OverdraftFloor) + ". Sell stock or borrow.";
                 });
                 host.Add(c);
@@ -164,7 +164,7 @@ namespace DeviceForge.Client.Screens
                 var def = Cards.Of((DilemmaType)d.Type);
                 var c = Scene(host, "home-card", ArtKeys.Choice(def.Picture), def.Title, () => DilemmaModal.Open(Shell, card.Id), "icons/stat_time",
                     gg => HomeCards.Weeks(Math.Max(0, card.Deadline + 1 - gg.S.Week)), gg => card.Deadline <= gg.S.Week);
-                Kit.Tip(c, () => card.Text + " Answer by " + Game.DateString(card.Deadline) + ", or the last choice happens by itself.");
+                Kit.Tip(c, () => card.Text + " Answer by " + Game.DateString(card.Deadline) + ", or this happens by itself: " + DilemmaModal.Unanswered(Session.G, card) + ".");
                 host.Add(c);
             }
             if (g.S.ExpoInviteOpen)
@@ -479,7 +479,7 @@ namespace DeviceForge.Client.Screens
             {
                 var q = p;
                 float s = Theme.T.TilePic;
-                var b = new VisualElement { name = "home-other" };
+                var b = new VisualElement { name = "home-other-" + p.Id };
                 b.style.width = b.style.height = s;
                 b.style.marginRight = 6; b.style.marginBottom = 4;
                 b.style.backgroundColor = Theme.W.Card;
@@ -522,13 +522,21 @@ namespace DeviceForge.Client.Screens
                     l.Add(new Item { Key = "b" + pid + "_" + b.ArrivalWeek + "_" + b.Units, Picture = "icons/stat_delivery", Left = b.ArrivalWeek - s.Week,
                         Tip = Game.Units(b.Units) + " " + p.Name + " arrive " + Game.DateString(b.ArrivalWeek) + ". " + Game.Money(b.Remaining) + " is due then.", Open = open });
             }
-            foreach (var b in s.Bays)
+            foreach (var pr in s.Tech.Projects)
             {
-                if (b.Track < 0) continue;
-                var td = Defs.Tier((TrackId)b.Track, b.Tier);
-                if (td == null || td.Rp <= 0) continue;
-                l.Add(new Item { Key = "r" + b.Track + "_" + b.Tier, Picture = ArtKeys.Tier(b.Track, b.Tier), Left = HomeCards.Eta(g, b),
-                    Tip = td.Name + ": " + td.Effect + ". " + b.RpDone.ToString("0") + " of " + td.Rp + " research points done.", Open = sh => sh.Show(ScreenId.Research) });
+                var gen = Lines.Gen((LineId)pr.Line, pr.Gen);
+                if (gen == null) continue;
+                var line = (LineId)pr.Line;
+                string who = "";
+                foreach (int id in pr.People) { var p = g.PersonById(id); if (p != null) who += (who.Length > 0 ? ", " : "") + (p.Id == 0 ? "You" : Game.FirstName(p)); }
+                l.Add(new Item { Key = "r" + pr.Id, Picture = gen.Picture, Left = pr.People.Count == 0 ? 99 : g.WeeksLeft(pr),
+                    Tip = gen.Name + ": " + gen.Number + (gen.News.Length > 0 ? ", " + gen.News : "") + ". " + (who.Length > 0 ? "In work: " + who + "." : "It waits for somebody."), Open = sh => Lab.LabLinks.Line(sh, line) });
+            }
+            foreach (var p in g.Team())
+            {
+                if (p.Job != (int)Job.Course) continue;
+                int id = p.Id;
+                l.Add(new Item { Key = "c" + id, Picture = "icons/job_course", Left = g.HeldWeeks(p), Tip = Game.FirstName(p) + " is at school: " + Defs.SkillNames[Mathf.Clamp(p.CourseSkill, 0, 2)] + ".", Open = sh => Lab.LabLinks.Person(sh, id) });
             }
             foreach (var o in s.Offers)
             {
@@ -554,6 +562,7 @@ namespace DeviceForge.Client.Screens
             {
                 var it = item;
                 var c = new Kit.StatPill(it.Picture, "", null, true, 28, Theme.FsSmall);
+                c.name = "timer-" + it.Key;
                 c.style.minHeight = Theme.T.MinTarget;
                 c.style.marginRight = 6; c.style.marginBottom = 6;
                 Kit.Radius(c, 12);

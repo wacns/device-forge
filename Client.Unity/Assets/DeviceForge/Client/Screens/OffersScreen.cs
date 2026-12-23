@@ -168,11 +168,13 @@ namespace DeviceForge.Client.Screens
                 int id = d.Id;
                 var def = Cards.Of((DilemmaType)d.Type);
                 var c = Chip(Round(ArtKeys.Choice(def.Picture)), d.Deadline, () => DilemmaModal.Open(Shell, id), false);
+                c.name = "deal-card-" + id;
                 Kit.Tip(c, () => def.Title);
             }
             if (G.S.ExpoInviteOpen)
             {
                 var c = Chip(Round("scenes/ev_expo"), ExpoInvite.DeadlineWeek(G), () => ExpoInvite.Open(Shell), false);
+                c.name = "deal-expo";
                 Kit.Tip(c, () => "The Pocket Expo invites you");
             }
         }
@@ -416,7 +418,6 @@ namespace DeviceForge.Client.Screens
             var yes = Kit.ActionButton("Accept", "icons/state_ok", () => Accept(o.Id), isShort ? Kit.BtnKind.Normal : Kit.BtnKind.Primary);
             yes.name = "deal-accept";
             yes.style.flexGrow = 1.4f; yes.style.flexShrink = 1;
-            Kit.Tip(yes, () => "Take " + DealText.Price(o, o.LastCounter) + (DealText.PerUnit(o) ? " each, " : " for " + o.Units + "%, ") + Game.Money(DealText.Total(o, o.LastCounter)) + " in all.");
             b.Add(yes);
             var ask = Kit.ActionButton("Ask more", "icons/act_ask", () => SetAsking(true));
             ask.name = "deal-ask";
@@ -432,7 +433,6 @@ namespace DeviceForge.Client.Screens
             no.name = "deal-decline";
             no.style.marginLeft = 24;   // away from the other two
             no.style.flexShrink = 0;
-            Kit.Tip(no, () => "Say no politely. The caller stays a friend.");
             b.Add(no);
             return b;
         }
@@ -588,6 +588,7 @@ namespace DeviceForge.Client.Screens
             if (Flows.OpenProduct != null && !_narrow)
             {
                 var open = Kit.ActionButton("Phone", "icons/nav_products", () => Flows.OpenProduct(Shell, o.ProductId), Kit.BtnKind.Ghost);
+                open.name = "deal-open";
                 open.style.marginLeft = 8;
                 btns.Add(open);
             }
@@ -617,10 +618,17 @@ namespace DeviceForge.Client.Screens
                 {
                     int id = d.Id;
                     var def = Cards.Of((DilemmaType)d.Type);
-                    row.Add(Scene(ArtKeys.Choice(def.Picture), def.Title, d.CreatedWeek, d.Deadline, () => DilemmaModal.Open(Shell, id)));
+                    var scene = Scene(ArtKeys.Choice(def.Picture), def.Title, d.CreatedWeek, d.Deadline, () => DilemmaModal.Open(Shell, id));
+                    scene.name = "deal-scene-" + id;
+                    row.Add(scene);
                 }
                 int dl = ExpoInvite.DeadlineWeek(G);
-                if (G.S.ExpoInviteOpen) row.Add(Scene("scenes/ev_expo", "Pocket Expo", dl - 3, dl, () => ExpoInvite.Open(Shell)));
+                if (G.S.ExpoInviteOpen)
+                {
+                    var expo = Scene("scenes/ev_expo", "Pocket Expo", dl - 3, dl, () => ExpoInvite.Open(Shell));
+                    expo.name = "deal-scene-expo";
+                    row.Add(expo);
+                }
                 col.Add(row);
                 return col;
             }

@@ -11,13 +11,14 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.Lab
 {
     /// <summary>A tappable place of the room.</summary>
-    public enum RoomSpot { Board, Shelf, Bench, Phone, Crew }
+    public enum RoomSpot { Board, Shelf, Bench, Phone, Door }
 
     /// <summary>
-    /// The Lab as a picture (docs/VISUAL.md §3.1): the room of the current facility with the player's own phones on its shelf,
-    /// the people at work, and five places to tap: whiteboard (research), shelf (products), bench, telephone (deals) and the
-    /// people (company). A place that needs the player shows a big bubble with a picture; the others only a small tag.
-    /// All positions are fractions of the uncropped picture, so they stay right however it is cropped.
+    /// The Lab as a picture (docs/VISUAL.md 3.1, docs/DEPTH.md 7.1): the room of the current building with the player's own
+    /// phones on its shelf, five places to tap: whiteboard (research), shelf (products), bench, telephone (deals) and door
+    /// (hiring, moving house), and in front of it the real team at their desks. A place that needs the player shows a big bubble
+    /// with a picture; the others only a small tag. All positions are fractions of the uncropped picture, so they stay right
+    /// however it is cropped.
     /// </summary>
     public sealed class LabRoom : VisualElement
     {
@@ -36,8 +37,7 @@ namespace DeviceForge.Client.Lab
             public float X0, X1;                    // the part that must stay in view when the sides are cropped
             public Place[] Places;                  // in RoomSpot order
             public Vector2 ShelfL, ShelfR, Bench;   // where phones stand
-            public Vector2 Founder, Pip, Box;       // feet
-            public Vector2[] Crew;                  // feet, back to front
+            public Vector2 Pip, Box;                // feet
             public Rect Board;                      // the whiteboard, for the goal stickers
         }
 
@@ -45,43 +45,46 @@ namespace DeviceForge.Client.Lab
         private static Vector2 V(float x, float y) { return new Vector2(x, y); }
         private static Place P(float x0, float y0, float x1, float y1, float tx, float ty) { return new Place { Hit = R(x0, y0, x1, y1), Tag = V(tx, ty) }; }
 
+        // the rooms with a free floor for the team (scenes/room_*_team)
         private static readonly Plan[] Plans =
         {
             // garage
-            new Plan { X0 = 0.06f, X1 = 0.76f, ShelfL = V(0.238f, 0.21f), ShelfR = V(0.44f, 0.21f), Bench = V(0.40f, 0.60f), Founder = V(0.285f, 0.93f), Pip = V(0.115f, 0.97f), Box = V(0.535f, 0.99f),
-                Board = R(0.075f, 0.24f, 0.222f, 0.47f), Crew = new[] { V(0.655f, 0.88f), V(0.715f, 0.94f), V(0.785f, 0.90f), V(0.845f, 0.96f) },
-                Places = new[] { P(0.06f, 0.20f, 0.23f, 0.52f, 0.20f, 0.45f), P(0.235f, 0.02f, 0.475f, 0.44f, 0.405f, 0.33f), P(0.06f, 0.53f, 0.485f, 0.99f, 0.415f, 0.76f), P(0.49f, 0.44f, 0.605f, 0.99f, 0.548f, 0.74f), P(0.61f, 0.24f, 0.86f, 0.99f, 0.715f, 0.36f) } },
+            new Plan { X0 = 0.18f, X1 = 0.78f, ShelfL = V(0.31f, 0.215f), ShelfR = V(0.475f, 0.215f), Bench = V(0.44f, 0.505f), Pip = V(0.59f, 0.75f), Box = V(0.71f, 0.70f), Board = R(0.205f, 0.235f, 0.30f, 0.39f),
+                Places = new[] { P(0.19f, 0.20f, 0.31f, 0.43f, 0.25f, 0.36f), P(0.31f, 0.02f, 0.50f, 0.40f, 0.395f, 0.30f), P(0.27f, 0.44f, 0.495f, 0.72f, 0.36f, 0.56f), P(0.50f, 0.40f, 0.58f, 0.72f, 0.538f, 0.55f), P(0.585f, 0.20f, 0.745f, 0.66f, 0.665f, 0.42f) } },
             // workshop
-            new Plan { X0 = 0.08f, X1 = 0.79f, ShelfL = V(0.186f, 0.213f), ShelfR = V(0.40f, 0.213f), Bench = V(0.345f, 0.60f), Founder = V(0.235f, 0.94f), Pip = V(0.09f, 0.98f), Box = V(0.665f, 0.99f),
-                Board = R(0.065f, 0.24f, 0.18f, 0.44f), Crew = new[] { V(0.475f, 0.90f), V(0.60f, 0.90f), V(0.535f, 0.95f), V(0.645f, 0.96f) },
-                Places = new[] { P(0.05f, 0.20f, 0.185f, 0.50f, 0.155f, 0.44f), P(0.19f, 0.02f, 0.425f, 0.44f, 0.355f, 0.33f), P(0.03f, 0.51f, 0.425f, 0.99f, 0.36f, 0.78f), P(0.68f, 0.44f, 0.79f, 0.99f, 0.735f, 0.76f), P(0.43f, 0.31f, 0.675f, 0.99f, 0.55f, 0.40f) } },
+            new Plan { X0 = 0.16f, X1 = 0.84f, ShelfL = V(0.26f, 0.205f), ShelfR = V(0.445f, 0.205f), Bench = V(0.30f, 0.52f), Pip = V(0.57f, 0.75f), Box = V(0.80f, 0.70f), Board = R(0.18f, 0.215f, 0.27f, 0.365f),
+                Places = new[] { P(0.165f, 0.19f, 0.265f, 0.42f, 0.22f, 0.34f), P(0.265f, 0.02f, 0.45f, 0.40f, 0.355f, 0.30f), P(0.235f, 0.44f, 0.44f, 0.72f, 0.31f, 0.57f), P(0.62f, 0.42f, 0.70f, 0.72f, 0.665f, 0.56f), P(0.70f, 0.24f, 0.815f, 0.66f, 0.757f, 0.42f) } },
             // studio
-            new Plan { X0 = 0.06f, X1 = 0.77f, ShelfL = V(0.204f, 0.213f), ShelfR = V(0.40f, 0.213f), Bench = V(0.265f, 0.62f), Founder = V(0.36f, 0.94f), Pip = V(0.13f, 0.98f), Box = V(0.50f, 0.99f),
-                Board = R(0.07f, 0.23f, 0.19f, 0.44f), Crew = new[] { V(0.655f, 0.92f), V(0.725f, 0.95f), V(0.79f, 0.91f), V(0.85f, 0.96f) },
-                Places = new[] { P(0.05f, 0.18f, 0.195f, 0.48f, 0.165f, 0.43f), P(0.20f, 0.02f, 0.43f, 0.42f, 0.355f, 0.32f), P(0.08f, 0.49f, 0.435f, 0.99f, 0.285f, 0.78f), P(0.48f, 0.44f, 0.605f, 0.99f, 0.55f, 0.76f), P(0.61f, 0.31f, 0.88f, 0.99f, 0.77f, 0.42f) } },
+            new Plan { X0 = 0.16f, X1 = 0.80f, ShelfL = V(0.275f, 0.205f), ShelfR = V(0.44f, 0.205f), Bench = V(0.40f, 0.525f), Pip = V(0.61f, 0.75f), Box = V(0.80f, 0.71f), Board = R(0.185f, 0.21f, 0.28f, 0.37f),
+                Places = new[] { P(0.17f, 0.19f, 0.285f, 0.42f, 0.232f, 0.33f), P(0.285f, 0.02f, 0.45f, 0.40f, 0.36f, 0.30f), P(0.24f, 0.44f, 0.455f, 0.72f, 0.30f, 0.58f), P(0.50f, 0.40f, 0.60f, 0.72f, 0.54f, 0.55f), P(0.65f, 0.25f, 0.765f, 0.66f, 0.708f, 0.42f) } },
             // tech
-            new Plan { X0 = 0.03f, X1 = 0.77f, ShelfL = V(0.095f, 0.213f), ShelfR = V(0.275f, 0.213f), Bench = V(0.215f, 0.63f), Founder = V(0.10f, 0.95f), Pip = V(0.27f, 0.99f), Box = V(0.695f, 0.99f),
-                Board = R(0.145f, 0.31f, 0.24f, 0.48f), Crew = new[] { V(0.35f, 0.96f), V(0.61f, 0.96f), V(0.44f, 0.99f), V(0.53f, 0.99f) },
-                Places = new[] { P(0.12f, 0.275f, 0.275f, 0.52f, 0.215f, 0.46f), P(0.07f, 0.01f, 0.31f, 0.265f, 0.29f, 0.13f), P(0.02f, 0.53f, 0.285f, 0.99f, 0.19f, 0.80f), P(0.67f, 0.44f, 0.775f, 0.99f, 0.72f, 0.76f), P(0.29f, 0.31f, 0.665f, 0.99f, 0.48f, 0.42f) } },
+            new Plan { X0 = 0.17f, X1 = 0.82f, ShelfL = V(0.19f, 0.205f), ShelfR = V(0.35f, 0.205f), Bench = V(0.21f, 0.525f), Pip = V(0.57f, 0.75f), Box = V(0.83f, 0.71f), Board = R(0.24f, 0.265f, 0.31f, 0.39f),
+                Places = new[] { P(0.225f, 0.235f, 0.33f, 0.45f, 0.275f, 0.38f), P(0.18f, 0.02f, 0.36f, 0.23f, 0.27f, 0.16f), P(0.16f, 0.46f, 0.35f, 0.72f, 0.24f, 0.60f), P(0.615f, 0.42f, 0.69f, 0.72f, 0.652f, 0.56f), P(0.695f, 0.24f, 0.81f, 0.66f, 0.75f, 0.42f) } },
             // campus
-            new Plan { X0 = 0.02f, X1 = 0.72f, ShelfL = V(0.222f, 0.192f), ShelfR = V(0.43f, 0.192f), Bench = V(0.225f, 0.65f), Founder = V(0.10f, 0.97f), Pip = V(0.215f, 0.985f), Box = V(0.625f, 0.99f),
-                Board = R(0.035f, 0.30f, 0.14f, 0.46f), Crew = new[] { V(0.39f, 0.97f), V(0.545f, 0.97f), V(0.335f, 0.93f), V(0.58f, 0.92f) },
-                Places = new[] { P(0.01f, 0.25f, 0.155f, 0.50f, 0.12f, 0.45f), P(0.20f, 0.01f, 0.46f, 0.325f, 0.40f, 0.245f), P(0.01f, 0.51f, 0.265f, 0.99f, 0.16f, 0.80f), P(0.585f, 0.48f, 0.69f, 0.99f, 0.635f, 0.78f), P(0.27f, 0.33f, 0.58f, 0.99f, 0.455f, 0.44f) } },
+            new Plan { X0 = 0.14f, X1 = 0.82f, ShelfL = V(0.285f, 0.195f), ShelfR = V(0.47f, 0.195f), Bench = V(0.31f, 0.555f), Pip = V(0.655f, 0.75f), Box = V(0.835f, 0.72f), Board = R(0.165f, 0.265f, 0.24f, 0.39f),
+                Places = new[] { P(0.15f, 0.235f, 0.265f, 0.45f, 0.20f, 0.38f), P(0.28f, 0.02f, 0.475f, 0.38f, 0.40f, 0.28f), P(0.145f, 0.48f, 0.345f, 0.74f, 0.22f, 0.62f), P(0.56f, 0.42f, 0.635f, 0.74f, 0.597f, 0.57f), P(0.695f, 0.24f, 0.81f, 0.68f, 0.752f, 0.44f) } },
         };
 
-        private static readonly string[] SpotNames = { "lab-board", "lab-shelf", "lab-bench", "lab-phone", "lab-crew" };
+        /// <summary>The room picture with a free floor, or the one of 0.2.0 when it is missing.</summary>
+        public static string RoomKey(int facility)
+        {
+            string team = ArtKeys.Room(facility) + "_team";
+            return Art.Has(team) ? team : ArtKeys.Room(facility);
+        }
+
+        private static readonly string[] SpotNames = { "lab-board", "lab-shelf", "lab-bench", "lab-phone", "lab-door" };
         private static readonly string[] SpotPics = { "icons/nav_research", "icons/nav_products", "icons/nav_bench", "icons/nav_deals", "icons/nav_company" };
         private static readonly ScreenId[] SpotScreens = { ScreenId.Research, ScreenId.Products, ScreenId.Bench, ScreenId.Offers, ScreenId.Company };
-        private static readonly string[] CrewNames = { "eng1", "eng2", "eng3", "eng4" };
 
         private readonly Shell _shell;
         private readonly Picture _room;
         private readonly VisualElement _things, _people, _spots;
         private readonly Spot[] _hot = new Spot[5];
-        private readonly List<Worker> _workers = new List<Worker>();
+        private readonly TeamRow _team;
         private Picture _pip;
         private int _facility = -1;
-        private string _thingSig, _crewSig;
+        private string _thingSig;
+        private Game _game;
         private float _px, _py, _pw, _ph;           // the picture inside this view
         private bool _busy;
         private float _cheerUntil;
@@ -91,14 +94,6 @@ namespace DeviceForge.Client.Lab
             public VisualElement Area, Tag;
             public string Sig;
             public HomeStep Step;
-        }
-
-        private sealed class Worker
-        {
-            public VisualElement Root;
-            public Picture Pic;
-            public string Who;
-            public Vector2 Feet;
         }
 
         public LabRoom(Shell shell)
@@ -112,6 +107,8 @@ namespace DeviceForge.Client.Lab
             Add(_room);
             _things = Layer(); _people = Layer(); _spots = Layer();
             for (int i = 0; i < _hot.Length; i++) _hot[i] = MakeSpot(i);
+            _team = new TeamRow(TapPerson, () => LabLinks.Door(_shell), () => LabLinks.Team(_shell));
+            Add(_team);
             RegisterCallback<GeometryChangedEvent>(e => { if (e.oldRect.size != e.newRect.size) Arrange(); });
             schedule.Execute(Beat).Every(420);
         }
@@ -127,8 +124,21 @@ namespace DeviceForge.Client.Lab
 
         private Plan Now { get { return Plans[Mathf.Clamp(_facility - 1, 0, Plans.Length - 1)]; } }
 
-        /// <summary>The element of the shelf (coins fly from it).</summary>
+        /// <summary>The head of somebody at a desk, or null: their points rise from it.</summary>
+        public VisualElement HeadOf(int personId) { var d = _team.Of(personId); return d != null ? d.Head : null; }
+
+        /// <summary>The whiteboard.</summary>
+        public VisualElement Board { get { return _hot[(int)RoomSpot.Board].Tag; } }
+
+        /// <summary>The shelf (coins fly from it).</summary>
         public VisualElement Shelf { get { return _hot[(int)RoomSpot.Shelf].Tag; } }
+
+        private void TapPerson(int id)
+        {
+            var d = _team.Of(id);
+            if (d != null) Tween.Pulse(d, 0.06f, 0.2f);
+            if (!Lesson.Active) LabLinks.Person(_shell, id);   // their card comes after the lesson
+        }
 
         // ---------------------------------------------------------------- the places
 
@@ -147,6 +157,7 @@ namespace DeviceForge.Client.Lab
                 Tween.Pulse(spot.Tag, 0.15f, 0.2f);
                 var step = spot.Step;
                 if (step != null && step.Action != null) step.Action(_shell);
+                else if (step == null && idx == (int)RoomSpot.Door) LabLinks.Door(_shell);
                 else _shell.Show(step != null && step.Screen != ScreenId.Home ? step.Screen : SpotScreens[idx]);
             });
             Kit.Tip(s.Area, () => spot.Step != null ? spot.Step.Text + (string.IsNullOrEmpty(spot.Step.Tip) ? "" : "\n" + spot.Step.Tip) : SpotTip((RoomSpot)idx));
@@ -163,7 +174,7 @@ namespace DeviceForge.Client.Lab
                 case ScreenId.Products: return RoomSpot.Shelf;
                 case ScreenId.Bench: return RoomSpot.Bench;
                 case ScreenId.Offers: return RoomSpot.Phone;
-                case ScreenId.Company: return RoomSpot.Crew;
+                case ScreenId.Company: return RoomSpot.Door;
                 default: return null;
             }
         }
@@ -247,20 +258,60 @@ namespace DeviceForge.Client.Lab
         public void Sync(Game g)
         {
             if (g == null) return;
+            bool other = !ReferenceEquals(g, _game);
+            if (other) { _game = g; _team.Forget(); }
             int f = Mathf.Clamp(g.S.Facility, 1, Plans.Length);
             if (f != _facility)
             {
+                bool moved = !other && _facility > 0 && f > _facility;
                 _facility = f;
-                _thingSig = _crewSig = null;
-                Art.Release("scenes/room_", ArtKeys.Room(f));
-                _room.Key = ArtKeys.Room(f);
+                _thingSig = null;
+                string key = RoomKey(f);
+                Art.Release("scenes/room_", key);
+                _room.Key = key;
+                if (moved) schedule.Execute(Welcome).StartingIn(350);
             }
-            _busy = false;
-            foreach (var b in g.S.Bays) if (b.Track >= 0) _busy = true;
+            _busy = g.S.Tech.Projects.Count > 0;
             foreach (var p in g.S.Products) if (p.Owner < 0 && p.Stage == (int)ProductStage.Prototyping) _busy = true;
             SyncThings(g);
-            SyncCrew(g);
+            _team.Sync(g);
+            if (_pip == null)
+            {
+                _pip = Kit.Pic("people/pip_happy", 10);
+                _pip.style.position = Position.Absolute;
+                _people.Add(_pip);
+            }
+            _pip.style.display = Lesson.Active ? DisplayStyle.None : DisplayStyle.Flex;   // in the lesson he stands in the corner and talks
+            _pip.Key = g.S.Cash < 0 ? "people/pip_worried" : _busy ? "people/pip_work" : "people/pip_happy";
             Arrange();
+        }
+
+        /// <summary>The first look at a new building: what it is, and the desks it adds.</summary>
+        private void Welcome()
+        {
+            if (panel == null || _game == null) return;
+            var now = Defs.Facilities[_facility - 1];
+            Reward.Pop(this, ArtKeys.Facility(_facility), now.Name + "! " + now.People + " desks", Theme.Lime, 72, true);
+            Reward.Confetti();
+            Sfx.Fanfare();
+            Cheer();
+        }
+
+        /// <summary>Somebody got better at something: said over their head.</summary>
+        public void LevelUp(Person p, string text)
+        {
+            var d = p != null ? _team.Of(p.Id) : null;
+            if (d == null) return;
+            Reward.Pop(d.Head, "icons/skill_" + SkillIn(p, text), text, Theme.Lime, 34);
+            Tween.Pulse(d, 0.1f, 0.4f);
+            Sfx.Stamp();
+        }
+
+        /// <summary>The skill Core names in "Nell: Circuit 5".</summary>
+        private static string SkillIn(Person p, string text)
+        {
+            foreach (var n in Defs.SkillNames) if (text != null && text.IndexOf(n, StringComparison.Ordinal) >= 0) return n.ToLowerInvariant();
+            return Game.BestSkill(p).ToString().ToLowerInvariant();
         }
 
         /// <summary>The people jump for joy for a moment.</summary>
@@ -268,19 +319,19 @@ namespace DeviceForge.Client.Lab
 
         private readonly List<VisualElement> _shelf = new List<VisualElement>();
         private readonly List<Picture> _stickers = new List<Picture>();
-        private VisualElement _proto;
+        private readonly List<VisualElement> _protos = new List<VisualElement>();   // phones being built
         private Picture _box;
 
         private void SyncThings(Game g)
         {
             var shipped = new List<Product>();
-            Product proto = null;
+            var building = new List<Product>();
             long stock = 0;
             foreach (var p in g.S.Products)
             {
                 if (p.Owner >= 0) continue;
                 if (p.LaunchWeek >= 0) shipped.Add(p);
-                if (p.Stage == (int)ProductStage.Prototyping) proto = p;
+                if (p.Stage == (int)ProductStage.Prototyping) building.Add(p);
                 if (p.Stage != (int)ProductStage.Discontinued) stock += Math.Max(0, p.Stock);
             }
             shipped.Sort((a, b) => a.LaunchWeek.CompareTo(b.LaunchWeek));
@@ -289,12 +340,12 @@ namespace DeviceForge.Client.Lab
             var stick = Goals.Stickers();
             if (stick.Count > 6) stick.RemoveRange(0, stick.Count - 6);
             int cups = Mathf.Min(2, g.S.Trophies.Count);
-            string sig = _facility + "|" + box + "|" + cups + "|" + (proto != null ? proto.Id : -1) + "|" + string.Join(",", stick.ToArray()) + "|" + (int)_ph + "|" + g.S.CompanyName + "|" + g.S.CompanyColor + "|";   // the phones carry the name and colour
+            string sig = _facility + "|" + box + "|" + cups + "|" + string.Join(",", building.ConvertAll(p => p.Id.ToString()).ToArray()) + "|" + string.Join(",", stick.ToArray()) + "|" + (int)_ph + "|" + g.S.CompanyName + "|" + g.S.CompanyColor + "|";   // the phones carry the name and colour
             foreach (var p in shipped) sig += p.Id + (g.OnSale(p) ? "+" : "-");
             if (sig == _thingSig || _ph < 10) return;
             _thingSig = sig;
             _things.Clear(); _shelf.Clear(); _stickers.Clear();
-            _proto = null; _box = null;
+            _protos.Clear(); _box = null;
 
             foreach (var key in stick)
             {
@@ -316,11 +367,12 @@ namespace DeviceForge.Client.Lab
                 c.style.position = Position.Absolute;
                 _things.Add(c); _shelf.Add(c);
             }
-            if (proto != null)
+            float bh = Mathf.Round(_ph * 0.2f);
+            for (int i = 0; i < building.Count && i < 3; i++)
             {
-                _proto = ProductThumb.Make(proto.Design, h, h);
-                _proto.style.position = Position.Absolute;
-                _things.Add(_proto);
+                var e = ProductThumb.Make(building[i].Design, bh, bh);
+                e.style.position = Position.Absolute;
+                _things.Add(e); _protos.Add(e);
             }
             if (box >= 0)
             {
@@ -330,70 +382,13 @@ namespace DeviceForge.Client.Lab
             }
         }
 
-        private void SyncCrew(Game g)
-        {
-            int n = Mathf.Clamp(g.S.Engineers, 0, CrewNames.Length);
-            bool pip = !Lesson.Active;
-            string sig = _facility + "|" + n + "|" + pip;
-            if (sig != _crewSig)
-            {
-                _crewSig = sig;
-                _people.Clear(); _workers.Clear(); _pip = null;
-                var plan = Now;
-                for (int i = 0; i < n; i++) AddWorker(CrewNames[i], plan.Crew[i]);
-                AddWorker("founder", plan.Founder);
-                _workers.Sort((a, b) => a.Feet.y.CompareTo(b.Feet.y));   // nearer people in front
-                foreach (var w in _workers) w.Root.BringToFront();
-                if (pip)
-                {
-                    _pip = Kit.Pic("people/pip_happy", 10);
-                    _pip.style.position = Position.Absolute;
-                    _people.Add(_pip);
-                }
-            }
-            if (_pip != null) _pip.Key = g.S.Cash < 0 ? "people/pip_worried" : !_busy ? "people/pip_sleep" : "people/pip_work";
-        }
-
-        private void AddWorker(string who, Vector2 feet)
-        {
-            var w = new Worker { Who = who, Feet = feet, Root = new VisualElement { pickingMode = PickingMode.Ignore } };
-            w.Root.style.position = Position.Absolute;
-            var shadow = new VisualElement { pickingMode = PickingMode.Ignore };
-            shadow.style.position = Position.Absolute;
-            shadow.style.left = Length.Percent(18); shadow.style.right = Length.Percent(12); shadow.style.bottom = Length.Percent(2); shadow.style.height = Length.Percent(7);
-            shadow.style.backgroundColor = new Color(0.08f, 0.04f, 0.12f, 0.28f);
-            shadow.style.borderTopLeftRadius = shadow.style.borderTopRightRadius = shadow.style.borderBottomLeftRadius = shadow.style.borderBottomRightRadius = Length.Percent(50);
-            w.Root.Add(shadow);
-            w.Pic = new Picture(Pose(w, 0));
-            w.Pic.style.position = Position.Absolute;
-            w.Pic.style.left = w.Pic.style.right = w.Pic.style.top = w.Pic.style.bottom = 0;
-            w.Root.Add(w.Pic);
-            _people.Add(w.Root);
-            _workers.Add(w);
-        }
-
-        private string Pose(Worker w, int beat)
-        {
-            string pose = Time.unscaledTime < _cheerUntil ? "cheer" : !_busy ? "rest" : beat % 2 == 0 ? "work_a" : "work_b";
-            return "lab/" + w.Who + "_" + pose;
-        }
-
         private int _beat;
 
         private void Beat()
         {
             if (panel == null) return;
-            bool still = Tween.ReduceMotion;
-            if (!still) _beat++;
-            for (int i = 0; i < _workers.Count; i++)
-            {
-                var w = _workers[i];
-                // each works at a pace of their own, with a pause now and then
-                int b = still ? 0 : (_beat + i * 3) % 11 < 8 ? _beat + i : 0;
-                w.Pic.Key = Pose(w, b);
-                float hop = !still && Time.unscaledTime < _cheerUntil && (_beat + i) % 2 == 0 ? -_ph * 0.02f : 0;
-                w.Pic.style.translate = new Translate(0, hop);
-            }
+            if (!Tween.ReduceMotion) _beat++;
+            _team.Beat(_beat, Time.unscaledTime < _cheerUntil);
         }
 
         // ---------------------------------------------------------------- where everything goes
@@ -406,6 +401,7 @@ namespace DeviceForge.Client.Lab
             float ph = Mathf.Max(r.height, r.width / Aspect);
             bool resized = Mathf.Abs(ph - _ph) > 1;
             _ph = ph; _pw = ph * Aspect;
+            _team.Fit(r.width, r.height, ph);
             _px = Mathf.Clamp(r.width / 2 - (plan.X0 + plan.X1) / 2 * _pw, r.width - _pw, 0);
             _py = (r.height - ph) * 0.75f;   // a crop takes more of the ceiling than of the floor
             _room.style.left = _px; _room.style.top = _py; _room.style.width = _pw; _room.style.height = _ph;
@@ -415,7 +411,7 @@ namespace DeviceForge.Client.Lab
             float w = _ph * Thumb * 0.46f, left = _px + plan.ShelfL.x * _pw, right = _px + plan.ShelfR.x * _pw;
             float gap = _shelf.Count > 1 ? Mathf.Min(w * 1.12f, (right - left - w) / (_shelf.Count - 1)) : 0;
             for (int i = 0; i < _shelf.Count; i++) Stand(_shelf[i], left + w / 2 + gap * i, Y(plan.ShelfL.y), _shelf[i] is Picture ? 0.05f : ThumbFoot);
-            if (_proto != null) Stand(_proto, X(plan.Bench.x), Y(plan.Bench.y) + _ph * 0.03f, ThumbFoot);
+            for (int i = 0; i < _protos.Count; i++) Stand(_protos[i], X(plan.Bench.x) - i * _ph * 0.1f, Y(plan.Bench.y) + _ph * 0.03f, ThumbFoot);
             if (_box != null) Stand(_box, X(plan.Box.x), Y(plan.Box.y), 0);
             for (int i = 0; i < _stickers.Count; i++)
             {
@@ -424,17 +420,11 @@ namespace DeviceForge.Client.Lab
                 s.style.left = X(plan.Board.x) + (i % 3) * Mathf.Min(sw + 2, plan.Board.width * _pw / 3);
                 s.style.top = Y(plan.Board.y) + (i / 3) * (sw + 2);
             }
-            float fh = _ph * 0.43f;
-            foreach (var p in _workers)
-            {
-                p.Root.style.width = fh / 2; p.Root.style.height = fh;
-                p.Root.style.left = X(p.Feet.x) - fh / 4; p.Root.style.top = Y(p.Feet.y) - fh * 0.96f;
-            }
             if (_pip != null)
             {
-                float s = _ph * 0.27f;
+                float s = _ph * 0.2f;
                 _pip.SetSize(s);
-                _pip.style.left = X(plan.Pip.x) - s / 2; _pip.style.top = Y(plan.Pip.y) - s * 0.94f;
+                _pip.style.left = X(plan.Pip.x) - s / 2; _pip.style.top = Mathf.Min(Y(plan.Pip.y), _team.Top + 14) - s * 0.94f;
             }
             for (int i = 0; i < _hot.Length; i++) ArrangeSpot(i);
         }
@@ -454,11 +444,11 @@ namespace DeviceForge.Client.Lab
         {
             var hit = Now.Places[i].Hit;
             var r = contentRect;
-            x0 = Mathf.Max(0, X(hit.xMin)); x1 = Mathf.Min(r.width, X(hit.xMax)); y0 = Mathf.Max(0, Y(hit.yMin)); y1 = Mathf.Min(r.height, Y(hit.yMax));
+            x0 = Mathf.Max(0, X(hit.xMin)); x1 = Mathf.Min(r.width, X(hit.xMax)); y0 = Mathf.Max(0, Y(hit.yMin)); y1 = Mathf.Min(_team.Top > 0 ? _team.Top + 4 : r.height, Y(hit.yMax));
             float min = Theme.T.MinTarget;
             bool gone = x1 - x0 < min * 0.6f && _hot[i].Step == null;
             if (x1 - x0 < min) { if (x0 <= 0) x1 = x0 + min; else x0 = x1 - min; }
-            if (y1 - y0 < min) y1 = y0 + min;
+            if (y1 - y0 < min) y0 = Mathf.Max(0, y1 - min);
             return gone;
         }
 
@@ -479,10 +469,11 @@ namespace DeviceForge.Client.Lab
                 if (j == i || Span(j, out a0, out a1, out b0, out b1) || b1 <= y0 || b0 >= y1) continue;
                 if (a0 > x0 + min && a0 < x1 && a1 > x1) x1 = a0;
             }
-            s.Area.style.left = x0; s.Area.style.top = y0; s.Area.style.width = x1 - x0; s.Area.style.height = y1 - y0;
             float w = s.Tag.layout.width, h = s.Tag.layout.height;
             if (float.IsNaN(w) || w < 1) { w = 44; h = 44; }
-            float tx = Mathf.Clamp(X(pl.Tag.x) - w / 2, 8, Mathf.Max(8, r.width - w - 8)), ty = Mathf.Clamp(Y(pl.Tag.y) - h / 2, 6, Mathf.Max(6, r.height - h - 2));
+            float tx = Mathf.Clamp(X(pl.Tag.x) - w / 2, 8, Mathf.Max(8, r.width - w - 8)), ty = Mathf.Clamp(Y(pl.Tag.y) - h / 2, 6, Mathf.Max(6, _team.Top + 6 - h));   // over the heads
+            if (s.Step != null) y0 = Mathf.Min(y0, ty);   // a bubble is tapped where it is seen
+            s.Area.style.left = x0; s.Area.style.top = y0; s.Area.style.width = x1 - x0; s.Area.style.height = y1 - y0;
             s.Tag.style.left = tx - x0; s.Tag.style.top = ty - y0;
         }
 
@@ -502,9 +493,7 @@ namespace DeviceForge.Client.Lab
                 }
                 case RoomSpot.Board:
                 {
-                    int busy = 0;
-                    foreach (var b in g.S.Bays) if (b.Track >= 0) busy++;
-                    return "Research: " + busy + " of " + HomeCards.Plural(g.S.Bays.Count, "desk") + " busy, " + g.RpPerWeek().ToString("0.0") + " research points a week.";
+                    return "Research: " + g.S.Tech.Projects.Count + " of " + HomeCards.Plural(g.ProjectCap, "breakthrough") + " in work, " + g.RpPerWeek().ToString("0.0") + " research points a week.";
                 }
                 case RoomSpot.Phone:
                 {
@@ -522,7 +511,8 @@ namespace DeviceForge.Client.Lab
                 default:
                 {
                     var f = g.Facility;
-                    return "Company: you and " + HomeCards.Plural(g.S.Engineers, "engineer") + " in the " + f.Name + ". It has room for " + f.StaffCap + " and costs " + Game.Money(f.WeeklyCost) + " a week.";
+                    int n = g.AtTheDoor().Count;
+                    return "Door: " + (n == 0 ? "nobody is waiting." : HomeCards.Plural(n, "person", "people") + " waiting.") + " The " + f.Name + " has " + HomeCards.Plural(f.People, "desk") + " beside yours.";
                 }
             }
         }
