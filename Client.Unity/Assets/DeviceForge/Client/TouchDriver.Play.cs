@@ -54,7 +54,8 @@ namespace DeviceForge.Client
                         steps++;
                         if (been.Contains(step)) { Fail("the lesson is at \"" + step + "\" again, after " + string.Join(", ", been.ToArray())); yield return Shot("again_" + step); }
                         been.Add(step);
-                        if (killedIn != null) { Check(step == killedIn, "killed in " + killedIn + ", started again in " + step); killedIn = null; }
+                        // "buy more, or carry on" is only there while its sheet is open: a new start may go on with the next step
+                        if (killedIn != null) { Check(step == killedIn || killedIn == "spend_more", "killed in " + killedIn + ", started again in " + step); killedIn = null; }
                         if (step == stopAt) yield break;
                     }
                 }
