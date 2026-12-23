@@ -10,7 +10,8 @@ namespace DeviceForge.Client.Screens
     /// was when it was opened. Plain C#, never saved. A step is recorded after the change, from a clone taken before it, so
     /// a change that changes nothing leaves no step.
     ///
-    /// Identity is not part of the history: Id, Owner, Locked, the name and the predecessor stay as they are.
+    /// Identity is not part of the history: Id, Owner, Locked, the name, the predecessor, the makers and the small upgrades stay as they are:
+    /// after an Undo the owner calls Game.Refresh, which gives every generation the small upgrades the company owns.
     /// </summary>
     public sealed class BenchHistory
     {
@@ -114,6 +115,8 @@ namespace DeviceForge.Client.Screens
                 {
                     case nameof(Design.Id): case nameof(Design.Owner): case nameof(Design.Locked):
                     case nameof(Design.Name): case nameof(Design.PredecessorId): case nameof(Design.Parts): continue;
+                    // the small upgrades follow the generations and the company (Game.Refresh), the makers sign at the start: neither is an edit
+                    case nameof(Design.Strong): case nameof(Design.Lean): case nameof(Design.Refine): case nameof(Design.Team): case nameof(Design.Signed): continue;
                 }
                 if (!f.IsInitOnly) list.Add(f);
             }

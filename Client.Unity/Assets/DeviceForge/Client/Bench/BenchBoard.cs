@@ -59,9 +59,8 @@ namespace DeviceForge.Client.Screens
         /// <summary>The first lesson: a missing part snaps into its socket from 60 u away, and a drop that misses asks <see cref="Missed"/>.</summary>
         public bool EasySocket;
         public Func<PartKind, bool> Missed;
-        /// <summary>Draws the outline of the screen over the board (while the player works on the screen).</summary>
-        public bool ShowDisplay { get { return _showDisplay; } set { if (_showDisplay == value) return; _showDisplay = value; Redraw(); } }
-        private bool _showDisplay;
+        /// <summary>A part that is not on the board was pressed on the shelf and let go without moving: the same as a tap on its tile.</summary>
+        public Action<PartKind> Tapped;
 
         public const float FingerLift = 24;
 
@@ -99,9 +98,10 @@ namespace DeviceForge.Client.Screens
 
         // armed placement: the cells some legal placement of the armed part would cover
         private bool[] _armCells;
+        private bool[] _dragCells;         // the same for the part in the hand
 
         // animation
-        private float _time;
+        private float _time, _idle;        // _idle: how long something is held while no finger is down
         private int _flash = -1;
         private float _flashUntil;
         private string _msg;
@@ -111,7 +111,7 @@ namespace DeviceForge.Client.Screens
         // layers and children
         private readonly VisualElement _baseLayer, _socketLayer, _cellLayer, _wasteLayer, _partLayer, _hotLayer;
         private readonly Layer _plates, _over;
-        private readonly Picture _basePic, _antenna, _keys, _lock, _ghostPic;
+        private readonly Picture _basePic, _antenna, _keys, _hinge, _lock, _ghostPic;
         private readonly Picture[] _sockets = new Picture[2];       // the radio's and the chip's
         private readonly Rect[] _socketRect = new Rect[2];
         private readonly Placement[] _socketAt = new Placement[2];
@@ -162,6 +162,9 @@ namespace DeviceForge.Client.Screens
             _keys = On(_baseLayer, "parts/board_keys");
             _keys.Fit = PictureFit.Cover;
             _antenna = On(_baseLayer, "parts/board_antenna");
+            _hinge = On(_baseLayer, "parts/board_hinge");
+            _hinge.style.backgroundSize = new BackgroundSize(Length.Percent(100), Length.Percent(100));
+            _hinge.style.display = DisplayStyle.None;
             _plates = new Layer(DrawPlates);
             Add(_plates);
             _cellLayer = PicLayer();
@@ -267,7 +270,7 @@ namespace DeviceForge.Client.Screens
                 if (_drag != DragKind.None && e.pointerId == _pointerId) CancelDrag();
                 if (_press != Press.None && e.pointerId == _pressId) _press = Press.None;
             });
-            RegisterCallback<PointerCancelEvent>(e => { if (_drag != DragKind.None && e.pointerId == _pointerId) CancelDrag(); _press = Press.None; });
+            RegisterCallback<PointerCancelEvent>(e => { if (e.pointerId == _pointerId || e.pointerId == _pressId || e.pointerId == _pinchB) LetGo(); });
         }
 
         private static Picture On(VisualElement layer, string key)
@@ -312,6 +315,12 @@ namespace DeviceForge.Client.Screens
         {
             _time += dt;
             if (_msg != null && _time > _msgUntil) { _msg = null; UpdateCaption(); }
+            if (_drag != DragKind.None || _press != Press.None)
+            {
+                // the system can take a finger away without a word (a call, a gesture): nothing stays in a hand that is gone
+                _idle = Kit.BenchPressing() ? 0 : _idle + dt;
+                if (_idle > 0.4f) { _idle = 0; LetGo(); }
+            }
             if (_drag != DragKind.None && _moved && ZoomMode) AutoPan(dt);
             StepFlood();
             if (_noteUntil > 0 && _time > _noteUntil) Note(null, 0);
@@ -369,8 +378,8 @@ namespace DeviceForge.Client.Screens
         /// <summary>Screen rect of a rect on the device face in mm (origin: the device's top-left corner).</summary>
         private Rect MmRect(double xmm, double ymm, double wmm, double hmm)
         {
-            double gx0 = (D.W - _cols * Defs.CellMm) / 2.0, gy0 = 5;
-            float c = (float)Defs.CellMm;
+            float c = (float)Bench.CellMm(D.Input);
+            double gx0 = (D.W - _cols * c) / 2.0, gy0 = 5;
             return UnitsRect((float)(xmm - gx0) / c, (float)(ymm - gy0) / c, (float)wmm / c, (float)hmm / c);
         }
 
@@ -389,6 +398,7 @@ namespace DeviceForge.Client.Screens
             var r = contentRect;
             if (D == null || r.width < 10 || r.height < 10) return;
             _cols = Bench.Cols(D); _rows = Bench.Rows(D);
+            _glass = Bench.Glass(D.Input);
             LayoutGrid(r);
             PlacePictures();
             bool zoom = ZoomMode;
@@ -406,8 +416,13 @@ namespace DeviceForge.Client.Screens
         private const float ZoomTop = 6;
 
         // around the cells (u): the view's margin, the body's sides, the aerial's stub, the top edge, then the keys and the end
-        private const float SPad = 4, SSide = 7, SAerial = 20, STop = 7, SBandGap = 4, SBandMin = 26, SBottom = 7;
-        private const float SAlong = SAerial + STop + SBandGap + SBandMin + SBottom, SAcross = 2 * SSide;
+        private const float SPad = 4, SSide = 7, STop = 7, SBottom = 7, SAcross = 2 * SSide;
+        // a touch or folding phone has no keys and no aerial: their room goes to the cells
+        private bool _glass;
+        private float SAerial { get { return _glass ? 0 : 20; } }
+        private float SBandGap { get { return _glass ? 0 : 4; } }
+        private float SBandMin { get { return _glass ? 0 : 26; } }
+        private float SAlong { get { return SAerial + STop + SBandGap + SBandMin + SBottom; } }
         public const float MinPitch = 36;
         private static float MaxPitch { get { return Layout.Compact ? 56 : Layout.Wide ? 76 : 66; } }
 
@@ -431,7 +446,7 @@ namespace DeviceForge.Client.Screens
 
             // the keys take the room that is left over, up to their own proportions
             float left = (Sideways ? r.width : r.height) - 2 * SPad - SAlong - _rows * _cell;
-            float full = 0.5f * _cols * _cell, band = Mathf.Clamp(SBandMin + left, SBandMin, Mathf.Max(SBandMin, full));
+            float full = _glass ? 0 : 0.5f * _cols * _cell, band = Mathf.Clamp(SBandMin + left, SBandMin, Mathf.Max(SBandMin, full));
             if (band < full * 0.95f) band = Mathf.Max(SBandMin, Mathf.Min(band, full * 0.335f));   // no room for all three rows of keys: one whole row, not slices
             float along = SAlong - SBandMin + band;
             var size = Sideways ? new Vector2(_rows * _cell + along, _cols * _cell + SAcross) : new Vector2(_cols * _cell + SAcross, _rows * _cell + along);
@@ -475,17 +490,36 @@ namespace DeviceForge.Client.Screens
         /// <summary>The side of a part's picture: the parts are drawn at an angle, so they stand a little over their cells.</summary>
         private static float PicSide(Rect r) { return Mathf.Min(r.width, r.height) * (Mathf.Abs(r.width - r.height) < 1 ? 1.06f : 1.3f); }
 
-        private string KeyOf(PartKind k) { return ArtKeys.Part(k, k == PartKind.Soc ? D.SocTier : k == PartKind.Radio ? D.RadioTier : 1); }
+        private string KeyOf(PartKind k) { return BenchArt.PartKey(k, D); }
+
+        /// <summary>
+        /// Puts a part's picture over its cells. A row of lenses and the charging coil have long pictures of their own, turned to
+        /// lie along their cells; every other picture is square and stands a little over them.
+        /// </summary>
+        private void PutPart(Picture p, PartKind k, Rect r, float scale = 1)
+        {
+            float shorter = Mathf.Min(r.width, r.height), longer = Mathf.Max(r.width, r.height);
+            int n = shorter > 1 ? Mathf.RoundToInt(longer / shorter) : 1;
+            string wide = k == PartKind.Camera && (n == 2 || n == 3) ? "parts/board_camera_" + n : k == PartKind.AirCharge && n == 2 ? "parts/board_air" : null;
+            if (wide == null) { p.Key = KeyOf(k); Put(p, Around(r.center, PicSide(r) * scale)); return; }
+            p.Key = wide;
+            bool drawnUpright = k == PartKind.Camera, upright = r.height > r.width;
+            Put(p, new Rect(r.center.x - r.width * scale / 2, r.center.y - r.height * scale / 2, r.width * scale, r.height * scale), drawnUpright != upright);
+        }
 
         private void PlacePictures()
         {
             const float rim = 4;
             Put(_basePic, Shrink(_body, rim), !Sideways);
             Put(_keys, _keypad, !Sideways);
+            _keys.style.display = _antenna.style.display = _glass ? DisplayStyle.None : DisplayStyle.Flex;
+            int hinge = Bench.HingeRow(D);
+            _hinge.style.display = hinge >= 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            if (hinge >= 0) Put(_hinge, Shrink(CellRect(0, hinge, _cols, 1), 1), Sideways);
             // the aerial sits over the radio when the radio is at the top, as on a real phone
             float ax = _cols / 2f;
             foreach (var pl in D.Parts) if (pl.Kind == (int)PartKind.Radio && pl.Y == 0) ax = pl.X + pl.W / 2f;
-            const float stub = SAerial + STop + rim + 4;
+            float stub = SAerial + STop + rim + 4;
             var tip = CellPt(ax, 0);
             Put(_antenna, Sideways ? new Rect(_content.x, tip.y - stub / 2, stub, stub) : new Rect(tip.x - stub / 2, _content.y, stub, stub), !Sideways);
 
@@ -493,8 +527,9 @@ namespace DeviceForge.Client.Screens
             if (B != null && B.BatW > 0)
             {
                 var tint = BenchArt.CellTint(D.CellsTier);
-                for (int y = B.BatY; y < B.BatY + B.BatH; y++)
-                    for (int x = B.BatX; x < B.BatX + B.BatW; x++)
+                foreach (var bat in Batteries(B))
+                for (int y = bat.yMin; y < bat.yMax; y++)
+                    for (int x = bat.xMin; x < bat.xMax; x++)
                     {
                         var p = Take(_cellPics, _cellLayer, ref n, "parts/cell_tile");
                         p.Tint = tint;
@@ -529,7 +564,7 @@ namespace DeviceForge.Client.Screens
                 var pl = D.Parts[i];
                 var r = CellRect(pl.X, pl.Y, pl.W, pl.H);
                 var p = Take(_partPics, _partLayer, ref n, KeyOf((PartKind)pl.Kind));
-                Put(p, Around(r.center, PicSide(r)));
+                PutPart(p, (PartKind)pl.Kind, r);
                 p.style.opacity = pl.Kind == _hideKind ? 0 : _drag == DragKind.MovePart && i == _dragIndex ? 0.3f : 1f;
             }
             Rest(_partPics, n);
@@ -593,12 +628,12 @@ namespace DeviceForge.Client.Screens
             int w, h;
             string why;
             var grid = BenchModel.PartGrid(D, _cols, _rows);
-            Bench.Footprint(k, MiniPicks, out w, out h);
+            Bench.Footprint(k, D, MiniPicks, out w, out h);
             var first = Bench.FirstSocket;
-            if (k == PartKind.Radio && first.W == w && first.H == h && BenchModel.Fits(grid, _cols, _rows, first.X, first.Y, w, h, out why)) return first;
+            if (k == PartKind.Radio && !_glass && first.W == w && first.H == h && BenchModel.Fits(grid, _cols, _rows, first.X, first.Y, w, h, out why)) return first;
             for (int y = 0; y + h <= _rows; y++)
                 for (int x = 0; x + w <= _cols; x++)
-                    if (BenchModel.Fits(grid, _cols, _rows, x, y, w, h, out why) && BenchModel.EdgeProblem(k, _cols, _rows, x, y, w, h) == null)
+                    if (BenchModel.Fits(grid, _cols, _rows, x, y, w, h, out why) && Bench.SpotOk(k, D, x, y, w, h, _cols, _rows))
                         return new Placement { Kind = (int)k, X = x, Y = y, W = w, H = h };
             return null;
         }
@@ -638,9 +673,8 @@ namespace DeviceForge.Client.Screens
 
         private Rect DisplayRect()
         {
-            double diag = Math.Max(Defs.MinDiagonal, D.Diagonal);
-            double sw = Bench.ScreenWidthMm(diag), sh = Bench.ScreenHeightMm(diag);
-            return MmRect(D.W / 2 - sw / 2, 7, sw, sh);
+            double sw = Bench.ScreenWidthMm(D), sh = Bench.ScreenHeightMm(D);
+            return MmRect(D.W / 2 - sw / 2, Bench.Glass(D.Input) ? D.H / 2 - sh / 2 : 7, sw, sh);
         }
 
         // ---------------------------------------------------------------- zoom and pan
@@ -717,9 +751,12 @@ namespace DeviceForge.Client.Screens
                     Drawn.FillRoundRect(p, Shrink(CellRect(x, y, 1, 1), 1.5f), 5, new Color(0.05f, 0.14f, 0.12f, 0.28f));
             if (B != null && B.BatW > 0)
             {
-                var br = CellRect(B.BatX, B.BatY, B.BatW, B.BatH);
-                Drawn.FillRoundRect(p, br, 8, BenchArt.Bay);
-                Drawn.StrokeRoundRect(p, Shrink(br, 1), 8, BenchArt.A(BenchArt.CellTint(D.CellsTier), 0.9f), 2);
+                foreach (var bat in Batteries(B))
+                {
+                    var br = CellRect(bat.x, bat.y, bat.width, bat.height);
+                    Drawn.FillRoundRect(p, br, 8, BenchArt.Bay);
+                    Drawn.StrokeRoundRect(p, Shrink(br, 1), 8, BenchArt.A(BenchArt.CellTint(D.CellsTier), 0.9f), 2);
+                }
             }
             for (int i = 0; i < D.Parts.Count; i++)
             {
@@ -780,7 +817,7 @@ namespace DeviceForge.Client.Screens
         private void DrawDisplayOutline(Painter2D p)
         {
             bool fits = B == null || D.Diagonal <= B.MaxFitDiagonal + 1e-9;
-            if (fits && !_showDisplay) return;
+            if (fits) return;
             var dr = DisplayRect();
             var c = fits ? Theme.Teal : Theme.Red;
             Drawn.FillRoundRect(p, dr, 6, BenchArt.A(c, 0.14f));
@@ -810,7 +847,16 @@ namespace DeviceForge.Client.Screens
         /// <summary>Armed part or battery tool: the cells a tap would fill pulse.</summary>
         private void DrawArmed(Painter2D p)
         {
-            if (_drag != DragKind.None) return;
+            if (_drag != DragKind.None)
+            {
+                // parts with a rule (camera, radio, edge parts) show their cells while they are held
+                if (_dragCells == null || !_moved) return;
+                for (int y = 0; y < _rows; y++)
+                    for (int x = 0; x < _cols; x++)
+                        if (y * _cols + x < _dragCells.Length && _dragCells[y * _cols + x])
+                            Drawn.StrokeRoundRect(p, Shrink(CellRect(x, y, 1, 1), 3), 4, BenchArt.A(Theme.Lime, 0.7f), 2);
+                return;
+            }
             float pulse = Tween.ReduceMotion ? 0.3f : 0.18f + 0.22f * (0.5f + 0.5f * Mathf.Sin(_time * 5));
             if (ArmedKind >= 0 && _armCells != null)
             {
@@ -871,16 +917,19 @@ namespace DeviceForge.Client.Screens
             {
                 if (_previewB != null && _previewB.BatW > 0)
                 {
-                    var br = CellRect(_previewB.BatX, _previewB.BatY, _previewB.BatW, _previewB.BatH);
-                    Drawn.FillRoundRect(p, Shrink(br, 2), 7, BenchArt.A(Theme.Blue, 0.18f));
-                    BenchArt.DashedRect(p, Shrink(br, 2), Theme.Text, 3, 8, 5);
+                    foreach (var bat in Batteries(_previewB))
+                    {
+                        var br = CellRect(bat.x, bat.y, bat.width, bat.height);
+                        Drawn.FillRoundRect(p, Shrink(br, 2), 7, BenchArt.A(Theme.Blue, 0.18f));
+                        BenchArt.DashedRect(p, Shrink(br, 2), Theme.Text, 3, 8, 5);
+                    }
                 }
                 Drawn.StrokeRoundRect(p, Shrink(CellRect(_gx, _gy, 1, 1), 3), 5, _ghostFits ? Theme.Lime : Theme.Red, 4);
                 return;
             }
             // the battery it would leave behind
             if (_previewB != null && _previewB.BatW > 0 && _ghostFits)
-                BenchArt.DashedRect(p, Shrink(CellRect(_previewB.BatX, _previewB.BatY, _previewB.BatW, _previewB.BatH), 2), BenchArt.A(Theme.Text, 0.85f), 2, 6, 4);
+                foreach (var bat in Batteries(_previewB)) BenchArt.DashedRect(p, Shrink(CellRect(bat.x, bat.y, bat.width, bat.height), 2), BenchArt.A(Theme.Text, 0.85f), 2, 6, 4);
             var gr = Shrink(CellRect(_gx, _gy, _dw, _dh), 2);
             var c = _ghostLegal ? Theme.Lime : Theme.Red;
             Drawn.FillRoundRect(p, gr, 8, BenchArt.A(c, 0.4f));
@@ -894,9 +943,9 @@ namespace DeviceForge.Client.Screens
             _ghostPic.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
             if (!on) return;
             bool bat = _drag == DragKind.Battery;
-            _ghostPic.Key = bat ? ArtKeys.Cells(D.CellsTier) : KeyOf(_dragKind);
             var r = bat ? CellRect(_gx, _gy, 1, 1) : CellRect(_gx, _gy, _dw, _dh);
-            Put(_ghostPic, Around(r.center, PicSide(r) * 1.12f));
+            if (bat) { _ghostPic.Key = BenchArt.LineKey(LineId.Battery, D.CellsTier); Put(_ghostPic, Around(r.center, PicSide(r) * 1.12f)); }
+            else PutPart(_ghostPic, _dragKind, r, 1.12f);
         }
 
         // ---------------------------------------------------------------- hit tests
@@ -923,7 +972,8 @@ namespace DeviceForge.Client.Screens
             for (int i = D.Parts.Count - 1; i >= 0; i--)
             {
                 var pl = D.Parts[i];
-                var r = Shrink(CellRect(pl.X, pl.Y, pl.W, pl.H), -4);
+                var r = CellRect(pl.X, pl.Y, pl.W, pl.H);
+                r = Shrink(r, -Reach(r));
                 if (!r.Contains(local)) continue;
                 float d = (r.center - local).sqrMagnitude;
                 if (d < bd) { bd = d; best = i; }
@@ -933,8 +983,25 @@ namespace DeviceForge.Client.Screens
 
         private bool BatteryAtCell(int x, int y)
         {
-            return B != null && B.BatW > 0 && x >= B.BatX && x < B.BatX + B.BatW && y >= B.BatY && y < B.BatY + B.BatH;
+            return InBattery(B, x, y);
         }
+
+        /// <summary>The battery's rectangles: one, or one in each half of a folding phone.</summary>
+        private static IEnumerable<RectInt> Batteries(BenchResult b)
+        {
+            if (b == null) yield break;
+            if (b.BatW > 0) yield return new RectInt(b.BatX, b.BatY, b.BatW, b.BatH);
+            if (b.Bat2W > 0) yield return new RectInt(b.Bat2X, b.Bat2Y, b.Bat2W, b.Bat2H);
+        }
+
+        private static bool InBattery(BenchResult b, int x, int y)
+        {
+            foreach (var r in Batteries(b)) if (x >= r.xMin && x < r.xMax && y >= r.yMin && y < r.yMax) return true;
+            return false;
+        }
+
+        /// <summary>How far a part's touch area reaches past its cells: 4 u, more when the part alone is smaller than a finger.</summary>
+        private static float Reach(Rect r) { return Mathf.Max(4, (44 - Mathf.Min(r.width, r.height)) / 2); }
 
         /// <summary>Every placed part's hit rect in panel units (world), for the layout runner's R7 check.</summary>
         public List<Rect> PartHitRects()
@@ -943,7 +1010,8 @@ namespace DeviceForge.Client.Screens
             if (D == null || _cell <= 0) return list;
             foreach (var pl in D.Parts)
             {
-                var r = Shrink(CellRect(pl.X, pl.Y, pl.W, pl.H), -4);
+                var r = CellRect(pl.X, pl.Y, pl.W, pl.H);
+                r = Shrink(r, -Reach(r));
                 var a = this.LocalToWorld(r.min);
                 var b = this.LocalToWorld(r.max);
                 list.Add(Rect.MinMaxRect(a.x, a.y, b.x, b.y));
@@ -1043,6 +1111,8 @@ namespace DeviceForge.Client.Screens
             _pointerId = pointerId;
             _gx = _gy = int.MinValue;
             _previewB = null;
+            _dragCells = kind == DragKind.Battery || Defs.Part(pk).Edge == EdgeRule.None && pk != PartKind.Camera ? null : CellsFor(pk, index);
+            _idle = 0;
             this.CapturePointer(pointerId);
         }
 
@@ -1054,7 +1124,7 @@ namespace DeviceForge.Client.Screens
         {
             if (ReadOnly || D == null) return;
             int w, h;
-            Bench.Footprint(k, MiniPicks, out w, out h);
+            Bench.Footprint(k, D, MiniPicks, out w, out h);
             BatteryTool = false;
             if (ArmedKind >= 0) { ArmedKind = -1; _armCells = null; }
             _touchPtr = touch;
@@ -1133,7 +1203,7 @@ namespace DeviceForge.Client.Screens
             // a ghost shows while the footprint still touches the grid
             bool near = overBoard && tx + _dw > 0 && ty + _dh > 0 && tx < _cols && ty < _rows;
             _ghostOn = near;
-            Float?.Invoke(world, _drag == DragKind.Battery ? ArtKeys.Cells(D.CellsTier) : KeyOf(_dragKind), _drag == DragKind.MovePart && !overBoard, !near);
+            Float?.Invoke(world, _drag == DragKind.Battery ? BenchArt.LineKey(LineId.Battery, D.CellsTier) : KeyOf(_dragKind), _drag == DragKind.MovePart && !overBoard, !near);
             if (!near) { _gx = _gy = int.MinValue; _previewB = null; PlaceGhostPicture(); UpdateCaption(); Redraw(); return; }
             if (tx == _gx && ty == _gy) return;
             _gx = tx; _gy = ty;
@@ -1161,10 +1231,9 @@ namespace DeviceForge.Client.Screens
                 return;
             }
             _ghostFits = BenchModel.Fits(grid, _cols, _rows, _gx, _gy, _dw, _dh, out _ghostWhy);
-            string edge = _ghostFits ? BenchModel.EdgeProblem(_dragKind, _cols, _rows, _gx, _gy, _dw, _dh) : null;
-            _ghostLegal = _ghostFits && edge == null;
-            if (edge != null)
-                _ghostWhy = Defs.Part(_dragKind).Edge == EdgeRule.AnyEdge ? "This one goes at an edge" : Sideways ? "The radio goes at the left or right end" : "The radio goes at the top or bottom";
+            string spot = _ghostFits ? BenchModel.SpotProblem(_dragKind, D, _cols, _rows, _gx, _gy, _dw, _dh, Sideways) : null;
+            _ghostLegal = _ghostFits && spot == null;
+            if (spot != null) _ghostWhy = spot;
             _previewB = null;
             if (_ghostFits && Eval != null)
             {
@@ -1257,7 +1326,7 @@ namespace DeviceForge.Client.Screens
             {
                 EndDrag();
                 // a click or tap on a bin drawer without moving arms that part instead
-                if (kind == DragKind.NewPart) Arm((int)pk);
+                if (kind == DragKind.NewPart) { if (Tapped != null) Tapped(pk); else Arm((int)pk); }
                 else if (kind == DragKind.Battery) Deselect();
                 Relayout();
                 Redraw();
@@ -1335,6 +1404,15 @@ namespace DeviceForge.Client.Screens
             Redraw();
         }
 
+        /// <summary>Drops whatever a lost finger was doing: the part goes back, no tap happens.</summary>
+        private void LetGo()
+        {
+            CancelDrag();
+            foreach (int id in new[] { _pressId, _pinchB }) if (id >= 0 && this.HasPointerCapture(id)) this.ReleasePointer(id);
+            _press = Press.None;
+            _pinchB = -1;
+        }
+
         public bool Dragging { get { return _drag != DragKind.None; } }
 
         // ---------------------------------------------------------------- tap-to-place (armed part, battery tool)
@@ -1370,11 +1448,16 @@ namespace DeviceForge.Client.Screens
         private void ComputeArmCells()
         {
             if (ArmedKind < 0 || D == null || _cols <= 0) { _armCells = null; return; }
-            _armCells = new bool[_cols * _rows];
-            var k = (PartKind)ArmedKind;
+            _armCells = CellsFor((PartKind)ArmedKind, -1);
+        }
+
+        /// <summary>Every cell that some legal place of a part would cover. ignore: a placement that is in the hand.</summary>
+        private bool[] CellsFor(PartKind k, int ignore)
+        {
+            var cells = new bool[_cols * _rows];
             int w, h;
-            Bench.Footprint(k, MiniPicks, out w, out h);
-            var grid = BenchModel.PartGrid(D, _cols, _rows);
+            Bench.Footprint(k, D, MiniPicks, out w, out h);
+            var grid = BenchModel.PartGrid(D, _cols, _rows, ignore);
             for (int o = 0; o < (w == h ? 1 : 2); o++)
             {
                 int fw = o == 0 ? w : h, fh = o == 0 ? h : w;
@@ -1383,10 +1466,11 @@ namespace DeviceForge.Client.Screens
                     {
                         string why;
                         if (!BenchModel.Fits(grid, _cols, _rows, x, y, fw, fh, out why)) continue;
-                        if (BenchModel.EdgeProblem(k, _cols, _rows, x, y, fw, fh) != null) continue;
-                        for (int yy = y; yy < y + fh; yy++) for (int xx = x; xx < x + fw; xx++) _armCells[yy * _cols + xx] = true;
+                        if (!Bench.SpotOk(k, D, x, y, fw, fh, _cols, _rows)) continue;
+                        for (int yy = y; yy < y + fh; yy++) for (int xx = x; xx < x + fw; xx++) cells[yy * _cols + xx] = true;
                     }
             }
+            return cells;
         }
 
         /// <summary>Places the armed part at the legal spot nearest the tapped cell (one that covers it first).</summary>
@@ -1394,7 +1478,7 @@ namespace DeviceForge.Client.Screens
         {
             var k = (PartKind)ArmedKind;
             int w, h;
-            Bench.Footprint(k, MiniPicks, out w, out h);
+            Bench.Footprint(k, D, MiniPicks, out w, out h);
             var grid = BenchModel.PartGrid(D, _cols, _rows);
             int bx = -1, by = -1, bw = w, bh = h;
             float best = float.MaxValue;
@@ -1406,7 +1490,7 @@ namespace DeviceForge.Client.Screens
                     {
                         string why;
                         if (!BenchModel.Fits(grid, _cols, _rows, x, y, fw, fh, out why)) continue;
-                        if (BenchModel.EdgeProblem(k, _cols, _rows, x, y, fw, fh) != null) continue;
+                        if (!Bench.SpotOk(k, D, x, y, fw, fh, _cols, _rows)) continue;
                         bool covers = cx >= x && cx < x + fw && cy >= y && cy < y + fh;
                         float dx = x + fw / 2f - (cx + 0.5f), dy = y + fh / 2f - (cy + 0.5f);
                         float score = (covers ? 0 : 1000) + dx * dx + dy * dy + o * 0.01f;
@@ -1669,16 +1753,17 @@ namespace DeviceForge.Client.Screens
         public void Flood(BenchResult from)
         {
             EndFlood();
-            if (from == null || B == null || _peeking || from.BatteryCells == B.BatteryCells) return;
+            if (from == null || B == null || _peeking || from.BatteryCells == B.BatteryCells || from.Cols != B.Cols && from.Rows != B.Rows) return;   // another shape: another board
             bool gain = B.BatteryCells > from.BatteryCells;
             var f = new FloodRun { Gain = gain, Clean = B.DeadCells == 0 && from.DeadCells > 0, Start = _time };
             var has = gain ? B : from;
             var other = gain ? from : B;
-            for (int y = has.BatY; y < has.BatY + has.BatH; y++)
-                for (int x = has.BatX; x < has.BatX + has.BatW; x++)
+            foreach (var bat in Batteries(has))
+            for (int y = bat.yMin; y < bat.yMax; y++)
+                for (int x = bat.xMin; x < bat.xMax; x++)
                 {
                     if (x < 0 || y < 0 || x >= _cols || y >= _rows) continue;
-                    if (other.BatW > 0 && x >= other.BatX && x < other.BatX + other.BatW && y >= other.BatY && y < other.BatY + other.BatH) continue;
+                    if (InBattery(other, x, y)) continue;
                     f.Cells.Add(new Vector2Int(x, y));
                 }
             // outward from the battery that was there (or from the anchor of a new one)

@@ -3,7 +3,6 @@ using DeviceForge.Client.App;
 using DeviceForge.Client.UI;
 using DeviceForge.Core;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 namespace DeviceForge.Client.Screens
@@ -64,15 +63,7 @@ namespace DeviceForge.Client.Screens
         // ================================================================ edits
 
         /// <summary>True while a finger or the mouse button is down.</summary>
-        private static bool Pressing()
-        {
-            var m = Mouse.current;
-            if (m != null && m.leftButton.isPressed) return true;
-            var t = Touchscreen.current;
-            if (t != null && t.press.isPressed) return true;
-            var p = Pen.current;
-            return p != null && p.tip.isPressed;
-        }
+        private static bool Pressing() { return Kit.BenchPressing(); }
 
         /// <summary>A press anywhere on the bench: a new gesture, the flood jumps to its end, and Before ends unless it is its own button.</summary>
         private void OnRootDown(PointerDownEvent e)
@@ -122,6 +113,7 @@ namespace DeviceForge.Client.Screens
             _board.CancelDrag();
             DropFlood();
             string what = _hist.Undo();
+            G.Refresh(_d);   // the generations that came back bring the small upgrades the company has today
             if (_hint != null && _hint.Before != null && !_hist.CanUndo) _hint = null;   // the suggestion itself was taken back
             DropNote();
             _board.Disarm();
@@ -163,6 +155,16 @@ namespace DeviceForge.Client.Screens
             _openMarksOf = null;
             if (_hint == null) return;
             foreach (var d in new[] { _hint.Before, _hint.Target, _hint.Base }) if (d != null) shrink(d);
+            _hint.TargetMarks = null;
+        }
+
+        /// <summary>A small upgrade was bought: earlier states of this phone have it too, so neither Undo nor the marks take it for an edit.</summary>
+        private void FollowUpgrade()
+        {
+            _hist.Rewrite(d => G.Refresh(d));
+            _openMarksOf = null;
+            if (_hint == null) return;
+            foreach (var d in new[] { _hint.Before, _hint.Target, _hint.Base }) if (d != null) G.Refresh(d);
             _hint.TargetMarks = null;
         }
 
@@ -234,6 +236,7 @@ namespace DeviceForge.Client.Screens
             if (_btnBefore != null) _btnBefore.style.backgroundColor = Theme.AmberDeep;
             var was = _hist.Opening.Clone();
             was.Name = _d.Name;
+            G.Refresh(was);
             // the usual refresh, on a frozen copy: every panel shows the old design and none can edit it
             _d = was;
             _locked = true;
@@ -243,6 +246,8 @@ namespace DeviceForge.Client.Screens
             RefreshBinOnly();
             RefreshControls();
             RefreshCheck();
+            _specsDirty = true;
+            RefreshSpecs();
             RefreshEstimate();
             _previewDirty = true;
         }
@@ -283,6 +288,9 @@ namespace DeviceForge.Client.Screens
 
         // ================================================================ dev states (see DevState)
 
+        private double TMax { get { double a, b, c, d, e, f; Bench.BodyLimits(_d.BodyTier, 0, _d.Input, out a, out b, out c, out d, out e, out f); return f; } }
+        private double HMax { get { double a, b, c, d, e, f; Bench.BodyLimits(_d.BodyTier, 0, _d.Input, out a, out b, out c, out d, out e, out f); return d; } }
+
         /// <summary>"edited", "undo", "before", "flood", "suggest", "remove" (a part, with its toast): bench changes that "clear" takes back.</summary>
         private bool DevHistoryState(string state)
         {
@@ -290,7 +298,7 @@ namespace DeviceForge.Client.Screens
             if (state == "undo") { if (!_hist.CanUndo) return false; Undo(); return true; }
             if (state == "suggest")
             {
-                if (_d.T + 2 > Defs.TMax) return false;
+                if (_d.T + 2 > TMax) return false;
                 var target = _d.Clone();
                 target.T += 2;
                 _hint = MakeHint(_d.Id, _d, target, target, target.T.ToString("0.#") + " mm thick");
@@ -313,12 +321,12 @@ namespace DeviceForge.Client.Screens
                 int before = _s.B.BatteryCells;
                 for (int i = 0; i < 4 && _s.B.BatteryCells == before; i++)
                 {
-                    if (_d.W + 4 > Defs.WMax) break;
-                    Chassis("width", () => _d.W += 4);
+                    if (_d.H + 8 > HMax) break;
+                    Chassis("height", () => _d.H += 8);
                 }
                 return _s.B.BatteryCells != before;
             }
-            if (_d.T + 2 <= Defs.TMax) Chassis("thickness", () => _d.T += 2);
+            if (_d.T + 2 <= TMax) Chassis("thickness", () => _d.T += 2);
             Edit("clock", () => _d.Clock = _d.Clock > 0.8 ? 0.7 : 0.9);
             if (state == "before") { _peekDown = Time.unscaledTime; _peekUntil = 0; BeginPeek(); return _peeking; }
             return true;
@@ -330,6 +338,7 @@ namespace DeviceForge.Client.Screens
             if (_hint != null && _hint.Before == null) { _hint = null; if (_d != null) Reevaluate(); }
             if (_devFloor < 0) return;
             while (_hist.Count > _devFloor && !_locked) _hist.Undo();
+            if (_d != null) G.Refresh(_d);
             _devFloor = -1;
             DropFlood();
             if (_d != null) Reevaluate();

@@ -51,7 +51,7 @@ namespace DeviceForge.Client.Screens
             if (Tween.ReduceMotion || layer == null || layer.panel == null || !to.HasValue || from.panel == null || from.worldBound.width < 1) { Sfx.Place(); return; }
             const float time = 0.35f, size = 72;
             _board.HideUntilLanded(k, time);
-            var p = Kit.Pic(PartKey((int)k), size);
+            var p = Kit.Pic(BenchArt.PartKey(k, _d), size);
             p.style.position = Position.Absolute;
             layer.Add(p);
             Vector2 a = layer.WorldToLocal(from.worldBound.center), b = layer.WorldToLocal(to.Value), mid = (a + b) / 2 + new Vector2(0, -60);
@@ -71,9 +71,9 @@ namespace DeviceForge.Client.Screens
             string step = Lesson.StepId;
             if (step == _lessonStep) return;
             _lessonStep = step;
-            if (_d == null || _compactTabs == null) return;
+            if (_d == null || _tabs == null) return;
             if (step == "place_radio") SelectTab(TabParts);
-            else if (step == "improve_it") SelectTab(G.S.Tiers[(int)TrackId.Cells] >= 2 ? TabParts : TabBody);
+            else if (step == "improve_it") SelectTab(G.BestGen(LineId.Battery) >= 2 ? TabSpecs : TabBody);
         }
 
         // ================================================================ big screen or long talk
@@ -145,12 +145,7 @@ namespace DeviceForge.Client.Screens
             var dots = BuildColours(FirstColours, 30);
             dots.style.flexWrap = Wrap.NoWrap;
             _choiceDots.Clear();
-            foreach (var d in dots.Children())
-            {
-                var s = (Kit.BenchSwatch)d;
-                _choiceDots.Add(s);
-                s.RegisterCallback<ClickEvent>(_ => PaintChoice());
-            }
+            foreach (var d in dots.Children()) _choiceDots.Add((Kit.BenchSwatch)d);
             paint.Add(dots);
             host.Add(paint);
             PaintChoice();

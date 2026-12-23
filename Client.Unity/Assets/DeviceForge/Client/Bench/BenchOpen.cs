@@ -10,7 +10,7 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.Screens
 {
     /// <summary>What a suggestion touches on the bench.</summary>
-    public enum BenchControl { Width, Height, Thickness, Input, Screen, Clock, Price, Soc, Radio, Display, Cells, Board }
+    public enum BenchControl { Width, Height, Thickness, Input, Screen, Clock, Price, Soc, Radio, Display, Cells, Memory, Storage, Camera, Software, Body, Board }
 
     /// <summary>
     /// A suggested change on the open design: which controls glow, and (when it is not applied yet) where the gauges would
@@ -56,6 +56,24 @@ namespace DeviceForge.Client.Screens
                 _hint = MakeHint(d.Id, d, target, target, label);
             }
             ShowBench(d);
+            return true;
+        }
+
+        /// <summary>Opens the bench on a design with its spec sheet.</summary>
+        public static bool OpenSpecs(int designId)
+        {
+            if (!Open(designId)) return false;
+            var b = GameApp.I != null && GameApp.I.Shell != null ? GameApp.I.Shell.CurrentScreen as BenchScreen : null;
+            if (b != null && b._d != null) b.SelectTab(TabSpecs);
+            return true;
+        }
+
+        /// <summary>The same with the sheet of one line open.</summary>
+        public static bool OpenLine(int designId, LineId line)
+        {
+            if (!OpenSpecs(designId)) return false;
+            var b = GameApp.I != null && GameApp.I.Shell != null ? GameApp.I.Shell.CurrentScreen as BenchScreen : null;
+            if (b != null && b._d != null) b.OpenLineSheet(line);
             return true;
         }
 
@@ -218,6 +236,11 @@ namespace DeviceForge.Client.Screens
             if (a.RadioTier != b.RadioTier) l.Add(BenchControl.Radio);
             if (a.DisplayTier != b.DisplayTier) l.Add(BenchControl.Display);
             if (a.CellsTier != b.CellsTier) l.Add(BenchControl.Cells);
+            if (a.MemoryTier != b.MemoryTier) l.Add(BenchControl.Memory);
+            if (a.StorageTier != b.StorageTier) l.Add(BenchControl.Storage);
+            if (a.CameraTier != b.CameraTier) l.Add(BenchControl.Camera);
+            if (a.SoftwareTier != b.SoftwareTier) l.Add(BenchControl.Software);
+            if (a.BodyTier != b.BodyTier) l.Add(BenchControl.Body);
             if (!BenchHistory.SameParts(a, b)) l.Add(BenchControl.Board);
             return l;
         }
@@ -239,6 +262,11 @@ namespace DeviceForge.Client.Screens
                 case BenchControl.Radio: return UpTier(ref to.RadioTier, from.RadioTier);
                 case BenchControl.Display: return UpTier(ref to.DisplayTier, from.DisplayTier);
                 case BenchControl.Cells: return UpTier(ref to.CellsTier, from.CellsTier);
+                case BenchControl.Memory: return UpTier(ref to.MemoryTier, from.MemoryTier);
+                case BenchControl.Storage: return UpTier(ref to.StorageTier, from.StorageTier);
+                case BenchControl.Camera: return UpTier(ref to.CameraTier, from.CameraTier);
+                case BenchControl.Software: return UpTier(ref to.SoftwareTier, from.SoftwareTier);
+                case BenchControl.Body: return UpTier(ref to.BodyTier, from.BodyTier);
                 default: return false;
             }
         }
@@ -290,13 +318,17 @@ namespace DeviceForge.Client.Screens
                 case BenchControl.Width: return _stW;
                 case BenchControl.Height: return _stH;
                 case BenchControl.Thickness: return _stT;
-                case BenchControl.Input: return _inputRow;
-                case BenchControl.Screen: return _stDiag;
+                case BenchControl.Input: return _shapeRow;
                 case BenchControl.Price: return _stPrice;
                 case BenchControl.Clock: case BenchControl.Soc: return _bin.TileOf((int)PartKind.Soc);
                 case BenchControl.Radio: return _bin.TileOf((int)PartKind.Radio);
                 case BenchControl.Cells: return _bin.TileOf(BenchBin.Battery);
-                case BenchControl.Display: return _displayTile;
+                case BenchControl.Display: case BenchControl.Screen: return SpecRowOf(LineId.Screen);
+                case BenchControl.Memory: return SpecRowOf(LineId.Memory);
+                case BenchControl.Storage: return SpecRowOf(LineId.Storage);
+                case BenchControl.Camera: return SpecRowOf(LineId.Camera);
+                case BenchControl.Software: return SpecRowOf(LineId.Software);
+                case BenchControl.Body: return SpecRowOf(LineId.Body);
                 default: return _btnAuto;
             }
         }
@@ -306,7 +338,7 @@ namespace DeviceForge.Client.Screens
         {
             switch (c)
             {
-                case BenchControl.Input: case BenchControl.Screen: case BenchControl.Display: return TabScreen;
+                case BenchControl.Screen: case BenchControl.Display: case BenchControl.Memory: case BenchControl.Storage: case BenchControl.Camera: case BenchControl.Software: case BenchControl.Body: return TabSpecs;
                 case BenchControl.Price: return TabCheck;
                 case BenchControl.Clock: case BenchControl.Soc: case BenchControl.Radio: case BenchControl.Cells: return TabParts;
                 default: return TabBody;

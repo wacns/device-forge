@@ -284,20 +284,12 @@ namespace DeviceForge.Client.Screens
             var b = _s.B;
             var sb = new StringBuilder();
             sb.Append("Heat = parts + display + hot spots\n\n");
-            double partsHeat = 0;
-            for (int k = 0; k < 5; k++)
-            {
-                var bp = _s.Parts[k];
-                if (!bp.Placed) continue;
-                partsHeat += bp.Heat;
-                sb.Append(Defs.Part((PartKind)k).Name).Append("   ").Append(bp.Heat.ToString("0.000")).Append(" W\n");
-            }
-            double hot = Defs.HotSpotHeat * b.HotSpots;
-            double display = Math.Max(0, b.Heat - partsHeat - hot);
-            sb.Append("Display   ").Append(display.ToString("0.000")).Append(" W\n");
-            if (b.HotSpots > 0) sb.Append("Hot spots   ").Append(hot.ToString("0.00")).Append(" W (chip touching the radio or battery)\n");
+            for (int k = 0; k < Lines.Count; k++)
+                if (b.LineHeat[k] >= 0.0005) sb.Append(Lines.All[k].Name).Append("   ").Append(b.LineHeat[k].ToString("0.000")).Append(" W\n");
+            if (b.ExtrasHeat >= 0.0005) sb.Append("Extras   ").Append(b.ExtrasHeat.ToString("0.000")).Append(" W\n");
+            if (b.HotSpots > 0) sb.Append("Hot spots   ").Append((Defs.HotSpotHeat * b.HotSpots).ToString("0.00")).Append(" W (chip touching the radio or battery)\n");
             sb.Append("Total ").Append(b.Heat.ToString("0.00")).Append(" W\n\n");
-            sb.Append("Cooling = 0.010 W/cm² × ").Append(b.Surface.ToString("0")).Append(" cm² of surface × 0.8 (ABS) = ").Append(b.Cooling.ToString("0.00")).Append(" W\n");
+            sb.Append("Cooling = 0.010 W/cm² × ").Append(b.Surface.ToString("0")).Append(" cm² of surface × how well the body carries heat away = ").Append(b.Cooling.ToString("0.00")).Append(" W\n");
             sb.Append("Under 80% of cooling: cool and quiet (×1.03). Over 100%: PERF throttles. Over 140%: fails certification. A thicker or bigger body cools better.");
             sb.Append(MarkNote(2));
             return sb.ToString();
@@ -309,21 +301,17 @@ namespace DeviceForge.Client.Screens
             var b = _s.B;
             var d = _s.D;
             var sb = new StringBuilder();
-            sb.Append("Battery = ").Append(b.BatteryCells).Append(" cells × 0.64 cm² × ").Append(Math.Max(0, (d.T - 5) / 10.0).ToString("0.00")).Append(" cm deep (T − 5 mm) × ")
-              .Append(Defs.CellDensity(d.CellsTier).ToString("0.00")).Append(" Wh/cm³ (").Append(Defs.ChemistryName(d.CellsTier)).Append(") = ").Append(b.Wh.ToString("0.00")).Append(" Wh\n\n");
+            sb.Append("Battery = ").Append(b.BatteryCells).Append(" cells × ").Append((Bench.CellMm(d.Input) * Bench.CellMm(d.Input) / 100).ToString("0.00")).Append(" cm² × ").Append(Math.Max(0, (d.T - (Bench.Glass(d.Input) ? 3.5 : 5)) / 10.0).ToString("0.00")).Append(" cm deep × ")
+              .Append(Defs.CellDensity(d.CellsTier).ToString("0.00")).Append(" Wh/cm³ (").Append(BenchModel.CellName(d.CellsTier)).Append(") = ").Append(b.Wh.ToString("0.00")).Append(" Wh\n\n");
             sb.Append("Draw, after firmware:\n");
-            double partsDraw = 0;
-            for (int k = 0; k < 5; k++)
+            double sum = 0;
+            for (int k = 0; k < Lines.Count; k++)
             {
-                var bp = _s.Parts[k];
-                if (!bp.Placed) continue;
-                partsDraw += bp.Draw;
-                sb.Append(Defs.Part((PartKind)k).Name).Append("   ").Append(bp.Draw.ToString("0.000")).Append(" W\n");
+                sum += b.LineDraw[k];
+                if (b.LineDraw[k] >= 0.0005) sb.Append(Lines.All[k].Name).Append("   ").Append(b.LineDraw[k].ToString("0.000")).Append(" W\n");
             }
-            double baseDraw = Defs.BaseDraw * 0.98;
-            double display = Math.Max(0, b.Draw - partsDraw - baseDraw);
-            sb.Append("Display   ").Append(display.ToString("0.000")).Append(" W\n");
-            sb.Append("Base   ").Append(baseDraw.ToString("0.000")).Append(" W\n");
+            if (b.ExtrasDraw >= 0.0005) sb.Append("Extras   ").Append(b.ExtrasDraw.ToString("0.000")).Append(" W\n");
+            sb.Append("Always on   ").Append(Math.Max(0, b.Draw - sum - b.ExtrasDraw).ToString("0.000")).Append(" W\n");
             sb.Append("Total ").Append(b.Draw.ToString("0.000")).Append(" W\n\n");
             sb.Append("Stamina = ").Append(b.Wh.ToString("0.00")).Append(" Wh ÷ ").Append(b.Draw.ToString("0.000")).Append(" W = ").Append(b.Hours.ToString("0.0")).Append(" h, worth 4 STAMINA points an hour.");
             if (b.BatteryHotSpot) sb.Append("\nThe chip touches the battery: −5% STAMINA.");
@@ -336,8 +324,9 @@ namespace DeviceForge.Client.Screens
             if (_s == null) return "";
             var b = _s.B;
             var d = _s.D;
-            return "Board = floor((W − 6) ÷ 8) × floor((H − 10 − keypad) ÷ 8) = " + b.Cols + " × " + b.Rows + " = " + (b.Cols * b.Rows) + " cells of 8 mm.\n\n" +
-                   "The battery fills the largest free rectangle around its anchor: " + b.BatteryCells + " cells (" + b.BatW + " × " + b.BatH + "), at least " + Defs.MinBatteryCells + " needed.\n" +
+            string cell = Bench.CellMm(d.Input).ToString("0");
+            return "Board = " + b.Cols + " × " + b.Rows + " = " + (b.Cols * b.Rows) + " cells of " + cell + " mm" + (Bench.Glass(d.Input) ? "" : ", what the keys leave free") + (Bench.HingeRow(d) >= 0 ? "; the hinge takes one row" : "") + ".\n\n" +
+                   "The battery fills the largest free rectangle around its anchor" + (b.Bat2W > 0 ? ", and the largest one in the other half" : "") + ": " + b.BatteryCells + " cells, at least " + Defs.MinBatteryCells + " needed.\n" +
                    "Parts take " + b.PartCells + " cells. " + b.DeadCells + " free cells sit outside the battery and are wasted.\n\n" +
                    "Mass " + b.Mass.ToString("0") + " g: shell, parts and battery. BUILD loses 1% for every 5 g over the " + Defs.BandNames[(int)_s.Band] + " comfort of " + _s.Comfort.ToString("0") + " g." + MarkNote(4);
         }
@@ -463,8 +452,8 @@ namespace DeviceForge.Client.Screens
                     case "Display": return Theme.Axis[1];
                     case "Battery": return Theme.Axis[2];
                     case "Shell": return Theme.Axis[3];
-                    case "Radio": case "Audio": case "Vibration": case "IR port": case "Input": return Theme.Axis[4];
-                    default: return Theme.TextFaint;
+                    case "Assembly": return Theme.TextFaint;
+                    default: return Theme.Axis[4];
                 }
             }
 

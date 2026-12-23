@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 namespace DeviceForge.Client.UI
@@ -15,6 +16,17 @@ namespace DeviceForge.Client.UI
     {
         /// <summary>True when targets must be 44 u (Compact, Regular, or a touch run on Wide).</summary>
         public static bool BenchBig { get { return Theme.T.MinTarget >= 44; } }
+
+        /// <summary>True while a finger, a pen or the mouse button is really down (asked from the device, not from events, which can get lost).</summary>
+        public static bool BenchPressing()
+        {
+            var m = Mouse.current;
+            if (m != null && m.leftButton.isPressed) return true;
+            var t = Touchscreen.current;
+            if (t != null) foreach (var f in t.touches) if (f.press.isPressed) return true;
+            var p = Pen.current;
+            return p != null && p.tip.isPressed;
+        }
 
         // ---------------------------------------------------------------- spring
 
@@ -60,7 +72,7 @@ namespace DeviceForge.Client.UI
 
         /// <summary>
         /// The bench's tab bar: a picture and one word per tab. Unlike Kit.PicTabs it can be driven from code and a tab can
-        /// carry a small state picture in its corner (something to fix, something new). The tabs are named "bench-tab-0", ...
+        /// carry a small state picture in its corner (something to fix, something new). names: the element name of each tab.
         /// </summary>
         public sealed class BenchTabs : VisualElement
         {
@@ -69,7 +81,7 @@ namespace DeviceForge.Client.UI
             private readonly Action<int> _onSelect;
             public int Selected { get; private set; }
 
-            public BenchTabs(IList<PicTab> tabs, int selected, Action<int> onSelect)
+            public BenchTabs(IList<PicTab> tabs, IList<string> names, int selected, Action<int> onSelect)
             {
                 _onSelect = onSelect;
                 Selected = selected;
@@ -84,7 +96,7 @@ namespace DeviceForge.Client.UI
                 for (int i = 0; i < tabs.Count; i++)
                 {
                     int idx = i;
-                    var b = new VisualElement { name = "bench-tab-" + i };
+                    var b = new VisualElement { name = names[i] };
                     b.AddToClassList("df-pictab");
                     b.style.flexGrow = 1; b.style.flexBasis = 0;
                     b.style.minWidth = 44;
@@ -169,10 +181,9 @@ namespace DeviceForge.Client.UI
                 Border(_dot, new Color(1, 1, 1, 0.14f), 1);
                 _ring.Add(_dot);
                 Add(_ring);
-                Hit(this);
                 RegisterCallback<PointerEnterEvent>(e => { if (e.pointerType == UnityEngine.UIElements.PointerType.mouse) _dot.style.scale = new Scale(new Vector3(1.12f, 1.12f, 1)); });
                 RegisterCallback<PointerLeaveEvent>(_ => _dot.style.scale = new Scale(Vector3.one));
-                RegisterCallback<ClickEvent>(_ => { if (ConsumeSwallow(this)) return; if (!enabledInHierarchy) return; Sfx.Click(); onClick?.Invoke(); });
+                Click(this, onClick);   // Kit.Click knows a tap from a swipe and from a touch the system took away
             }
 
             public void SetSelected(bool on) { Border(_ring, on ? Theme.Amber : new Color(0, 0, 0, 0), 2); }
@@ -180,7 +191,7 @@ namespace DeviceForge.Client.UI
 
         // ---------------------------------------------------------------- tool glyphs and buttons
 
-        public enum BenchGlyph { Rotate, Remove, Info, Minus, Plus, Caret, More, Front, Done, Undo, Before }
+        public enum BenchGlyph { Rotate, Remove, Info, Minus, Plus, Caret, More, Front, Done, Undo, Before, Up }
 
         /// <summary>A small drawn glyph (rotate arrow, cross, info, minus, plus, caret, three dots, front, tick).</summary>
         public sealed class BenchGlyphIcon : Drawn
@@ -242,6 +253,11 @@ namespace DeviceForge.Client.UI
                         // one phone, half filled: the earlier half and today's
                         StrokeRoundRect(p, new Rect(P(6, 4), new Vector2(12 * s, 16 * s)), 2.5f * s, Color, 2 * s);
                         FillRoundRect(p, new Rect(P(6, 4), new Vector2(6 * s, 16 * s)), 2 * s, Color);
+                        break;
+                    case BenchGlyph.Up:
+                        // "a better one is here": a full arrow, readable at 16 u
+                        p.fillColor = Color;
+                        p.BeginPath(); p.MoveTo(P(12, 3)); p.LineTo(P(21, 13)); p.LineTo(P(15.5f, 13)); p.LineTo(P(15.5f, 21)); p.LineTo(P(8.5f, 21)); p.LineTo(P(8.5f, 13)); p.LineTo(P(3, 13)); p.ClosePath(); p.Fill();
                         break;
                     case BenchGlyph.Done:
                         p.BeginPath(); p.MoveTo(P(6, 12.5f)); p.LineTo(P(10.5f, 17)); p.LineTo(P(18, 7.5f)); p.Stroke();

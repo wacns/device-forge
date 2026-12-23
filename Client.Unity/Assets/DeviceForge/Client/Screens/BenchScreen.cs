@@ -15,17 +15,18 @@ namespace DeviceForge.Client.Screens
 {
     /// <summary>
     /// The Bench (docs/VISUAL.md §3.2, docs/LAYOUT.md §4.2): the phone lying open as pictures, a shelf of part tiles, six
-    /// gauges, and pages for the body, the screen, what is left to fix and the other models. Every edit re-evaluates the
+    /// gauges, and pages for the body and its shape, the spec sheet, what is left to fix and the other models. Every edit re-evaluates the
     /// design through Core.Bench at once and pushes the result to every gauge (timed: see <see cref="LastEditMs"/>).
     /// Session.SelectedDesignId is the design on the bench.
     ///
     /// Three frames, chosen in Build from the instrument area (Layout.UseCompactFrame) and re-checked on every resize:
-    /// - Compact: header, gauges, the board on its side, and a panel with five picture tabs (Parts, Body, Screen, Check, Models).
+    /// - Compact: header, gauges, the board on its side, and a panel with five picture tabs (Parts, Body, Specs, Check, Models).
     /// - Regular: the board and the pages side by side, the parts shelf along the bottom.
     /// - Wide: the same, with the models in their own column.
     ///
-    /// Files: Bench/BenchFrames.cs (frames, header, pages), Bench/BenchSheets.cs (a part's sheet, the gauges' "why" pages, the
-    /// build question), Bench/BenchFirst.cs (the first phone: the missing part and the two-way choice), Bench/BenchUndo.cs
+    /// Files: Bench/BenchFrames.cs (frames, header, pages), Bench/BenchSpecs.cs (the spec sheet), Bench/BenchLine.cs (one line:
+    /// its generations and upgrades; the extras), Bench/BenchShapes.cs (keypad, touch, fold), Bench/BenchSheets.cs (a part's sheet,
+    /// the gauges' "why" pages), Bench/BenchBuild.cs (who builds it), Bench/BenchFirst.cs (the first phone: the missing part and the two-way choice), Bench/BenchUndo.cs
     /// (Undo, Before, the battery flood), Bench/BenchOpen.cs (ways in from other screens).
     /// </summary>
     public sealed partial class BenchScreen : Instrument
@@ -44,9 +45,6 @@ namespace DeviceForge.Client.Screens
         private bool _rebuildQueued;
         private VisualElement _hookedRoot;
         private Vector2 _builtSize;
-
-        private static readonly TrackId[] TierTracks = { TrackId.Silicon, TrackId.Radio, TrackId.Display, TrackId.Cells };
-        private const int TierChip = 0, TierRadio = 1, TierDisplay = 2, TierCells = 3;
 
         // ================================================================ timing (a full board edit must update every gauge in under 16 ms)
 
@@ -183,7 +181,7 @@ namespace DeviceForge.Client.Screens
 
         private void SetEnabledAll(bool on)
         {
-            foreach (var p in new[] { _bodyControls, _screenControls, _priceRow }) p?.SetEnabled(on && !_locked);
+            foreach (var p in new[] { _bodyControls, _shapeRow, _priceRow }) p?.SetEnabled(on && !_locked);
             Kit.BenchEnable(_btnAuto, on && !_locked);
             _btnBuild.SetEnabled(on);
             _star.style.visibility = on ? new StyleEnum<Visibility>(StyleKeyword.Null) : new StyleEnum<Visibility>(Visibility.Hidden);   // never Visible: it would show through a full-screen sheet, which hides the shell
@@ -210,6 +208,8 @@ namespace DeviceForge.Client.Screens
             RefreshHeader();
             RefreshControls();
             RefreshCheck();
+            _specsDirty = true;
+            RefreshSpecs();
             UpdateListRow();
             RefreshSelection();
             RefreshHistory();
@@ -225,18 +225,82 @@ namespace DeviceForge.Client.Screens
             if (WantsChoice() && _choice == null) Root.schedule.Execute(() => ShowChoice(WantsChoice())).StartingIn(900);   // the radio lands first
         }
 
+        /// <summary>The shelf. On phones it is worked out only while it is open: every tile asks what its part would cost.</summary>
         private void RefreshBinOnly()
         {
             if (_s == null || _d == null) return;
-            var better = new bool[6];
-            better[(int)PartKind.Soc] = Better(TierChip);
-            better[(int)PartKind.Radio] = Better(TierRadio);
-            better[BenchBin.Battery] = Better(TierCells);
-            _bin.Set(_s, _locked, _board.BatteryTool, _board.ArmedKind, better);
+            if (_frame == Frame.Compact && _tab != TabParts) return;
+            _bin.Set(Shelf(), _locked);
         }
 
-        /// <summary>A better version of a part (see TierTracks) has been invented than the one in the phone.</summary>
-        private bool Better(int i) { return _d != null && TierOf(i) < G.S.Tiers[(int)TierTracks[i]]; }
+        private List<BenchTile> Shelf()
+        {
+            var l = new List<BenchTile>();
+            bool glass = Bench.Glass(_d.Input);
+            l.Add(PartTile(PartKind.Soc));
+            l.Add(PartTile(PartKind.Radio));
+            l.Add(new BenchTile
+            {
+                Id = BenchBin.Battery, Name = "Battery", Key = BenchArt.LineKey(LineId.Battery, _d.CellsTier), Accent = ArtKeys.CellsC, Price = _s.B.Hours.ToString("0.0") + " h",
+                On = _s.B.BatteryCells > 0, Must = _s.B.BatteryCells < Defs.MinBatteryCells, Star = Better(LineId.Battery), Holding = _board.BatteryTool, Tip = "Battery: tap to change it or move it.",
+            });
+            if (G.BestGen(LineId.Camera) > 0) l.Add(PartTile(PartKind.Camera));
+            if (_d.MemoryTier >= 2) l.Add(PartTile(PartKind.Memory));
+            if (_d.StorageTier >= 2) l.Add(PartTile(PartKind.Storage));
+            l.Add(PartTile(PartKind.Audio));
+            l.Add(PartTile(PartKind.Vibration));
+            if (!glass || Bench.Has(_d, PartKind.IrPort)) l.Add(PartTile(PartKind.IrPort));
+            foreach (var x in Lines.Extras)
+            {
+                bool mine = G.S.Tech.Extras.Contains(x.Id);
+                if (x.Cells == 0)
+                {
+                    if (!mine) continue;
+                    bool on = x.Id == Lines.FlashId ? _d.Flash : _d.Seal;
+                    if (x.Id == Lines.FlashId && !on && !Bench.Has(_d, PartKind.Camera)) continue;
+                    l.Add(new BenchTile { Id = x.Id == Lines.FlashId ? BenchBin.Flash : BenchBin.Seal, Name = x.Name, Key = BenchArt.ExtraKey(x.Id), Accent = ArtKeys.Extras, On = on, Price = (on ? "$" : "+$") + ExtraCost(x).ToString("0"), Tip = x.Effect });
+                    continue;
+                }
+                bool placed = Bench.Has(_d, x.Kind);
+                if (placed || mine && Bench.PartRule(x.Kind, _d) == null) l.Add(PartTile(x.Kind));
+            }
+            // a look ahead: the next extra whose month has come
+            if (!_locked && !G.TutorialOn)
+                foreach (var u in G.ExtraOffers(null))
+                {
+                    if (u.OpensWeek > G.S.Week) break;
+                    if (Lines.Extra(u.Extra).TouchOnly && !glass) continue;
+                    l.Add(new BenchTile { Id = BenchBin.More, Name = u.Title, Key = BenchArt.ExtraKey(u.Extra), Accent = ArtKeys.Research, Ahead = !u.CanBuy, Star = u.CanBuy, Price = u.Rp.ToString("0"), PriceKey = "icons/rp", Tip = u.Title + ": " + (u.CanBuy ? "you can learn it now." : u.Why + ".") });
+                    break;
+                }
+            return l;
+        }
+
+        /// <summary>Dollars an extra without a cell adds to every phone.</summary>
+        private double ExtraCost(ExtraDef x) { return x.Cost * Defs.Deflation(G.Year - x.Year) * Defs.ContractMarkup; }
+
+        private BenchTile PartTile(PartKind k)
+        {
+            int i = (int)k;
+            var bp = _s.Part(i);
+            var line = BenchModel.LineOf(k);
+            return new BenchTile
+            {
+                Id = i, Name = BenchModel.PartName[i], Key = BenchArt.PartKey(k, _d), Accent = BenchArt.PartAccent(k), On = bp.Placed, Drag = !bp.Placed && !_locked,
+                Must = !bp.Placed && (k == PartKind.Soc || k == PartKind.Radio), Holding = _board.ArmedKind == i,
+                // a second chip is the line's own: its better version is chosen on the Specs page
+                Star = bp.Placed && line.HasValue && k != PartKind.Memory && k != PartKind.Storage && Better(line.Value),
+                Price = (bp.Placed ? "$" : "+$") + bp.Cost.ToString("0"), Tip = BenchModel.PartName[i] + ": " + BenchModel.PartBlurb[i] + "\n" + BenchModel.PartRule(k) + ".",
+            };
+        }
+
+        /// <summary>A better version of a line has been invented than the one in the phone. A camera counts once it is on the board.</summary>
+        private bool Better(LineId line)
+        {
+            if (_d == null || G == null) return false;
+            int g = Game.UsedGen(_d, line);
+            return g > 0 && g < G.BestGen(line);
+        }
 
         private void OnSelectionChanged()
         {
@@ -259,6 +323,7 @@ namespace DeviceForge.Client.Screens
             bool ready = !_locked && _s.B.Legal;
             string price = "";
             if (_locked) Kit.SetAction(_btnBuild, "Copy it", "");
+            else if (ready && BuildingWait() > 0) { price = ""; Kit.SetAction(_btnBuild, "Wait " + BuildingWait() + " wk", ""); }
             else if (!ready)
             {
                 int n = 0;
@@ -268,9 +333,10 @@ namespace DeviceForge.Client.Screens
             else { price = "$" + (_s.Tooling / 1000).ToString("0") + "k"; Kit.SetAction(_btnBuild, "Build it", price); }
             var pl = _btnBuild.Q<Label>("price");
             if (pl != null) pl.style.color = ready && !_s.CanAffordTooling ? new StyleColor(Theme.Hex(0xB01810)) : new StyleColor(StyleKeyword.Null);
-            _btnBuildState.Key = _locked ? "icons/act_copy" : "icons/state_bad";
-            _btnBuildState.style.display = ready ? DisplayStyle.None : DisplayStyle.Flex;
-            var clock = ready && _buildClock ? DisplayStyle.Flex : DisplayStyle.None;
+            bool wait = ready && BuildingWait() > 0;
+            _btnBuildState.Key = _locked ? "icons/act_copy" : wait ? "icons/stat_time" : "icons/state_bad";
+            _btnBuildState.style.display = ready && !wait ? DisplayStyle.None : DisplayStyle.Flex;
+            var clock = ready && !wait && _buildClock ? DisplayStyle.Flex : DisplayStyle.None;
             _buildClockPic.style.display = clock;
             _buildWeeks.style.display = clock;
             _buildWeeks.text = _s.ProtoWeeks.ToString();
@@ -297,26 +363,22 @@ namespace DeviceForge.Client.Screens
             return f != null && (f == e || e.Contains(f));
         }
 
-        private bool CanUpgrade() { return Better(0) || Better(1) || Better(2) || Better(3); }
+        private bool CanUpgrade()
+        {
+            for (int i = 0; i < Lines.Count; i++) if (Better((LineId)i)) return true;
+            return false;
+        }
 
         private void RefreshControls()
         {
-            int asm = G.S.Tiers[(int)TrackId.Assembly];
-            double maxD = Bench.MaxDiagonal(_d, _d.DisplayTier);
-            SetStepper(_stW, (float)Math.Min(Defs.WMin(asm), _d.W), (float)Math.Max(Defs.WMax, _d.W), (float)_d.W);
-            SetStepper(_stH, (float)Math.Min(Defs.HMin, _d.H), (float)Math.Max(Defs.HMaxCap(asm), _d.H), (float)_d.H);
-            SetStepper(_stT, (float)Math.Min(Defs.TMin(asm), _d.T), (float)Math.Max(Defs.TMax, _d.T), (float)_d.T);
-            SetStepper(_stDiag, (float)Defs.MinDiagonal, (float)Math.Max(Defs.MinDiagonal + 0.1, Math.Max(maxD, _d.Diagonal)), (float)_d.Diagonal);
+            double wMin, wMax, hMin, hMax, tMin, tMax;
+            Bench.BodyLimits(_d.BodyTier, Bench.Strong(_d, LineId.Body), _d.Input, out wMin, out wMax, out hMin, out hMax, out tMin, out tMax);
+            SetStepper(_stW, (float)Math.Min(wMin, _d.W), (float)Math.Max(wMax, _d.W), (float)_d.W);
+            SetStepper(_stH, (float)Math.Min(hMin, _d.H), (float)Math.Max(hMax, _d.H), (float)_d.H);
+            SetStepper(_stT, (float)Math.Min(tMin, _d.T), (float)Math.Max(tMax, _d.T), (float)_d.T);
             SetStepper(_stPrice, 19, 2999, (float)_d.PlannedPrice);
 
-            for (int i = 0; i < _inputs.Length; i++)
-            {
-                _inputs[i].Selected = Mathf.Clamp(_d.Input, 0, 2) == i;
-                bool open = Defs.InputAssemblyTier[i] <= asm || _d.Input == i;
-                if (_inputLocked[i] == open) { _inputLocked[i] = !open; _inputs[i].SetLock(open ? null : ArtKeys.Track(TrackId.Assembly)); }
-            }
-            _displayPic.Key = ArtKeys.Display(_d.DisplayTier);
-            Kit.BenchCorner(_displayTile, "new", Better(TierDisplay) && !_locked ? "icons/state_new" : null, 24, true);
+            RefreshShapes();
 
             _bandPic.Key = ArtKeys.Band((int)_s.Band);
             int col = Mathf.Clamp(_d.ShellColor, 0, Theme.Shells.Length - 1);
@@ -329,11 +391,6 @@ namespace DeviceForge.Client.Screens
             s.Min = lo;
             s.Max = Mathf.Max(lo, hi);
             s.SetValueWithoutNotify(v);
-        }
-
-        private int TierOf(int i)
-        {
-            switch (i) { case 0: return _d.SocTier; case 1: return _d.RadioTier; case 2: return _d.DisplayTier; default: return _d.CellsTier; }
         }
 
         // ================================================================ the Check page
@@ -401,8 +458,12 @@ namespace DeviceForge.Client.Screens
                 case BenchModel.FixAt.Parts: SelectTab(TabParts); Kit.BenchGlow(_bin.TileOf(it.Text.StartsWith("No SoC") ? (int)PartKind.Soc : (int)PartKind.Radio)); break;
                 case BenchModel.FixAt.Battery: SelectTab(TabParts); Kit.BenchGlow(_bin.TileOf(BenchBin.Battery)); break;
                 case BenchModel.FixAt.Body: SelectTab(TabBody); break;
-                case BenchModel.FixAt.Screen: SelectTab(TabScreen); break;
-                case BenchModel.FixAt.Chip: OpenPart((int)PartKind.Soc); break;
+                case BenchModel.FixAt.Shape: SelectTab(TabBody); OpenShapes(); break;
+                case BenchModel.FixAt.Screen: OpenLineSheet(LineId.Screen); break;
+                case BenchModel.FixAt.Chip: OpenLineSheet(LineId.Chip); break;
+                case BenchModel.FixAt.Memory: OpenLineSheet(LineId.Memory); break;
+                case BenchModel.FixAt.Software: OpenLineSheet(LineId.Software); break;
+                case BenchModel.FixAt.Extras: OpenExtras(); break;
             }
         }
 
@@ -418,7 +479,7 @@ namespace DeviceForge.Client.Screens
             e.style.marginRight = 6; e.style.marginTop = 6;
             e.style.backgroundColor = Theme.Well;
             Kit.Radius(e, Theme.T.RadiusCtl);
-            e.Add(Kit.Pic(m.Name.StartsWith("Colour") ? ArtKeys.Display(3) : m.Name.Contains("stamina") ? "icons/axis_stamina" : "parts/part_unknown", 32));
+            e.Add(Kit.Pic(MustPicture(m), 32));
             e.Add(Kit.Pic(met ? "icons/state_ok" : live ? "icons/state_bad" : "icons/calendar", 22));
             if (!live)
             {
@@ -430,6 +491,13 @@ namespace DeviceForge.Client.Screens
             Kit.BenchTapTip(e, () => (live ? "Buyers at this price expect: " : "From " + m.Year + ", buyers at this price will expect: ") + m.Name + ". "
                 + (met ? "Your phone has it." : live ? "Without it, testers take off 0.6." : "Your phone does not have it yet."));
             return e;
+        }
+
+        private static string MustPicture(Rating.MustHave m)
+        {
+            if (m.Extra > 0) return BenchArt.ExtraKey(m.Extra);
+            if (m.Name == "Touch") return BenchModel.InputPic[(int)InputKind.Touch];
+            return m.Line.HasValue && m.Gen > 0 ? BenchArt.LineKey(m.Line.Value, m.Gen) : "icons/axis_stamina";
         }
 
         // ================================================================ the models
@@ -504,13 +572,14 @@ namespace DeviceForge.Client.Screens
             _boardPre = null;
             bool removed = reason == "remove" && _board.LastRemoved != null;
             int kind = removed ? _board.LastRemoved.Kind : _board.Selection >= 0 && _board.Selection < _d.Parts.Count ? _d.Parts[_board.Selection].Kind : -1;
-            string part = kind >= 0 ? BenchModel.PartName[kind] : "part";
+            string part = kind >= 0 ? BenchModel.PartName[kind] : "Part";
             string label = reason == "battery" ? "battery spot" : removed ? part + " taken out" : reason == "place" ? part + " put in" : reason == "rotate" ? part + " turned" : part + " moved";
+            if (removed && kind == (int)PartKind.Camera) _d.Flash = false;   // it sat beside the lens
             Finish(pre ?? _d.Clone(), label);
             if (!removed) return;
             int id = _d.Id;
             var step = _hist.Newest;   // the toast takes back this change or none
-            Shell.Toast(part + " is out. " + (Layout.Touch ? "Tap" : "Click") + " to undo.", Theme.Warn, ArtKeys.Part((PartKind)kind, kind == 0 ? _d.SocTier : _d.RadioTier), () =>
+            Shell.Toast(part + " is out. " + (Layout.Touch ? "Tap" : "Click") + " to undo.", Theme.Warn, BenchArt.PartKey((PartKind)kind, _d), () =>
             {
                 if (Shell.Current == ScreenId.Bench && _d != null && _d.Id == id && step != null && _hist.Newest == step && !_locked) Undo();
                 else Shell.Toast("Too late to undo that here", Theme.Warn, "icons/state_warn");
@@ -526,76 +595,135 @@ namespace DeviceForge.Client.Screens
             Finish(before, label);
         }
 
-        /// <summary>A chassis change: parts that now hang off the board slide back where they fit, and the screen shrinks to fit.</summary>
+        /// <summary>
+        /// A change of the body: parts that lost their place slide to the nearest one that fits. The screen shrinks to fit; on a
+        /// touch phone, where it is the whole front, it grows along too.
+        /// </summary>
         private void Chassis(string label, Action change)
         {
             if (_d == null || _locked) return;
             double oldMax = Bench.MaxDiagonal(_d, _d.DisplayTier);
-            bool fitted = _d.Diagonal <= oldMax + 1e-9;
+            bool fitted = _d.Diagonal <= oldMax + 1e-9, full = Bench.Glass(_d.Input) && _d.Diagonal > oldMax - 0.11;
             var before = _d.Clone();
             change();
             BenchModel.ClampIntoBoard(_d);
             double max = Bench.MaxDiagonal(_d, _d.DisplayTier);
-            if (fitted && _d.Diagonal > max) _d.Diagonal = Math.Max(Defs.MinDiagonal, Math.Floor(max * 10) / 10.0);
+            if (fitted && (_d.Diagonal > max || full)) _d.Diagonal = Math.Max(Defs.MinDiagonal, Math.Floor(max * 10 + 1e-6) / 10.0);
             Finish(before, label);
         }
 
-        /// <summary>Puts another version of a part in (see TierTracks).</summary>
-        private void SetTier(int i, int tier)
+        /// <summary>Puts an owned generation of a line into the phone. False (with a word to the player) when it cannot be.</summary>
+        private bool SetGen(LineId line, int gen)
         {
-            if (_d == null || _locked) return;
-            int v = Mathf.Clamp(tier, 1, G.S.Tiers[(int)TierTracks[i]]);
-            if (v == TierOf(i)) return;
-            string[] names = { "other chip", "other radio", "other screen", "other battery" };
-            Chassis(names[i], () =>
+            if (_d == null || _locked) return false;
+            var before = _d.Clone();
+            double w = _d.W, h = _d.H;
+            string error;
+            if (!G.SetGen(_d, line, gen, out error))
             {
-                switch (i) { case TierChip: _d.SocTier = v; break; case TierRadio: _d.RadioTier = v; break; case TierDisplay: _d.DisplayTier = v; break; default: _d.CellsTier = v; break; }
-            });
-            Sfx.Tick(1f + 0.1f * v);
+                BenchHistory.Restore(before, _d);
+                Sfx.Error();
+                Shell.Toast(Words.Short(error ?? "Not possible", 7), Theme.Warn, "icons/state_warn");
+                return false;
+            }
+            if (w != _d.W || h != _d.H || line == LineId.Camera) BenchModel.ClampIntoBoard(_d); else BenchModel.KeepBattery(_d);
+            Finish(before, "other " + Lines.Line(line).Name.ToLowerInvariant());
+            Sfx.Tick(1f + 0.06f * gen);
+            return true;
         }
 
         /// <summary>A tap on a tile with a star: the best version goes straight in, and the picture says so.</summary>
-        private void PutBestIn(int i, VisualElement tile)
+        private bool PutBestIn(LineId line, VisualElement at)
         {
             double hours = _s.B.Hours;
-            int best = G.S.Tiers[(int)TierTracks[i]];
-            SetTier(i, best);
+            if (!SetGen(line, G.BestGen(line))) return false;
             Sfx.Place();
             Kit.Haptic();
             double gain = _s.B.Hours - hours;
-            Reward.Pop(tile, ArtKeys.Tier(TierTracks[i], best), i == TierCells && gain > 0.05 ? "+" + gain.ToString("0.0") + " h" : "New!", Theme.Lime);
+            Reward.Pop(at, BenchArt.LineKey(line, G.BestGen(line)), line == LineId.Battery && gain > 0.05 ? "+" + gain.ToString("0.0") + " h" : BenchWords.Short(Game.PhoneNumber(line, _d, _s.B)), Theme.Lime);
+            return true;
         }
 
-        private void TapTile(int i)
+        /// <summary>One tap puts a part in: where it leaves the most battery, moving nothing. Only when there is no such place the board is packed again.</summary>
+        private bool PutIn(PartKind k)
         {
-            if (_d == null || _s == null) return;
-            if (_peeking) return;
-            if (i == BenchBin.Battery)
+            if (_d == null || _locked || _peeking) return false;
+            string rule = Bench.PartRule(k, _d);
+            if (rule != null) { Sfx.Error(); Shell.Toast(Words.Short(rule, 7), Theme.Warn, BenchArt.PartKey(k, _d)); return false; }
+            var before = _d.Clone();
+            bool snug = Bench.AddPart(_d, G.Tech(), k);
+            if (!snug && !Bench.FitPart(_d, G.Tech(), k))
             {
-                if (_locked) OpenPart(SlotBattery);
-                else if (_board.BatteryTool) { _board.ToggleBatteryTool(); RefreshBinOnly(); }
-                else if (Better(TierCells)) PutBestIn(TierCells, _bin.TileOf(i));
-                else if (_s.B.BatW == 0) { _board.ToggleBatteryTool(); RefreshBinOnly(); }
-                else OpenPart(SlotBattery);
+                BenchHistory.Restore(before, _d);
+                Sfx.Error();
+                Shell.Toast("No room. Take a part out first.", Theme.Warn, "icons/stat_space");
+                return false;
+            }
+            _board.Disarm();
+            Finish(before, BenchModel.PartName[(int)k] + " put in");
+            FlyIn(k);
+            if (!snug) Shell.Toast("Moved the parts to make room", Theme.TextDim, "icons/act_auto");
+            if (k == PartKind.Camera) Intro.Show("i_camera");
+            return true;
+        }
+
+        /// <summary>Flash and Splash seal take no cell: they are on or off.</summary>
+        private bool FitZero(int extra, bool on)
+        {
+            if (_d == null || _locked || _peeking) return false;
+            var before = _d.Clone();
+            string error;
+            if (!G.FitExtra(_d, extra, on, out error)) { Sfx.Error(); Shell.Toast(Words.Short(error, 7), Theme.Warn, BenchArt.ExtraKey(extra)); return false; }
+            Finish(before, Lines.Extra(extra).Name + (on ? " put in" : " taken out"));
+            if (on) Sfx.Place(); else Sfx.Whoosh();
+            Kit.Haptic();
+            return true;
+        }
+
+        private bool TakeOut(PartKind k)
+        {
+            for (int i = 0; i < _d.Parts.Count; i++)
+                if (_d.Parts[i].Kind == (int)k) { _board.FlashPart(i); _board.RemoveSelected(); return true; }
+            return false;
+        }
+
+        private void TapTile(int id)
+        {
+            if (_d == null || _s == null || _peeking) return;
+            switch (id)
+            {
+                case BenchBin.Battery:
+                    if (_locked) OpenLineSheet(LineId.Battery);
+                    else if (_board.BatteryTool) { _board.ToggleBatteryTool(); RefreshBinOnly(); }
+                    else if (Better(LineId.Battery)) PutBestIn(LineId.Battery, _bin.TileOf(id));
+                    else if (_s.B.BatW == 0) { _board.ToggleBatteryTool(); RefreshBinOnly(); }
+                    else OpenLineSheet(LineId.Battery);
+                    return;
+                case BenchBin.Flash: FitZero(Lines.FlashId, !_d.Flash); return;
+                case BenchBin.Seal: FitZero(Lines.SealId, !_d.Seal); return;
+                case BenchBin.More: LearnExtras(); return;
+            }
+            var kind = (PartKind)id;
+            if (!Bench.Has(_d, kind))
+            {
+                if (_locked) { OpenPart(id); return; }
+                if (kind == PartKind.Radio && PlaceMissing()) return;
+                if (_board.ArmedKind == id) { _board.Disarm(); return; }
+                PutIn(kind);
                 return;
             }
-            bool placed = _s.Parts[i].Placed;
-            if (!placed && !_locked)
-            {
-                if (i == (int)PartKind.Radio && PlaceMissing()) return;
-                _board.Arm(i);
-                return;
-            }
-            int t = i == (int)PartKind.Soc ? TierChip : i == (int)PartKind.Radio ? TierRadio : -1;
-            if (!_locked && t >= 0 && Better(t)) { PutBestIn(t, _bin.TileOf(i)); return; }
-            if (placed) for (int k = 0; k < _d.Parts.Count; k++) if (_d.Parts[k].Kind == i) { _board.FlashPart(k); break; }
-            OpenPart(i);
+            var line = BenchModel.LineOf(kind);
+            bool chip = kind == PartKind.Memory || kind == PartKind.Storage;
+            if (!_locked && line.HasValue && !chip && Better(line.Value)) { PutBestIn(line.Value, _bin.TileOf(id)); return; }
+            for (int k = 0; k < _d.Parts.Count; k++) if (_d.Parts[k].Kind == id) { _board.FlashPart(k); break; }
+            OpenPart(id);
         }
 
         private void SetColour(int i)
         {
             if (_d == null || _locked) return;
             Edit("colour", () => _d.ShellColor = i);
+            PaintChoice();
             RebuildList();
         }
 
@@ -642,13 +770,15 @@ namespace DeviceForge.Client.Screens
         private void NewFromPreset(int i)
         {
             if (G == null) return;
-            var d = G.NewDesign(BenchModel.Preset(G, i));
+            var template = BenchModel.Preset(G, i);
+            BenchModel.ToTouch(G, template, i);
+            var d = G.NewDesign(template);
             G.UpgradeToCurrent(d);
             BenchModel.ClampIntoBoard(d);
             Session.SelectedDesignId = d.Id;
             Sfx.Place();
             Session.Changed();
-            Shell.Toast("New phone: " + d.Name, Theme.Amber, BenchModel.PresetPic[i]);
+            Shell.Toast("New phone: " + d.Name, Theme.Amber, BenchModel.PresetPicture(G, i));
         }
 
         private void DeleteAsk()
@@ -676,13 +806,28 @@ namespace DeviceForge.Client.Screens
                 return;
             }
             if (!_s.CanAffordTooling) { Sfx.Error(); Shell.Toast("Not enough money to build it", Theme.Red, "icons/cash"); return; }
-            if (Lesson.Active) BuildNow(); else OpenBuild();   // the first lesson: one tap, no second question
+            if (BuildingWait() > 0)
+            {
+                Sfx.Error();
+                Shell.Toast(G.PhoneCap == 1 ? "One phone at a time in here" : "Only " + G.PhoneCap + " phones at a time here", Theme.Warn, "icons/stat_time", () => Shell.Show(ScreenId.Products));
+                return;
+            }
+            if (Lesson.Active) BuildNow(null); else OpenBuild();   // the first lesson: one tap, no second question
         }
 
-        private void BuildNow()
+        /// <summary>Weeks until there is a free place to build another phone; 0 = now.</summary>
+        private int BuildingWait()
+        {
+            int busy = 0, first = int.MaxValue;
+            foreach (var p in G.S.Products)
+                if (p.Owner < 0 && p.Stage == (int)ProductStage.Prototyping) { busy++; first = Math.Min(first, p.ReadyWeek); }
+            return busy < G.PhoneCap ? 0 : Math.Max(1, first - G.S.Week);
+        }
+
+        private void BuildNow(List<int> team)
         {
             string err;
-            var p = G.StartPrototype(_d.Id, out err);
+            var p = G.StartPrototype(_d.Id, team, out err);
             if (p == null) { Sfx.Error(); Shell.Toast(Words.Short(err ?? "It could not start", 7), Theme.Red, "icons/state_warn"); return; }
             Sfx.Stamp();
             Session.SelectedProductId = p.Id;
@@ -728,7 +873,8 @@ namespace DeviceForge.Client.Screens
             _board?.Tick(dt);
             StepHistory();
             FollowLesson();
-            if (_previewDirty && _d != null)
+            bool leaving = GameApp.I != null && GameApp.I.Preview != null && GameApp.I.Preview.Leaving;   // the keys are just leaving the phone: let that move end
+            if (_previewDirty && _d != null && !leaving)
             {
                 var pv = GameApp.I != null ? GameApp.I.Preview : null;
                 if (pv != null)
@@ -785,8 +931,8 @@ namespace DeviceForge.Client.Screens
         // ================================================================ dev hooks (the smoke runner may call these)
 
         /// <summary>
-        /// Puts the Bench in a state for a screenshot: "tab:parts|body|screen|check|models" (the old names shell, specs, issues and
-        /// designs still work), "select" (the first part), "arm" (the first part kind not on the board), "battery" (battery tool),
+        /// Puts the Bench in a state for a screenshot: "tab:parts|body|specs|check|models" (the old names shell, screen, issues and
+        /// designs still work), "line:battery" .. "line:extras" (a line's sheet), "shape:0" .. "shape:4", "select" (the first part), "arm" (the first part kind not on the board), "battery" (battery tool),
         /// "edited" (Undo on, marks at the old values), "undo", "before" (Before held), "flood" (the battery grows), "suggest"
         /// (a suggestion's glow and notches), "part", "why:0".."why:4", "star", "build" (sheets), "choice" (the two-way choice),
         /// "clear". Returns false if not applicable.
@@ -797,19 +943,27 @@ namespace DeviceForge.Client.Screens
             state = (state ?? "").ToLowerInvariant();
             if (state.StartsWith("tab:"))
             {
-                if (_compactTabs == null) return false;
-                string[] names = { "parts", "body", "screen", "check", "models" }, old = { "parts", "shell", "specs", "issues", "designs" };
+                if (_tabs == null) return false;
+                string[] names = { "parts", "body", "specs", "check", "models" }, old = { "parts", "shell", "screen", "issues", "designs" };
                 int i = Mathf.Max(Array.IndexOf(names, state.Substring(4)), Array.IndexOf(old, state.Substring(4)));
-                if (i < 0) return false;
+                if (i < 0 || Array.IndexOf(_tabPages, i) < 0) return false;
                 SelectTab(i);
                 return true;
             }
+            if (state.StartsWith("line:"))
+            {
+                for (int i = 0; i < Lines.Count; i++) if (((LineId)i).ToString().ToLowerInvariant() == state.Substring(5)) { OpenLineSheet((LineId)i); return true; }
+                if (state != "line:extras") return false;
+                OpenExtras();
+                return true;
+            }
+            if (state.StartsWith("shape:")) return PickShape(state[6] - '0', false);
             if (state.StartsWith("why:")) { OpenWhy(Mathf.Clamp(state[4] - '0', 0, 4)); return true; }
             switch (state)
             {
                 case "edited": case "undo": case "before": case "flood": case "suggest": case "remove":
                     return DevHistoryState(state);
-                case "part": OpenPart((int)PartKind.Soc); return true;
+                case "part": OpenPart((int)PartKind.Audio); return true;
                 case "star": OpenStar(); return true;
                 case "build": if (_locked || !_s.B.Legal) return false; OpenBuild(); return true;
                 case "choice": if (_locked) return false; ShowChoice(true); return true;
@@ -820,7 +974,7 @@ namespace DeviceForge.Client.Screens
                 case "arm":
                     for (int k = 0; k < 5; k++)
                     {
-                        bool on = false;
+                        bool on = Bench.PartRule((PartKind)k, _d) != null;
                         foreach (var p in _d.Parts) if (p.Kind == k) on = true;
                         if (!on) { _board.Arm(k); return true; }
                     }
@@ -909,8 +1063,8 @@ namespace DeviceForge.Client.Screens
         {
             if (_d == null) return "";
             double max = Bench.MaxDiagonal(_d, _d.DisplayTier);
-            return "The screen, corner to corner. The biggest that fits here is " + max.ToString("0.0") + "\": the body needs room around it (" + Defs.DisplayBezel(_d.DisplayTier).ToString("0.0") +
-                   " mm at each side) and above the keys, and this kind of screen goes up to " + Defs.DisplayMaxDiagonal(_d.DisplayTier).ToString("0.0") + "\".\nA bigger screen is nicer, but costs more and uses more battery.";
+            return "The screen, corner to corner. The biggest that fits here is " + max.ToString("0.0") + "\": the body needs room around it (" + (Bench.Glass(_d.Input) ? Defs.GlassSide[Mathf.Clamp(_d.BodyTier, 6, 9)] : Defs.DisplayBezel(_d.DisplayTier)).ToString("0.0") +
+                   " mm at each side)" + (Bench.Glass(_d.Input) ? "" : " and above the keys") + ", and this kind of screen goes up to " + Defs.DisplayMaxDiagonal(_d.DisplayTier).ToString("0.0") + "\".\nA bigger screen is nicer, but costs more and uses more battery.";
         }
 
         private string EstimateWhy()

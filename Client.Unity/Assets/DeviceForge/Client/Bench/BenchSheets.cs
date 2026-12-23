@@ -11,14 +11,11 @@ using Axis = DeviceForge.Core.Axis;
 namespace DeviceForge.Client.Screens
 {
     /// <summary>
-    /// The bench's sheets, one tap behind the pictures: a part (its versions, what it adds, the chip's speed), why a gauge says
-    /// what it says, the stars, and the build question. Each starts with pictures; the full sums and rules are behind the "?".
+    /// The bench's sheets, one tap behind the pictures: a plain part (what it adds, take it out), why a gauge says what it says,
+    /// and the stars. Parts with generations open their line (BenchLine.cs). Each starts with pictures; the full sums and rules are behind the "?".
     /// </summary>
     public sealed partial class BenchScreen
     {
-        /// <summary>Slots of OpenPart after the five part kinds.</summary>
-        private const int SlotBattery = 5, SlotDisplay = 6;
-
         private static VisualElement Line(Align align = Align.Center)
         {
             var e = new VisualElement();
@@ -46,136 +43,53 @@ namespace DeviceForge.Client.Screens
 
         // ================================================================ a part
 
-        /// <summary>A part's sheet: what it adds now, the versions you have invented (tap one to put it in) and the next one.</summary>
-        private void OpenPart(int slot)
+        /// <summary>A part's sheet: what it adds to this phone, where it may lie, take it out. The chip, radio and camera open their line instead.</summary>
+        private void OpenPart(int kind)
         {
             if (_d == null || _s == null || _peeking) return;
-            var body = new VisualElement();
+            var k = (PartKind)kind;
+            var line = BenchModel.LineOf(k);
+            if (line.HasValue && k != PartKind.Memory && k != PartKind.Storage) { OpenLineSheet(line.Value); return; }
+            var body = new VisualElement { name = "part-sheet" };
             VisualElement card = null;
-            Action fill = null;
-            fill = () => { body.Clear(); FillPart(body, slot, fill, () => Shell.CloseModal(card)); };
-            fill();
-            string title = slot == SlotBattery ? "Battery" : slot == SlotDisplay ? "Screen" : BenchModel.PartName[slot];
-            card = Shell.OpenSheet(title, body, 680, true);
-        }
-
-        private void FillPart(VisualElement body, int slot, Action again, Action close)
-        {
-            int t = slot == (int)PartKind.Soc ? TierChip : slot == (int)PartKind.Radio ? TierRadio : slot == SlotDisplay ? TierDisplay : slot == SlotBattery ? TierCells : -1;
-            string key = t >= 0 ? ArtKeys.Tier(TierTracks[t], TierOf(t)) : PartKey(slot);
-            var head = new VisualElement();
-            body.Add(head);
-            FillFacts(head, slot, key);
-
-            if (t >= 0)
-            {
-                var row = Wrapped();
-                row.style.alignItems = Align.Stretch;
-                row.style.marginTop = 12;
-                var track = TierTracks[t];
-                int cur = TierOf(t), max = G.S.Tiers[(int)track], from = Mathf.Max(1, Mathf.Min(cur, max - 4));
-                for (int v = from; v <= max; v++)
-                {
-                    int tier = v;
-                    var c = VersionCard(track, tier, () => { if (_locked || tier == TierOf(t)) return; SetTier(t, tier); again(); });
-                    c.Selected = tier == cur;
-                    if (tier == max && cur < max) Kit.BenchCorner(c, "new", "icons/state_new", 24, true);
-                    row.Add(c);
-                }
-                if (Defs.Tier(track, max + 1) != null)
-                {
-                    var next = VersionCard(track, max + 1, () => { close(); Shell.Show(ScreenId.Research); });
-                    next.SetLock("icons/nav_research", "Invent");
-                    row.Add(next);
-                }
-                body.Add(row);
-            }
-            if (_locked) return;
-
-            if (slot == (int)PartKind.Soc)
-            {
-                // slow and cool, or fast and hot
-                var speed = Line();
-                speed.style.marginTop = 12;
-                speed.Add(Kit.Pic("parts/clock_slow", 56));
-                var st = new Kit.Stepper((float)(_d.Clock * 100), (float)(Defs.MinClock * 100), (float)(Defs.MaxClock * 100), 5, v => v.ToString("0") + "%", v => { Edit("chip speed", () => _d.Clock = Math.Round(v) / 100.0); FillFacts(head, slot, key); });
-                st.name = "chip-speed";
-                st.style.marginLeft = 8; st.style.marginRight = 8;
-                speed.Add(st);
-                speed.Add(Kit.Pic("parts/clock_fast", 56));
-                speed.Add(Kit.Why("How fast the chip runs. Faster scores more, but the heat grows with the square of the speed and it uses more battery. The cost stays the same."));
-                body.Add(speed);
-            }
-            var actions = Line();
-            actions.style.marginTop = 12;
-            if (slot == SlotBattery) actions.Add(Kit.ActionButton("Move it", key, () => { close(); if (!_board.BatteryTool) _board.ToggleBatteryTool(); RefreshBinOnly(); }));
-            else if (slot < 5 && _s.Parts[slot].Placed)
-                actions.Add(Kit.ActionButton("Take out", "icons/act_remove", () =>
-                {
-                    close();
-                    for (int i = 0; i < _d.Parts.Count; i++) if (_d.Parts[i].Kind == slot) { _board.FlashPart(i); _board.RemoveSelected(); return; }
-                }));
-            if (actions.childCount > 0) body.Add(actions);
-        }
-
-        /// <summary>The part's picture and what it adds to this phone now; filled again after a change.</summary>
-        private void FillFacts(VisualElement host, int slot, string key)
-        {
-            host.Clear();
             var top = Line();
-            var tile = Kit.PicTile(key, Theme.T.CardPic + 24, slot == SlotBattery ? ArtKeys.CellsC : slot == SlotDisplay ? ArtKeys.DisplayC : BenchArt.PartAccent((PartKind)slot));
+            var tile = Kit.PicTile(BenchArt.PartKey(k, _d), Theme.T.CardPic + 24, BenchArt.PartAccent(k));
             tile.style.marginRight = 12;
             top.Add(tile);
+            var words = new VisualElement();
+            words.style.flexGrow = 1; words.style.flexShrink = 1; words.style.flexBasis = 0;
+            words.Add(Kit.Text(BenchModel.PartBlurb[kind], Theme.Fs, Theme.Text));
+            words.Add(Kit.Text(BenchModel.PartRule(k) + ".", Theme.FsSmall, Theme.TextDim));
+            top.Add(words);
+            body.Add(top);
             var facts = Wrapped();
-            facts.style.flexGrow = 1; facts.style.flexShrink = 1; facts.style.flexBasis = 0;
-            top.Add(facts);
-            string why;
-            if (slot == SlotBattery)
+            facts.style.marginTop = 10;
+            var bp = _s.Part(kind);
+            Pill(facts, "icons/stat_cost", "$" + bp.Cost.ToString("0"), "What it adds to the cost of every phone: " + Kit.BenchMoney(bp.Cost) + ".");
+            for (int a = 0; a < 5; a++)
+                if (a != (int)Axis.Stamina && bp.Axis[a] >= 0.05) Pill(facts, ArtKeys.Axis(a), "+" + bp.Axis[a].ToString("0.#"), "It adds " + bp.Axis[a].ToString("0.0") + " to " + Defs.AxisNames[a].ToLowerInvariant() + ".", Theme.Lime);
+            if (bp.Hours < -0.05) Pill(facts, "icons/axis_stamina", "−" + (-bp.Hours).ToString("0.0") + " h", "It uses battery: " + bp.Draw.ToString("0.00") + " W.", Theme.Warn);
+            if (bp.Heat >= 0.05) Pill(facts, "icons/stat_heat", "+" + bp.Heat.ToString("0.0") + " W", "It makes " + bp.Heat.ToString("0.00") + " W of heat.", Theme.Warn);
+            Pill(facts, "icons/stat_space", bp.W + "×" + bp.H, "The cells it takes on the board.");
+            body.Add(facts);
+            if (!_locked)
             {
-                var b = _s.B;
-                Pill(facts, "icons/axis_stamina", b.Hours.ToString("0.0") + " h", "How long it lasts.");
-                Pill(facts, "parts/cell_tile", b.BatteryCells + " cells", "How much room the battery has on the board.");
-                Pill(facts, "icons/stat_cost", "$" + CostOf("Battery").ToString("0"), "What the battery costs in every phone.");
-                why = "The battery fills the biggest free rectangle on the board, at least " + Defs.MinBatteryCells + " cells. Every cell a part takes, the battery loses.\n\n" + _gauges.Sums(BenchGauges.Hours);
+                var actions = Line();
+                actions.style.marginTop = 4;
+                bool on = bp.Placed;
+                var b = Kit.ActionButton(on ? "Take out" : "Put in", on ? "icons/act_remove" : BenchArt.PartKey(k, _d), () => { Shell.CloseModal(card); if (on) TakeOut(k); else PutIn(k); });
+                b.name = on ? "part-out" : "part-in";
+                actions.Add(b);
+                if (line.HasValue)
+                {
+                    var better = Kit.ActionButton("Better ones", BenchArt.LineIcon(line.Value), () => { Shell.CloseModal(card); OpenLineSheet(line.Value); });
+                    better.name = "part-line";
+                    better.style.marginLeft = 8;
+                    actions.Add(better);
+                }
+                body.Add(actions);
             }
-            else if (slot == SlotDisplay)
-            {
-                Pill(facts, ArtKeys.Axis((int)Axis.Screen), _s.B.Axis[(int)Axis.Screen].ToString("0"), "How nice the screen is.");
-                Pill(facts, "parts/size_screen", _d.Diagonal.ToString("0.0") + "\"", "Its size, corner to corner.");
-                Pill(facts, "icons/stat_cost", "$" + CostOf("Display").ToString("0"), "What the screen costs in every phone.");
-                why = DiagWhy();
-            }
-            else
-            {
-                var bp = _s.Parts[slot];
-                Pill(facts, "icons/stat_cost", "$" + bp.Cost.ToString("0"), "What it adds to the cost of every phone: " + Kit.BenchMoney(bp.Cost) + ".");
-                for (int k = 0; k < 5; k++)
-                    if (k != (int)Axis.Stamina && bp.Axis[k] >= 0.05) Pill(facts, ArtKeys.Axis(k), "+" + bp.Axis[k].ToString("0"), "It adds " + bp.Axis[k].ToString("0.0") + " to " + Defs.AxisNames[k].ToLowerInvariant() + ".", Theme.Lime);
-                if (bp.Hours < -0.05) Pill(facts, "icons/axis_stamina", "−" + (-bp.Hours).ToString("0.0") + " h", "It uses battery: " + bp.Draw.ToString("0.00") + " W.", Theme.Warn);
-                if (bp.Heat >= 0.05) Pill(facts, "icons/stat_heat", "+" + bp.Heat.ToString("0.0") + " W", "It makes " + bp.Heat.ToString("0.00") + " W of heat.", Theme.Warn);
-                Pill(facts, "icons/stat_space", bp.W + "×" + bp.H, "The cells it takes on the board.");
-                why = BenchModel.PartBlurb[slot] + "\n" + BenchModel.PartRule[slot] + ".";
-                foreach (var i in _s.B.Issues) if (i.Part >= 0 && i.Part < _d.Parts.Count && _d.Parts[i.Part].Kind == slot) why += "\n• " + i.Text + ".";
-            }
-            facts.Add(Kit.Why(why.Replace("SoC", "chip")));
-            host.Add(top);
-        }
-
-        private static Kit.PicCard VersionCard(TrackId track, int tier, Action onClick)
-        {
-            var td = Defs.Tier(track, tier);
-            string name = track == TrackId.Cells ? BenchModel.CellName(tier) : td != null ? td.Name : tier.ToString();
-            var c = new Kit.PicCard(ArtKeys.Tier(track, tier), name, null, onClick);
-            c.style.width = Theme.T.CardPic + 40;
-            c.style.marginRight = 8; c.style.marginBottom = 8;
-            if (!Layout.Touch && td != null) Kit.BenchTip(c, () => name + ": " + td.Effect + ".");
-            return c;
-        }
-
-        private double CostOf(string line)
-        {
-            foreach (var kv in _s.B.CostLines) if (kv.Key == line) return kv.Value * (_s.B.PartsCost > 0 ? _s.B.UnitCost / _s.B.PartsCost : 1);
-            return 0;
+            card = Shell.OpenSheet(BenchModel.PartName[kind], body, 680, true);
         }
 
         // ================================================================ the gauges' pages
@@ -236,7 +150,7 @@ namespace DeviceForge.Client.Screens
                     foreach (var kv in lines)
                     {
                         string p;
-                        string n = BenchModel.CostLine(kv.Key, _d, G.S.Tiers[(int)TrackId.Assembly], out p);
+                        string n = BenchModel.CostLine(kv.Key, _d, out p);
                         WhyRow(well, p, n, (float)(kv.Value / max), ArtKeys.Money, "$" + kv.Value.ToString("0.0"));
                     }
                     break;
@@ -257,31 +171,25 @@ namespace DeviceForge.Client.Screens
                     bar.style.height = 26;
                     bar.style.marginBottom = 4;
                     well.Add(bar);
-                    double parts = 0;
-                    for (int k = 0; k < 5; k++)
-                    {
-                        if (!_s.Parts[k].Placed) continue;
-                        parts += _s.Parts[k].Heat;
-                        if (_s.Parts[k].Heat >= 0.005) WhyRow(well, PartKey(k), BenchModel.PartName[k], (float)(_s.Parts[k].Heat / b.Heat), Theme.Axis[0], _s.Parts[k].Heat.ToString("0.00"));
-                    }
-                    double hot = Defs.HotSpotHeat * b.HotSpots, disp = Math.Max(0, b.Heat - parts - hot);
-                    WhyRow(well, ArtKeys.Display(_d.DisplayTier), "Screen", (float)(disp / b.Heat), Theme.Axis[0], disp.ToString("0.00"));
+                    for (int k = 0; k < Lines.Count; k++)
+                        if (b.LineHeat[k] >= 0.005) WhyRow(well, BenchArt.LineKey((LineId)k, _d.Gen((LineId)k)), Lines.All[k].Name, (float)(b.LineHeat[k] / b.Heat), Theme.Axis[0], b.LineHeat[k].ToString("0.00"));
+                    if (b.ExtrasHeat >= 0.005) WhyRow(well, BenchArt.ExtrasIcon, "Extras", (float)(b.ExtrasHeat / b.Heat), Theme.Axis[0], b.ExtrasHeat.ToString("0.00"));
+                    double hot = Defs.HotSpotHeat * b.HotSpots;
                     if (b.HotSpots > 0) WhyRow(well, "parts/board_hotspot", "Hot spots", (float)(hot / b.Heat), Theme.Red, hot.ToString("0.00"));
                     break;
                 }
                 case BenchGauges.Hours:
                 {
-                    title = "Battery"; pic = ArtKeys.Cells(_d.CellsTier); value = b.Hours.ToString("0.0") + " h"; color = b.Hours >= _s.MedianHours ? Theme.Lime : Theme.Warn;
+                    title = "Battery"; pic = BenchArt.LineKey(LineId.Battery, _d.CellsTier); value = b.Hours.ToString("0.0") + " h"; color = b.Hours >= _s.MedianHours ? Theme.Lime : Theme.Warn;
                     say = "Other phones at this price last " + _s.MedianHours.ToString("0.0") + " hours. This is who drinks the battery:";
-                    double parts = 0, draw = Math.Max(1e-6, b.Draw), rest = Defs.BaseDraw * 0.98;
-                    for (int k = 0; k < 5; k++)
+                    double draw = Math.Max(1e-6, b.Draw), sum = b.ExtrasDraw;
+                    for (int k = 0; k < Lines.Count; k++)
                     {
-                        if (!_s.Parts[k].Placed) continue;
-                        parts += _s.Parts[k].Draw;
-                        WhyRow(well, PartKey(k), BenchModel.PartName[k], (float)(_s.Parts[k].Draw / draw), Theme.Axis[2], (100 * _s.Parts[k].Draw / draw).ToString("0") + "%");
+                        sum += b.LineDraw[k];
+                        if (b.LineDraw[k] / draw >= 0.005) WhyRow(well, BenchArt.LineKey((LineId)k, _d.Gen((LineId)k)), Lines.All[k].Name, (float)(b.LineDraw[k] / draw), Theme.Axis[2], (100 * b.LineDraw[k] / draw).ToString("0") + "%");
                     }
-                    double disp = Math.Max(0, b.Draw - parts - rest);
-                    WhyRow(well, ArtKeys.Display(_d.DisplayTier), "Screen", (float)(disp / draw), Theme.Axis[2], (100 * disp / draw).ToString("0") + "%");
+                    if (b.ExtrasDraw / draw >= 0.005) WhyRow(well, BenchArt.ExtrasIcon, "Extras", (float)(b.ExtrasDraw / draw), Theme.Axis[2], (100 * b.ExtrasDraw / draw).ToString("0") + "%");
+                    if (draw - sum > 0.005 * draw) WhyRow(well, "icons/stat_time", "Always on", (float)((draw - sum) / draw), Theme.Axis[2], (100 * (draw - sum) / draw).ToString("0") + "%");
                     if (b.BatteryHotSpot) WhyRow(well, "parts/board_hotspot", "Chip too close", -1, Theme.Red, "−5%");
                     break;
                 }
@@ -290,8 +198,8 @@ namespace DeviceForge.Client.Screens
                     title = "Space"; pic = "icons/stat_space"; value = b.BatteryCells + " cells";
                     say = b.DeadCells > 0 ? "Wasted spots do nothing. Move the parts closer together." : "No spot is wasted. Well packed!";
                     int total = Math.Max(1, b.Cols * b.Rows);
-                    WhyRow(well, ArtKeys.Cells(_d.CellsTier), "Battery", b.BatteryCells / (float)total, Theme.Blue, b.BatteryCells.ToString());
-                    WhyRow(well, ArtKeys.Soc(_d.SocTier), "Parts", b.PartCells / (float)total, Theme.Axis[0], b.PartCells.ToString());
+                    WhyRow(well, BenchArt.LineKey(LineId.Battery, _d.CellsTier), "Battery", b.BatteryCells / (float)total, Theme.Blue, b.BatteryCells.ToString());
+                    WhyRow(well, BenchArt.LineKey(LineId.Chip, _d.SocTier), "Parts", b.PartCells / (float)total, Theme.Axis[0], b.PartCells.ToString());
                     WhyRow(well, "parts/board_waste", "Wasted", b.DeadCells / (float)total, Theme.Warn, b.DeadCells.ToString());
                     WhyRow(well, "icons/stat_weight", "Weight", (float)(b.Mass / Math.Max(1, 2 * _s.Comfort)), b.Mass > _s.Comfort ? Theme.Warn : Theme.Lime, b.Mass.ToString("0") + " g", 0.5f);
                     break;
@@ -350,36 +258,6 @@ namespace DeviceForge.Client.Screens
                 if (m.Bands[(int)_s.Band] && shown.Count < 3 && shown.Add(m.Name)) who.Add(MustChip(m));
             body.Add(who);
             Shell.OpenSheet("Stars", body, 640, true);
-        }
-
-        // ================================================================ the build question
-
-        /// <summary>The phone, what building the first one costs, and one amber button.</summary>
-        private void OpenBuild()
-        {
-            var body = Line();
-            body.Add(BenchArt.Phone(_d, Mathf.Max(130, Theme.T.Hero * 0.8f)));
-            var right = new VisualElement();
-            right.style.flexGrow = 1; right.style.flexShrink = 1; right.style.flexBasis = 0;
-            right.style.marginLeft = 16;
-            var facts = Wrapped();
-            Pill(facts, "icons/cash", Game.Money(_s.Tooling), ToolingWhy());
-            Pill(facts, "icons/stat_time", _s.ProtoWeeks + " wk", "Ready around " + Game.DateString(G.S.Week + _s.ProtoWeeks) + ".");
-            Pill(facts, "icons/star", StarRange(), EstimateWhy(), Theme.RatingColor(_s.EstMid));
-            Pill(facts, "icons/stat_cost", "$" + _s.B.UnitCost.ToString("0"), "What each phone costs to make.");
-            right.Add(facts);
-            var note = Line();
-            note.Add(Kit.Pic("icons/state_lock", 28));
-            var l = Kit.Text("After this it cannot be changed.", Theme.FsSmall, Theme.TextDim);
-            l.style.marginLeft = 6;
-            l.style.flexShrink = 1;
-            note.Add(l);
-            right.Add(note);
-            body.Add(right);
-            VisualElement card = null;
-            var yes = new SheetAction("Build it", () => { Shell.CloseModal(card); BuildNow(); }, Kit.BtnKind.Primary);
-            card = Shell.OpenSheet(_d.Name, body, 640, true, yes);
-            yes.Button.name = "build-commit";
         }
     }
 }

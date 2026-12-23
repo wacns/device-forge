@@ -15,18 +15,21 @@ namespace DeviceForge.Client.Screens
     public sealed partial class BenchScreen
     {
         // page ids; on phones they are also the tab numbers (App/BenchResume.cs keeps the open one)
-        private const int TabParts = 0, TabBody = 1, TabScreen = 2, TabCheck = 3, TabModels = 4;
+        private const int TabParts = 0, TabBody = 1, TabSpecs = 2, TabCheck = 3, TabModels = 4;
         private const int TabDesigns = TabModels;   // the last tab, as App/BenchResume.cs calls it
         private static readonly PicTab[] PageTabs =
         {
-            new PicTab("parts/soc_t2", "Parts"), new PicTab("parts/size_thick", "Body"), new PicTab("parts/size_screen", "Screen"),
+            new PicTab("parts/soc_t2", "Parts"), new PicTab("parts/size_thick", "Body"), new PicTab("icons/step_strong", "Specs"),
             new PicTab("icons/state_ok", "Check"), new PicTab("parts/phone_back", "Models"),
         };
+
+        private static readonly string[] PageNames = { "bench-tab-parts", "bench-tab-body", "bench-tab-specs", "bench-tab-check", "bench-tab-models" };
 
         private VisualElement _page;
         /// <summary>The page tabs, and which page each one shows.</summary>
         private Kit.BenchTabs _tabs;
         private int[] _tabPages;
+        private float _pageH = 400;   // the room a page has on a phone, worked out when the frame is built
         /// <summary>The same tabs, on phones only.</summary>
         private Kit.BenchTabs _compactTabs;
         private VisualElement[] _pages;
@@ -51,12 +54,6 @@ namespace DeviceForge.Client.Screens
         private Kit.Stepper _stW, _stH, _stT;
         private VisualElement _sizes, _paints, _btnPaint;   // phones: the colours take the place of the sizes
         private readonly List<Kit.BenchSwatch> _swatches = new List<Kit.BenchSwatch>();
-        // screen
-        private VisualElement _screenControls, _displayTile, _inputRow;
-        private Picture _displayPic;
-        private Kit.Stepper _stDiag;
-        private readonly Kit.PicCard[] _inputs = new Kit.PicCard[3];
-        private readonly bool[] _inputLocked = new bool[3];
         // check
         private Picture _pipPic, _bandPic;
         private Label _pipText;
@@ -74,7 +71,8 @@ namespace DeviceForge.Client.Screens
             _pages = null;
             _choice = null;
             _sizes = _paints = _btnPaint = null;
-            for (int i = 0; i < 3; i++) _inputLocked[i] = false;
+            _shapes.Clear();
+            _shapeRow = null;
         }
 
         // ================================================================ frames
@@ -89,18 +87,36 @@ namespace DeviceForge.Client.Screens
             bool narrow = w < 680;
             const float gap = 6;
             page.Add(BuildHeader(narrow));
-            _gauges = new BenchGauges(false, narrow, OpenGauge);
-            _gauges.style.marginTop = gap;
-            page.Add(_gauges);
+            float panelW = Mathf.Clamp(w * 0.44f, 246, 360), boardW = w - panelW - 8;
+            // where the board is wide enough the gauges stand over it alone, and the pages get their height
+            bool over = boardW >= 420;
+            _gauges = new BenchGauges(false, narrow || over, OpenGauge);
 
             var main = new VisualElement();
             main.style.flexDirection = FlexDirection.Row;
             main.style.flexGrow = 1;
             main.style.minHeight = 0;
             main.style.marginTop = gap;
-            main.Add(BuildBoardHost(1));
-            float panelW = Mathf.Clamp(w * 0.44f, 246, 360);
-            var panel = BuildPanel(new[] { TabParts, TabBody, TabScreen, TabCheck, TabModels }, panelW, gap);
+            var board = BuildBoardHost(1);
+            if (over)
+            {
+                var left = new VisualElement();
+                left.style.flexGrow = 1; left.style.flexShrink = 1; left.style.flexBasis = 0;
+                left.style.minWidth = 0; left.style.minHeight = 0;
+                left.Add(_gauges);
+                board.style.marginTop = gap;
+                left.Add(board);
+                main.Add(left);
+            }
+            else
+            {
+                _gauges.style.marginTop = gap;
+                page.Add(_gauges);
+                main.Add(board);
+            }
+            // the height a page has: under the header, the gauges when they run across, and the tabs
+            _pageH = Shell.ContentSize.y - 10 - 44 - gap - (over ? 0 : 44 + gap) - 50 - gap - 8;
+            var panel = BuildPanel(new[] { TabParts, TabBody, TabSpecs, TabCheck, TabModels }, panelW, gap);
             panel.style.marginLeft = 8;
             main.Add(panel);
             page.Add(main);
@@ -124,8 +140,9 @@ namespace DeviceForge.Client.Screens
             main.style.flexGrow = 1;
             main.style.minHeight = 0;
             main.style.marginTop = t.Gap;
+            _pageH = 400;
             float panelW = Mathf.Clamp(w * (wide ? 0.3f : 0.4f), 390, 520);
-            var panel = BuildPanel(wide ? new[] { TabBody, TabScreen, TabCheck } : new[] { TabBody, TabScreen, TabCheck, TabModels }, panelW, 8);
+            var panel = BuildPanel(wide ? new[] { TabBody, TabSpecs, TabCheck } : new[] { TabBody, TabSpecs, TabCheck, TabModels }, panelW, 8);
             panel.style.marginLeft = t.Gap;
             if (wide)
             {
@@ -155,8 +172,9 @@ namespace DeviceForge.Client.Screens
             panel.style.minHeight = 0;
             _tabPages = ids;
             var tabs = new PicTab[ids.Length];
-            for (int i = 0; i < ids.Length; i++) tabs[i] = PageTabs[ids[i]];
-            _tabs = new Kit.BenchTabs(tabs, 0, i => ShowPage(_tabPages[i]));
+            var names = new string[ids.Length];
+            for (int i = 0; i < ids.Length; i++) { tabs[i] = PageTabs[ids[i]]; names[i] = PageNames[ids[i]]; }
+            _tabs = new Kit.BenchTabs(tabs, names, 0, i => ShowPage(_tabPages[i]));
             panel.Add(_tabs);
             var host = new VisualElement();
             host.style.flexGrow = 1;
@@ -169,7 +187,7 @@ namespace DeviceForge.Client.Screens
             _pages[TabParts] = _bin;
             float pad = Layout.Compact ? 4 : 8;
             _pages[TabBody] = BuildBodyPage(width - 2 * pad);
-            _pages[TabScreen] = BuildScreenPage(width - 2 * pad);
+            _pages[TabSpecs] = BuildSpecsPage(width - 2 * pad);
             _pages[TabCheck] = BuildCheckPage(width - 2 * pad);
             _pages[TabModels] = BuildModelsPage();
             foreach (int id in ids)
@@ -196,7 +214,8 @@ namespace DeviceForge.Client.Screens
             if (at < 0) return;
             _tabs.Select(at, false);
             foreach (int id in _tabPages) _pages[id].style.display = id == page ? DisplayStyle.Flex : DisplayStyle.None;
-            _board.ShowDisplay = page == TabScreen;
+            if (page == TabParts) RefreshBinOnly();
+            if (page == TabSpecs) RefreshSpecs();
             if (page == TabModels) RebuildList();
         }
 
@@ -309,8 +328,8 @@ namespace DeviceForge.Client.Screens
             _btnRemove = Kit.BenchTool("icons/act_remove", () => _board.RemoveSelected(), () => "Take it out" + (Layout.Touch ? "" : " (Del)") + ". Dragging it off the board does the same.");
             _btnInfo = Kit.BenchTool(Kit.BenchGlyph.Info, () =>
             {
-                int k = _board.ArmedKind >= 0 ? _board.ArmedKind : _board.BatteryTool ? SlotBattery : _board.Selection >= 0 && _board.Selection < _d.Parts.Count ? _d.Parts[_board.Selection].Kind : -1;
-                if (k >= 0) OpenPart(k);
+                int k = _board.ArmedKind >= 0 ? _board.ArmedKind : _board.Selection >= 0 && _board.Selection < _d.Parts.Count ? _d.Parts[_board.Selection].Kind : -1;
+                if (k >= 0) OpenPart(k); else if (_board.BatteryTool) OpenLineSheet(LineId.Battery);
             }, () => "About this part.");
             _btnDone = Kit.BenchTool(Kit.BenchGlyph.Done, () => { if (!_board.Disarm()) _board.Deselect(); }, () => "Done.", Theme.Lime);
             _selBar.Add(_btnRotate); _selBar.Add(_btnRemove); _selBar.Add(_btnInfo); _selBar.Add(_btnDone);
@@ -339,14 +358,12 @@ namespace DeviceForge.Client.Screens
             _headTools.style.display = on ? DisplayStyle.None : DisplayStyle.Flex;
             if (!on) return;
             int kind = armed ? _board.ArmedKind : sel ? _d.Parts[i].Kind : -1;
-            _selPic.Key = kind < 0 ? ArtKeys.Cells(_d.CellsTier) : PartKey(kind);
+            _selPic.Key = kind < 0 ? BenchArt.LineKey(LineId.Battery, _d.CellsTier) : BenchArt.PartKey((PartKind)kind, _d);
             _selName.text = kind < 0 ? "Battery" : BenchModel.PartName[kind];
             bool square = !sel || _d.Parts[i].W == _d.Parts[i].H;
             _btnRotate.style.display = sel && !_locked && !square ? DisplayStyle.Flex : DisplayStyle.None;
             _btnRemove.style.display = sel && !_locked ? DisplayStyle.Flex : DisplayStyle.None;
         }
-
-        private string PartKey(int kind) { return ArtKeys.Part((PartKind)kind, kind == (int)PartKind.Soc ? _d.SocTier : kind == (int)PartKind.Radio ? _d.RadioTier : 1); }
 
         /// <summary>The three dots: the actions that are not needed every minute.</summary>
         private void OpenMore()
@@ -360,12 +377,14 @@ namespace DeviceForge.Client.Screens
             void Item(string key, string title, string line, bool on, Action a)
             {
                 var c = new Kit.PicCard(key, title, line, () => { if (!on) return; Shell.CloseModal(card); a(); });
+                c.name = "more-" + title.Split(' ')[0].ToLowerInvariant();
                 c.style.width = 150;
                 c.style.marginRight = 8; c.style.marginBottom = 8;
                 if (!on) c.style.opacity = 0.5f;
                 row.Add(c);
             }
             bool better = !_locked && CanUpgrade();
+            Item("icons/act_auto", "Tidy up", "Room for more battery", !_locked, AutoArrange);
             Item("icons/state_new", "Best parts", better ? "All your newest ones" : "It has them already", better, Upgrade);
             Item("icons/act_copy", "Copy", "A new one to change", true, Duplicate);
             Item("parts/phone_back", "Models", "Your other phones", true, () => SelectTab(TabModels));
@@ -393,6 +412,7 @@ namespace DeviceForge.Client.Screens
             _board.SelectionChanged += OnSelectionChanged;
             _board.Float = ShowFloat;
             _board.Missed = k => k == PartKind.Radio && PlaceMissing();
+            _board.Tapped = k => TapTile((int)k);
             _boardHost.Add(_board);
             _empty = Kit.Empty("parts/phone_unfinished", "No phone here yet", "New phone", () => { if (_frame == Frame.Wide) NewFromPreset(1); else SelectTab(TabModels); });
             _empty.style.position = Position.Absolute;
@@ -419,7 +439,18 @@ namespace DeviceForge.Client.Screens
             float figure = compact ? 50 : 80;
             float steps = 48 + 2 * Theme.T.Stepper + figure + (compact ? 6 : 10);
             bool side = width - steps - 6 >= 88;
+            var outer = new VisualElement();
             var page = new VisualElement();
+            page.style.flexGrow = 1;
+            page.style.minHeight = 0;
+            bool open = !compact || _pageH >= 3 * 50 + 62;   // room for the five shapes over the three sizes
+            if (open)
+            {
+                _shapeRow = BuildShapes(compact ? 38 : 56, false);
+                _shapeRow.style.marginBottom = 6;
+                outer.Add(_shapeRow);
+            }
+            outer.Add(page);
             var view = BuildTurntable();
             var scroll = Kit.Scroll();
             if (side)
@@ -448,7 +479,7 @@ namespace DeviceForge.Client.Screens
                 () => "Width: " + _d.W.ToString("0") + " mm. A wider phone has room for more battery and stays cooler, but it is heavier and costs more. " + Bench.Cols(_d) + " cells fit across.");
             _stH = SizeRow(c, "parts/size_height", new Kit.Stepper(0, 0, 1, 1, v => v.ToString("0"), v => Chassis("height", () => _d.H = Math.Round(v)), 0, figure),
                 () => "Height: " + _d.H.ToString("0") + " mm. A taller phone has room for more battery. " + Bench.Rows(_d) + " cells fit along it. Better ways of building allow taller ones.");
-            _stT = SizeRow(c, "parts/size_thick", new Kit.Stepper(0, 0, 1, 0.5f, v => v.ToString("0.#"), v => Chassis("thickness", () => _d.T = Math.Round(v * 2) / 2.0), 0, figure),
+            _stT = SizeRow(c, "parts/size_thick", new Kit.Stepper(0, 0, 1, 0.5f, v => v.ToString("0.#"), v => Chassis("thickness", () => _d.T = Math.Round(v * 10) / 10.0), 0, figure),
                 () => "Thickness: " + _d.T.ToString("0.0") + " mm. Thicker holds more battery and stays cooler. Every millimetre over " + Defs.TRef(G.Year).ToString("0") + " makes it feel clumsier (4% off its build).");
             _stT[_stT.childCount - 1].name = "body-thicker";
             _paints = BuildColours(null, 32);
@@ -480,7 +511,16 @@ namespace DeviceForge.Client.Screens
                 view.Add(_btnPaint);
                 ShowPaints(false);
             }
-            return page;
+            if (!open)
+            {
+                // low phones: the shapes sit behind one button on the phone itself
+                _shapeRow = Kit.BenchTool(BenchModel.InputPic[0], OpenShapes, () => "Its shape: keys, touch or fold.", 34);
+                _shapeRow.name = "shape-open";
+                _shapeRow.style.position = Position.Absolute;
+                _shapeRow.style.left = 0; _shapeRow.style.top = 0;
+                view.Add(_shapeRow);
+            }
+            return outer;
         }
 
         /// <summary>Phones: the colours or the sizes beside the phone. Elsewhere both are there.</summary>
@@ -524,6 +564,7 @@ namespace DeviceForge.Client.Screens
                 Kit.BenchTip(s, () => Theme.ShellNames[idx]);
                 if (which == null) _swatches.Add(s);
                 s.userData = idx;
+                s.name = "colour-" + idx;
                 sw.Add(s);
             }
             return sw;
@@ -579,72 +620,6 @@ namespace DeviceForge.Client.Screens
             _viewHost.Add(front);
             _viewHost.Add(_btnXray);
             return _viewHost;
-        }
-
-        // ================================================================ the Screen page
-
-        /// <summary>The kind of screen and its size, then the three kinds of keys.</summary>
-        private VisualElement BuildScreenPage(float width)
-        {
-            var scroll = Kit.Scroll();
-            var c = new VisualElement();
-            _screenControls = c;
-            var top = new VisualElement();
-            top.style.flexDirection = FlexDirection.Row;
-            top.style.alignItems = Align.Center;
-            _displayTile = new VisualElement { name = "part-screen" };
-            float tile = Layout.Compact ? 64 : 84;
-            var pic = Kit.PicTile(ArtKeys.Display(1), tile, ArtKeys.DisplayC);
-            _displayPic = pic.Q<Picture>();
-            _displayTile.Add(pic);
-            _displayTile.style.width = tile; _displayTile.style.height = tile;
-            _displayTile.style.flexShrink = 0;
-            _displayTile.style.marginRight = 8;
-            Kit.Click(_displayTile, () => { if (!_locked && Better(TierDisplay)) PutBestIn(TierDisplay, _displayTile); else OpenPart(SlotDisplay); });
-            if (!Layout.Touch) Kit.BenchTip(_displayTile, () => "The kind of screen. Click for others.");
-            top.Add(_displayTile);
-            var size = new VisualElement();
-            _stDiag = SizeRow(size, "parts/size_screen", new Kit.Stepper(0, 0, 1, 0.1f, v => v.ToString("0.0") + "\"", v => Chassis("screen size", () => _d.Diagonal = Math.Round(v * 10) / 10.0)), DiagWhy);
-            if (width < 64 + 8 + 48 + 152) size[0][0].style.display = DisplayStyle.None;   // the smallest phones: no room for the picture beside the buttons
-            size[0].style.marginBottom = 0;
-            top.Add(size);
-            c.Add(top);
-
-            _inputRow = new VisualElement();
-            _inputRow.style.flexDirection = FlexDirection.Row;
-            _inputRow.style.marginTop = 8;
-            for (int i = 0; i < 3; i++)
-            {
-                int idx = i;
-                var card = new Kit.PicCard(BenchModel.InputPic[i], BenchModel.InputName[i], null, () => PickInput(idx), false, Layout.Compact ? 48 : 72);
-                card.style.flexGrow = 1; card.style.flexBasis = 0; card.style.minWidth = 0;
-                card.Title.style.fontSize = Theme.T.FsTiny;
-                if (i > 0) card.style.marginLeft = 6;
-                if (!Layout.Touch) Kit.BenchTip(card, () => InputWhy(idx));
-                _inputs[i] = card;
-                _inputRow.Add(card);
-            }
-            c.Add(_inputRow);
-            scroll.Add(c);
-            return scroll;
-        }
-
-        private string InputWhy(int i)
-        {
-            string s = BenchModel.InputName[i] + ": takes " + Defs.InputZoneMm[i].ToString("0") + " mm of the front. Smaller keys leave more room inside.";
-            return Defs.InputAssemblyTier[i] > G.S.Tiers[(int)TrackId.Assembly] ? s + "\nInvent \"" + Defs.Tier(TrackId.Assembly, Defs.InputAssemblyTier[i]).Name + "\" first (Building " + Defs.InputAssemblyTier[i] + ")." : s;
-        }
-
-        private void PickInput(int i)
-        {
-            if (_d == null || _locked || _d.Input == i) return;
-            if (Defs.InputAssemblyTier[i] > G.S.Tiers[(int)TrackId.Assembly])
-            {
-                Sfx.Error();
-                Shell.Toast("Invent better building first", Theme.Warn, ArtKeys.Tier(TrackId.Assembly, Defs.InputAssemblyTier[i]), () => Shell.Show(ScreenId.Research));
-                return;
-            }
-            Chassis("keys", () => _d.Input = i);
         }
 
         // ================================================================ the Check page
@@ -737,7 +712,7 @@ namespace DeviceForge.Client.Screens
             for (int i = 0; i < 3; i++)
             {
                 int idx = i;
-                var card = new Kit.PicCard(BenchModel.PresetPic[i], BenchModel.PresetNames[i], null, () => NewFromPreset(idx), false, 56);
+                var card = new Kit.PicCard(G != null ? BenchModel.PresetPicture(G, i) : BenchModel.PresetPic[i], BenchModel.PresetNames[i], null, () => NewFromPreset(idx), false, 56);
                 card.name = "preset-" + i;
                 card.style.flexGrow = 1; card.style.flexBasis = 0; card.style.minWidth = 0;
                 Kit.Pad(card, 2);
