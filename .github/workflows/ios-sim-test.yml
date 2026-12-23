@@ -108,17 +108,176 @@ jobs:
           name: sim-xcode
           run-id: ${{ needs.plan.outputs.export || github.run_id }}
           github-token: ${{ github.token }}
-      - name: Build
+      # The compiler cache of ios-unsigned.yml (explained there), with keys of its own: this is another machine type and SDK.
+      # The first run after a change of Xcode compiles everything (about 30 minutes); later runs only what changed.
+      - name: Unpack, and which Xcode
+        id: toolchain
         run: |
-          set -uo pipefail
-          xcodebuild -version
+          echo "xcode=$(xcodebuild -version | awk 'NR == 1 { v = $2 } /Build version/ { b = $3 } END { print v "-" b }')" >> "$GITHUB_OUTPUT"
           mkdir xcode && unzip -q SimXcode.zip -d xcode
           find xcode -type f -name '*.sh' -exec chmod +x {} +
           if [ -d xcode/Il2CppOutputProject/IL2CPP/build ]; then chmod -R +x xcode/Il2CppOutputProject/IL2CPP/build; fi
+
+      - name: Install ccache
+        id: ccache_install
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          if ! command -v ccache >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1 brew install ccache || true
+          fi
+          if command -v ccache >/dev/null 2>&1; then
+            ccache --version | head -n 1
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::ccache could not be installed; building without a compiler cache"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Each run saves a new entry (the key ends in the run id) and starts from the newest one made
+      # with the same Xcode and cache_version. GitHub keeps 10 GB of caches per repository and evicts the oldest.
+      - name: Restore the compiler cache
+        if: steps.ccache_install.outputs.ok == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.ccache
+          key: ccache-sim-v1-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ccache-sim-v1-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode }}-
+
+      # Writes ready=true as its very last act: if anything here fails, the build runs uncached.
+      - name: Set up the compiler cache
+        id: ccache_setup
+        if: steps.ccache_install.outputs.ok == 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          CCACHE_EXE=$(command -v ccache)
+          REAL_CLANG=$(xcrun -f clang)
+          REAL_TOOLCHAIN=$(cd "$(dirname "$REAL_CLANG")/../.." && pwd)
+          SHIM="$RUNNER_TEMP/ccache-toolchain"
+          CONF="$RUNNER_TEMP/ccache.conf"
+          mkdir -p "$HOME/.ccache"
+
+          # The settings live in a file that the wrappers name, because neither Xcode nor Unity's
+          # build backend is guaranteed to pass this job's environment on to the compilers.
+          #   base_dir: absolute paths under /Users/runner/work (checkout and RUNNER_TEMP, where
+          #     DerivedData is) are hashed as relative paths, so a moved checkout still hits.
+          #   compiler_check = content: hash the compiler binary itself, not its mtime.
+          #   depend_mode: ccache caches -fmodules compiles only in direct plus depend mode. It
+          #     drops back to the normal mode by itself for compiles without -MD/-MMD.
+          #   sloppiness:
+          #     include_file_mtime, include_file_ctime: the export is unzipped seconds before the
+          #       build, and ccache otherwise refuses direct-mode hits on headers that new.
+          #     time_macros: cache files that mention __DATE__/__TIME__; the app does not depend
+          #       on the build time being exact.
+          #     pch_defines: allow caching when a precompiled header is in use (the cached build
+          #       also turns precompiled prefix headers off, see the build step).
+          #     modules: Xcode compiles Objective-C with -fmodules; without this ccache refuses to
+          #       cache those files at all. The system modules come from the SDK of this exact
+          #       Xcode, and the cache key includes the Xcode version.
+          #     system_headers: do not re-hash SDK headers for every file; they only change with
+          #       Xcode, which already changes the cache key.
+          #     ivfsoverlay: framework targets (UnityFramework) are compiled with -ivfsoverlay,
+          #       which ccache otherwise treats as uncacheable.
+          #     clang_index_store: ignore -index-store-path if Xcode passes it anyway.
+          cat > "$CONF" <<EOF
+          cache_dir = $HOME/.ccache
+          max_size = 2.5G
+          base_dir = $(dirname "$RUNNER_TEMP")
+          compiler_check = content
+          depend_mode = true
+          inode_cache = true
+          sloppiness = pch_defines,time_macros,include_file_mtime,include_file_ctime,modules,system_headers,ivfsoverlay,clang_index_store
+          EOF
+          echo "CCACHE_CONFIGPATH=$CONF" >> "$GITHUB_ENV"
+          export CCACHE_CONFIGPATH="$CONF"
+
+          # A copy of the toolchain made of symlinks, with clang and clang++ replaced by wrappers.
+          # Xcode's compiles use the wrappers through CC/CXX; Unity's IL2CPP script gets the whole
+          # directory as its --tool-chain-path. The wrappers run the real compiler by its own path,
+          # so it still finds its headers, libraries and linker.
+          mkdir -p "$SHIM/usr/bin"
+          for entry in "$REAL_TOOLCHAIN"/*; do [ "$(basename "$entry")" = usr ] || ln -s "$entry" "$SHIM/"; done
+          for entry in "$REAL_TOOLCHAIN"/usr/*; do [ "$(basename "$entry")" = bin ] || ln -s "$entry" "$SHIM/usr/"; done
+          for entry in "$REAL_TOOLCHAIN"/usr/bin/*; do ln -s "$entry" "$SHIM/usr/bin/"; done
+          for tool in clang clang++; do
+            rm -f "$SHIM/usr/bin/$tool"
+            printf '#!/bin/sh\nexport CCACHE_CONFIGPATH="%s"\nexec "%s" "%s" "$@"\n' \
+              "$CONF" "$CCACHE_EXE" "$REAL_TOOLCHAIN/usr/bin/$tool" > "$SHIM/usr/bin/$tool"
+            chmod +x "$SHIM/usr/bin/$tool"
+          done
+          "$SHIM/usr/bin/clang" --version | head -n 1
+          echo "CCACHE_TOOLCHAIN=$SHIM" >> "$GITHUB_ENV"
+
+          # Let Unity's IL2CPP script take its toolchain from IL2CPP_CCACHE_TOOLCHAIN when that
+          # build setting is given. Without it the script behaves exactly as exported, and the
+          # fallback build puts the original files back anyway. The script normally sits in the
+          # Xcode project (quotes escaped); a separate .sh file is handled too.
+          python3 - "$PWD/xcode" "$RUNNER_TEMP/il2cpp-patched.txt" <<'PY'
+          import os, shutil, sys
+          root, listing = sys.argv[1], sys.argv[2]
+          forms = [
+              ('--tool-chain-path=\\"$UNITY_TOOLCHAIN_DIR\\"',
+               '--tool-chain-path=\\"${IL2CPP_CCACHE_TOOLCHAIN:-$UNITY_TOOLCHAIN_DIR}\\"'),
+              ('--tool-chain-path="$UNITY_TOOLCHAIN_DIR"',
+               '--tool-chain-path="${IL2CPP_CCACHE_TOOLCHAIN:-$UNITY_TOOLCHAIN_DIR}"'),
+          ]
+          patched = []
+          for folder, dirs, files in os.walk(root):
+              dirs[:] = [d for d in dirs if d != "Data"]
+              for name in files:
+                  if name != "project.pbxproj" and not name.endswith(".sh"):
+                      continue
+                  path = os.path.join(folder, name)
+                  with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+                      text = f.read()
+                  changed = text
+                  for old, new in forms:
+                      changed = changed.replace(old, new)
+                  if changed != text:
+                      shutil.copy2(path, path + ".ccache-orig")
+                      with open(path, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
+                          f.write(changed)
+                      patched.append(path)
+          with open(listing, "w", encoding="utf-8", newline="\n") as f:
+              f.write("".join(p + "\n" for p in patched))
+          if patched:
+              print("IL2CPP compiles go through ccache; patched: " + ", ".join(os.path.relpath(p, root) for p in patched))
+          else:
+              print("::warning::IL2CPP toolchain argument not found in the export; only Xcode's own compiles are cached")
+          PY
+
+          # Unity's build backend has a content cache of its own, used only when the export turns
+          # it on and ships its cache tool (exports made on Windows may not). Report which applies;
+          # it is not kept between runs, as ccache already covers the same compiles.
+          if grep -rqs --include=project.pbxproj --include='*.sh' BEE_CACHE_DIRECTORY xcode; then
+            echo "Unity build cache: turned on in the export"
+          else
+            echo "Unity build cache: not turned on in the export"
+          fi
+
+          ccache --zero-stats > /dev/null
+          ccache --show-config | grep -E ' (cache_dir|max_size|base_dir|compiler_check|sloppiness) = ' || true
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        env:
+          USE_CCACHE: ${{ steps.ccache_setup.outputs.ready == 'true' }}
+        run: |
+          set -uo pipefail
           cd xcode
+          cached=()
+          if [ "$USE_CCACHE" = "true" ]; then
+            T="$CCACHE_TOOLCHAIN/usr/bin"
+            cached=(CC="$T/clang" CXX="$T/clang++" LD="$T/clang" LDPLUSPLUS="$T/clang++" IL2CPP_CCACHE_TOOLCHAIN="$CCACHE_TOOLCHAIN"
+              GCC_PRECOMPILE_PREFIX_HEADER=NO CLANG_ENABLE_EXPLICIT_MODULES=NO COMPILER_INDEX_STORE_ENABLE=NO)
+          fi
           xcodebuild -project Unity-iPhone.xcodeproj -scheme Unity-iPhone -configuration Release -sdk iphonesimulator \
             -derivedDataPath "$RUNNER_TEMP/derived" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO build > "$RUNNER_TEMP/xcodebuild.log" 2>&1
+            CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO ${cached[@]+"${cached[@]}"} build > "$RUNNER_TEMP/xcodebuild.log" 2>&1
           grep -E "error:|BUILD |Undefined symbol" "$RUNNER_TEMP/xcodebuild.log" | head -n 40
           grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/xcodebuild.log" || { tail -n 60 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
           APP=$(find "$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' | head -n 1)
@@ -127,6 +286,17 @@ jobs:
           mkdir "$RUNNER_TEMP/app" && cp -R "$APP" "$RUNNER_TEMP/app/Sim.app"
           (cd "$RUNNER_TEMP/app" && zip -qry "$GITHUB_WORKSPACE/SimApp.zip" Sim.app)
           ls -lh "$GITHUB_WORKSPACE/SimApp.zip"
+      - name: Save the compiler cache
+        if: always() && steps.ccache_setup.outputs.ready == 'true'
+        continue-on-error: true
+        run: ccache --show-stats --verbose || ccache -s
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && steps.ccache_setup.outputs.ready == 'true'
+        continue-on-error: true
+        with:
+          path: |
+            ~/.ccache
+          key: ccache-sim-v1-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.toolchain.outputs.xcode }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sim-app

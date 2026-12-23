@@ -8,7 +8,8 @@
 # tag builds start from. Publishing by hand needs the v<VERSION> tag as the ref and dry_run off.
 #
 # Job graph:
-#   verify ─┬─ windows ── windows-smoke (only with the WINDOWS_SMOKE variable) ─┐
+#   verify ─┬─ rules ───────────────────────────────────────────────────────────┐
+#           ├─ windows ── windows-smoke (only with the WINDOWS_SMOKE variable) ─┐
 #           ├─ android ─────────────────────────────────────────────────────────┼─ publish ── source-feed
 #           └─ ios-export ── ios (macOS, ios-unsigned.yml) ─────────────────────┘
 #
@@ -119,8 +120,23 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
           echo "DeviceForge $VERSION from ${GITHUB_SHA:0:7}: $([ "$PUBLISH" = true ] && echo 'publishing' || echo 'dry run, nothing is published')" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Rules tests
-        run: dotnet test Tests/DeviceForge.Core.Tests --nologo
+
+  # Next to the builds, not before them: publishing waits for it (needs of the publish job).
+  rules:
+    name: Rules tests
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '9.0.x'
+      - run: dotnet test Tests/DeviceForge.Core.Tests --nologo
+        env:
+          HARNESS_SEEDS: '50'
 
   windows:
     name: Windows build
@@ -508,10 +524,10 @@ jobs:
 
   publish:
     name: Publish
-    needs: [verify, windows, android, ios, windows-smoke]
+    needs: [verify, rules, windows, android, ios, windows-smoke]
     # windows-smoke may be skipped (see above); every other job must have succeeded.
     if: >-
-      ${{ !cancelled() && needs.verify.result == 'success' && needs.windows.result == 'success'
+      ${{ !cancelled() && needs.verify.result == 'success' && needs.rules.result == 'success' && needs.windows.result == 'success'
       && needs.android.result == 'success' && needs.ios.result == 'success'
       && (needs.windows-smoke.result == 'success' || needs.windows-smoke.result == 'skipped') }}
     runs-on: ubuntu-24.04

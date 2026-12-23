@@ -53,6 +53,8 @@ trypress person-more
 switches
 clear 10
 press rail-Finance
+wait 1.8
+clear 10
 wait 1
 clear 10
 shot finance
