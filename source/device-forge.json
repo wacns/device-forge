@@ -23,6 +23,16 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.3.0",
+          "buildVersion": "300",
+          "date": "2026-12-23T11:21:13Z",
+          "localizedDescription": "The big one: a real team, real upgrades and phones up to today.\n\n- Your developers are people now: each has a face, a name, skills, energy and a talent. Hire them, train\n  them, let them rest and choose what they work on. You see them at their desks, earning research points.\n- Research points are one big number at the top. Spend them on many small upgrades, or save for a\n  breakthrough.\n- A proper spec sheet: chip, memory, storage, screen, camera, battery, network, software and body. Two\n  taps upgrade a phone, with the numbers before and after.\n- The story goes on from 2000 to 2026: colour screens, cameras, touch phones, big screens and phones\n  that fold. Start in 2000, or later once you know the game.\n- Two new rivals, bigger buildings and more events.\n- Fixed: the lesson could not be finished by touch, because the price step came back again and again. A\n  company that is stuck there can go on.\n- Fixed: \"New company\" no longer asks for a name first. Pip asks once your first phone works.\n- Fixed: swipes that pressed buttons, slow presses that did nothing, screens that did not update.",
+          "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.3.0/DeviceForge-0.3.0-ios-unsigned.ipa",
+          "size": 75846272,
+          "sha256": "bfcf69ea7c25f05d7bf038c6eee9ec977f75b508427978b85006a1b002fbdffd",
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "0.2.0",
           "buildVersion": "200",
           "date": "2026-12-22T15:26:23Z",
@@ -57,12 +67,12 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "0.2.0",
-      "versionDate": "2026-12-22T15:26:23Z",
-      "versionDescription": "The picture update: a new look, a real tutorial and an ending.\n\n- Everything has a picture now: parts, research, people, rivals, shops, events and buttons, all drawn\n  for this game. Every screen has its own colours and far fewer words. Tap a \"?\" for the details.\n- A hands-on lesson with Pip: place the last part of your first phone, switch it on, set the price,\n  launch it, read the reviews and answer your first deal. You can skip it, or play it again from\n  Settings.\n- Goals on the home screen, so there is always something to aim for.\n- A lively garage with your team at work, which changes as you move to bigger places.\n- 14 new events across 2000, 2001 and 2002, each with its own scene and choices.\n- An ending after 2002: your phones on a shelf, a grade and your toughest rival. Then keep playing or\n  start again. Your best phones stay on the title screen.\n- Fairer scores: $1 more or less no longer changes the review by a big step, and a giant body is no\n  longer a free win. In a game you already started, sales may shift a little.\n- A bulk order warns you when you will not have enough boxes.\n\nTip: start a new company to see the lesson.",
-      "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.2.0/DeviceForge-0.2.0-ios-unsigned.ipa",
-      "size": 56276084,
-      "sha256": "7b8778c732eec85c177a69756acfd1759da0fe8029f0e7ed6708117c777a337f",
+      "version": "0.3.0",
+      "versionDate": "2026-12-23T11:21:13Z",
+      "versionDescription": "The big one: a real team, real upgrades and phones up to today.\n\n- Your developers are people now: each has a face, a name, skills, energy and a talent. Hire them, train\n  them, let them rest and choose what they work on. You see them at their desks, earning research points.\n- Research points are one big number at the top. Spend them on many small upgrades, or save for a\n  breakthrough.\n- A proper spec sheet: chip, memory, storage, screen, camera, battery, network, software and body. Two\n  taps upgrade a phone, with the numbers before and after.\n- The story goes on from 2000 to 2026: colour screens, cameras, touch phones, big screens and phones\n  that fold. Start in 2000, or later once you know the game.\n- Two new rivals, bigger buildings and more events.\n- Fixed: the lesson could not be finished by touch, because the price step came back again and again. A\n  company that is stuck there can go on.\n- Fixed: \"New company\" no longer asks for a name first. Pip asks once your first phone works.\n- Fixed: swipes that pressed buttons, slow presses that did nothing, screens that did not update.",
+      "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.3.0/DeviceForge-0.3.0-ios-unsigned.ipa",
+      "size": 75846272,
+      "sha256": "bfcf69ea7c25f05d7bf038c6eee9ec977f75b508427978b85006a1b002fbdffd",
       "minOSVersion": "16.0"
     }
   ],
