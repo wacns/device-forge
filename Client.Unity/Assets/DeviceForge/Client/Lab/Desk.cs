@@ -57,8 +57,8 @@ namespace DeviceForge.Client.Lab
                 _plate = new VisualElement { pickingMode = PickingMode.Ignore };
                 _plate.style.position = Position.Absolute;
                 _plate.style.bottom = 2;
-                _plate.style.left = Length.Percent(8); _plate.style.right = Length.Percent(8);
-                _plate.style.paddingLeft = _plate.style.paddingRight = 4; _plate.style.paddingBottom = 4;
+                _plate.style.left = Length.Percent(4); _plate.style.right = Length.Percent(4);
+                _plate.style.paddingLeft = _plate.style.paddingRight = 2; _plate.style.paddingBottom = 4;
                 _plate.style.backgroundColor = new Color(Theme.Well.r, Theme.Well.g, Theme.Well.b, 0.9f);
                 Kit.Radius(_plate, 6);
                 _name = Kit.Display("", Theme.FsTiny, Theme.Text, true);
