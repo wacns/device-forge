@@ -38,7 +38,8 @@ namespace DeviceForge.Client.Lab
         }
 
 
-        public static void Door(Shell shell) { if (Flows.OpenDoor != null) Flows.OpenDoor(shell); else Team(shell); }
+        /// <summary>The people at the door. In the lesson its own step opens it: a stray tap must not bring the first hire forward.</summary>
+        public static void Door(Shell shell) { if (Lesson.Active) return; if (Flows.OpenDoor != null) Flows.OpenDoor(shell); else Team(shell); }
         public static void Building(Shell shell) { CompanyScreen.Focus(shell, 2); }
         public static void Team(Shell shell) { CompanyScreen.Focus(shell, 0); }
         public static void Line(Shell shell, LineId line) { if (Flows.OpenLine != null) Flows.OpenLine(shell, line); else shell.Show(ScreenId.Research); }
