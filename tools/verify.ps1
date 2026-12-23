@@ -10,6 +10,7 @@ param(
     [int]$SmokeTimeoutSec = 600
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'hidden.ps1')
 $root = Split-Path $PSScriptRoot -Parent
 $unity = 'C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Unity.exe'
 $exe = Join-Path $root 'Build\Windows\DeviceForge.exe'
@@ -58,7 +59,7 @@ if ($buildOk) {
         if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
         New-Item -ItemType Directory -Force $dir | Out-Null
         $playerArgs = @('-smoke', "`"$dir`"", '-logFile', "`"$dir\player.log`"", '-screen-width', '1600', '-screen-height', '900', '-screen-fullscreen', '0')
-        $p = Start-Process -FilePath $exe -ArgumentList $playerArgs -PassThru
+        $p = Start-Hidden $exe $playerArgs
         $null = $p.Handle
         if (-not $p.WaitForExit($SmokeTimeoutSec * 1000)) {
             Stop-Process -Id $p.Id -Force

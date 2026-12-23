@@ -5,6 +5,7 @@
 #   .\tools\kill-test.ps1 -NoLesson          leaves out the kills in every step of the lesson (about 4 minutes)
 param([int]$Saves = 20, [switch]$NoLesson)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'hidden.ps1')
 $root = Split-Path $PSScriptRoot -Parent
 $exe = Join-Path $root 'Build\Windows\DeviceForge.exe'
 $out = Join-Path $root 'Logs\kill'
@@ -30,7 +31,7 @@ function Wait-State {
 function Start-Game {
     $script:n++
     Remove-Item (Join-Path $data 'state.txt'), (Join-Path $data 'cmd.txt') -ErrorAction Ignore
-    $script:p = Start-Process $exe -PassThru -ArgumentList @('-killtest', "`"$data`"", '-logFile', "`"$out\player$($script:n).log`"",
+    $script:p = Start-Hidden $exe @('-killtest', "`"$data`"", '-logFile', "`"$out\player$($script:n).log`"",
         '-screen-width', '1600', '-screen-height', '720', '-screen-fullscreen', '0', '-dpi', '280', '-safe', '56,0,56,28')
     $null = $script:p.Handle
     return Wait-State

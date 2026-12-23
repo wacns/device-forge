@@ -12,6 +12,7 @@
 #   #time <seconds> (instead of -TimeoutSec).
 param(
     [switch]$SkipBuild,
+    [switch]$Show,               # the game in a normal window; without it the players run on a desktop nobody sees
     [switch]$BuildOnly,
     [Alias('Args')][string[]]$PlayerArgs = @(),   # -Args: extra player arguments ($Args itself is an automatic variable and never binds)
     [int]$Width = 1600,
@@ -25,6 +26,8 @@ param(
     [switch]$KeepPrefs       # leave this computer's settings alone (tools\touch\all.ps1 looks after them for all its players)
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'hidden.ps1')
+function Start-Player($list) { if ($Show) { Start-Process -FilePath $exe -ArgumentList $list -PassThru } else { Start-Hidden $exe $list } }
 # Under pwsh -File, -Args '-only','Home' arrives
 # as one string "-only,Home": split on spaces, and split "-flag,value" once at its first comma.
 $extraArgs = @()
@@ -101,7 +104,7 @@ function Invoke-Run([string]$name, [int]$w, [int]$h, [string[]]$extra) {
     New-Item -ItemType Directory -Force $dir | Out-Null
     $playerArgs = @('-smoke', "`"$dir`"", '-logFile', "`"$dir\player.log`"", '-screen-width', "$w", '-screen-height', "$h", '-screen-fullscreen', '0') + $extra
     Write-Host "== $name  ($w x $h  $($extra -join ' '))"
-    $p = Start-Process -FilePath $exe -ArgumentList $playerArgs -PassThru
+    $p = Start-Player $playerArgs
     if (-not $p.WaitForExit($TimeoutSec * 1000)) {
         Write-Host "PLAYER TIMED OUT after $TimeoutSec s; killing it"
         Stop-Process -Id $p.Id -Force
@@ -161,7 +164,7 @@ function Invoke-Touch([string]$script, [string]$preset) {
         $playerArgs = @('-touchrun', "`"$dir`"", '-touchscript', "`"$file`"", '-logFile', "`"$dir\player$(if ($n -gt 1) { $n }).log`"",
             '-screen-width', "$($fit.W)", '-screen-height', "$($fit.H)", '-screen-fullscreen', '0') + $fit.Flags + $extraArgs
         if ($n -eq 1) { Write-Host "== $name  ($($fit.W) x $($fit.H))" }
-        $p = Start-Process -FilePath $exe -ArgumentList $playerArgs -PassThru
+        $p = Start-Player $playerArgs
         $null = $p.Handle
         $left = [int][Math]::Max(5, ($until - (Get-Date)).TotalSeconds)
         if (-not $p.WaitForExit($left * 1000)) {

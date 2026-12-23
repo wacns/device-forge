@@ -55,9 +55,8 @@ clear 10
 press rail-Finance
 wait 1
 clear 10
-press finance-tabs
 shot finance
-tap text:Loans
+trytap text:Loans
 wait 0.6
 steppers
 press borrow-0
@@ -75,10 +74,20 @@ press menu-settings
 wait 0.6
 steppers
 switches
-tap text:Pause
+clear 10
+press topbar-menu
+wait 0.6
+press menu-settings
+wait 0.6
+trytap text:Pause
 wait 0.5
 switches
-tap text:Sound
+clear 10
+press topbar-menu
+wait 0.6
+press menu-settings
+wait 0.6
+trytap text:Sound
 wait 0.5
 steppers
 switches
