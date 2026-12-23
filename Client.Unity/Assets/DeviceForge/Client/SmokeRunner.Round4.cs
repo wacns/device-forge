@@ -78,6 +78,10 @@ namespace DeviceForge.Client
                     yield return Tour(shell, "spec-" + line, tag + "_drawer_" + line.ToLowerInvariant());
                     CloseAll(shell);
                 }
+                yield return Tour(shell, "spec-Chip", tag + "_drawer_chip");
+                var big = Named(shell, "big-start");
+                if (big != null && big.enabledInHierarchy) yield return Tour(shell, "big-start", tag + "_leads");   // nobody can start one when none is open this year
+                CloseAll(shell);
                 yield return Tour(shell, "research-map", tag + "_map");
                 CloseAll(shell);
 
@@ -88,6 +92,17 @@ namespace DeviceForge.Client
                 shell.Show(ScreenId.Home);
                 yield return Wait(0.5f);
                 yield return Tour(shell, "desk-1", tag + "_person");
+                yield return Tour(shell, "person-more", tag + "_person_more");
+                CloseAll(shell);
+                Session.G.S.People.All[1].Skill[0] = 8;
+                foreach (var who in Session.G.TalentsWaiting())
+                {
+                    if (Flows.OpenTalent == null) break;
+                    Flows.OpenTalent(shell, who.Id);
+                    yield return Wait(0.6f);
+                    yield return Shot(tag + "_talent");
+                    break;
+                }
                 CloseAll(shell);
 
                 shell.Show(ScreenId.Bench);

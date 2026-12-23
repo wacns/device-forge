@@ -421,7 +421,7 @@ namespace DeviceForge.Client
             var finance = shell.CurrentScreen as FinanceScreen;
             if (finance != null && UI.Layout.UseCompactFrame(shell.ContentSize))
             {
-                for (int i = 1; i < 4; i++) { finance.SelectTab(i); yield return Wait(1.2f); yield return Shot("state_finance_tab" + i); }
+                for (int i = 1; i < 5; i++) { finance.SelectTab(i); yield return Wait(1.2f); yield return Shot("state_finance_tab" + i); }
                 finance.SelectTab(0);
             }
             foreach (var n in new[] { "finance-table", "money-pig" }) yield return Sheet(shell, n);

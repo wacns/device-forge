@@ -141,7 +141,7 @@ namespace DeviceForge.Client.Tutorial
                     Number = g => Game.Money(YearOver(g) ? g.S.Years[0].Profit : YearSoFar(g)), Gone = g => YearOver(g) && g.S.Years[0].Profit <= 0 },
                 new Goal { Id = "g_camera", Words = "Put a camera in", Picture = "icons/line_camera", Screen = ScreenId.Bench, Ring = "part-camera|bench-tab-parts", Later = true,
                     Progress = g => First(g, TestPhoto.HasCamera), Number = g => g.BestGen(LineId.Camera) > 0 ? "2/3" : "1/3", Open = g => g.S.Week >= Lines.Gen(LineId.Camera, 1).Week },
-                new Goal { Id = "g_touch", Words = "First touch phone", Picture = "parts/input_touch", Screen = ScreenId.Bench, Ring = "shape-3|bench-tab-body", Later = true,
+                new Goal { Id = "g_touch", Words = "First touch phone", Picture = "parts/input_touch", Screen = ScreenId.Bench, Ring = "shape-3|shape-open|bench-tab-body", Later = true,
                     Progress = g => First(g, d => d.Input >= (int)InputKind.Touch), Number = g => Math.Min(2, (g.BestGen(LineId.Body) >= 6 ? 1 : 0) + (g.BestGen(LineId.Screen) >= 6 ? 1 : 0)) + "/3", Open = g => g.S.Week >= Lines.Gen(LineId.Body, 6).Week },
             };
         }
