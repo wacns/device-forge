@@ -172,7 +172,16 @@ namespace DeviceForge.Client.SetPieces
             else nameBox = SetPiece.Centered(name, 0, st.SkipReserve);
             // whose hands made it: the faces of the people who signed the inside of the shell
             var makers = Makers(g, d, st.Compact ? 30 : 52);
-            if (makers != null) nameBox.Add(makers);
+            if (makers != null && !st.Compact) nameBox.Add(makers);
+            else if (makers != null)
+            {
+                // low screens: the best parts begin right under the name, so the makers stand at the foot of the stage
+                var plate = StageKit.Panel(5);
+                plate.pickingMode = PickingMode.Ignore;
+                plate.Add(makers);
+                StageKit.Put(plate, 4, st.H - 44);
+                safe.Add(plate);
+            }
             safe.Add(nameBox);
 
             // ---- left: its best parts as pictures; right: the price and who hears of it
