@@ -39,7 +39,8 @@ namespace DeviceForge.Client.Screens
             p.Arc(new Vector2(body.center.x, body.yMax + h * 0.035f), w * 0.42f, 0, 360);
             p.Fill();
             // antenna stub for the first radios
-            if (Design.RadioTier <= 1)
+            bool glass = Bench.Glass(Design.Input);
+            if (Design.RadioTier <= 1 && !glass)
             {
                 var ant = new Rect(body.xMax - w * 0.28f, body.yMin - h * 0.07f, w * 0.13f, h * 0.1f);
                 FillRoundRect(p, ant, ant.width * 0.45f, Color.Lerp(Shell, Color.black, 0.45f));
@@ -54,6 +55,21 @@ namespace DeviceForge.Client.Screens
             p.MoveTo(new Vector2(inner.xMin + 2, inner.yMin + w * 0.22f));
             p.LineTo(new Vector2(inner.xMin + 2, inner.yMax - w * 0.3f));
             p.Stroke();
+
+            if (glass)
+            {
+                // a touch or folding phone: the picture fills the face, no keys
+                float edge = w * (Design.BodyTier >= 8 ? 0.03f : 0.05f), chin = Design.BodyTier >= 8 ? edge : h * 0.12f;
+                var face = new Rect(body.xMin + edge, body.yMin + chin, w - 2 * edge, h - 2 * chin);
+                FillRoundRect(p, face, Design.BodyTier >= 8 ? w * 0.15f : 3, Color.Lerp(Theme.Hex(0x0D1630), Theme.Hex(0x3A6FD8), 0.75f * Glow));
+                float cell = face.width / 4.6f;
+                for (int gy = 0; gy < 3; gy++)
+                    for (int gx = 0; gx < 4; gx++)
+                        FillRoundRect(p, new Rect(face.xMin + cell * (0.35f + gx * 1.05f), face.yMin + cell * (0.9f + gy * 1.15f), cell * 0.75f, cell * 0.75f), cell * 0.2f, new Color(1, 1, 1, 0.55f * Glow));
+                if (Design.BodyTier < 8) Circle(p, new Vector2(body.center.x, body.yMax - chin / 2), chin * 0.28f, new Color(0, 0, 0, 0.4f));
+                if (Design.Input == (int)InputKind.Fold) Line(p, new Vector2(body.xMin, body.center.y), new Vector2(body.xMax, body.center.y), new Color(0, 0, 0, 0.5f), 2);
+                return;
+            }
 
             // speaker slot
             float slotW = w * 0.28f;

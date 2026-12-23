@@ -89,7 +89,8 @@ namespace DeviceForge.Client.Screens
             Kit.Click(card, () => OpenRival(i));
 
             card.Add(Kit.Portrait(SellUi.Boss(i, Fighting(i)), Layout.Compact ? Mathf.Clamp(Shell.ContentSize.y - 218, 84, 118) : Roomy ? 220 : 150, col, SellUi.Emblem(i)));
-            var name = Kit.Display(ShortName(i), Theme.FsBig, Theme.Text, true);
+            var name = Kit.Display(ShortName(i), Shell.ContentSize.x < 680 ? Theme.Fs : Theme.FsBig, Theme.Text, true);
+            name.style.whiteSpace = WhiteSpace.NoWrap;
             name.style.marginTop = 4;
             name.pickingMode = PickingMode.Ignore;
             card.Add(name);
@@ -411,9 +412,12 @@ namespace DeviceForge.Client.Screens
             var lab = Kit.Display(newest != null ? newest.Name : "Needed now", Theme.Fs, Theme.Text, true);
             lab.style.marginLeft = 6; lab.style.marginRight = t.Gap;
             now.Add(lab);
-            for (int i = 0; i < need.Count; i++)
+            // a dozen by the 2020s: what is missing stands first
+            var order = new List<Rating.MustHave>();
+            foreach (bool first in new[] { true, false }) foreach (var m in need) if ((newest != null && !m.Met(newest.Design, bench)) == first) order.Add(m);
+            for (int i = 0; i < order.Count; i++)
             {
-                var m = need[i];
+                var m = order[i];
                 bool lacks = newest != null && !m.Met(newest.Design, bench);
                 var ch = newest != null ? SellMust.Chip(m, lacks) : Kit.Chip(SellMust.Pic(m), SellMust.Word(m.Name));
                 ch.name = "expect-" + i;
