@@ -46,14 +46,18 @@ namespace DeviceForge.Client.Screens
             float word = Layout.Compact ? (tight ? 58 : 66) : 92;     // room for "Software" beside the picture
             float pic = Mathf.Floor(Mathf.Clamp(inner - numberH - footH - 2, 28, Mathf.Min(150, width - 2 * pad - 6 - 4 - word)));
 
+            // tablets have tall narrow tiles: the picture stands over the name there
+            bool tall = height >= 170 && width < 240;
+            if (tall) pic = Mathf.Floor(Mathf.Clamp(inner - numberH - footH - 26, 28, Mathf.Min(150, width - 2 * pad - 16)));
             var top = TeamKit.Row();
+            if (tall) { top.style.flexDirection = FlexDirection.Column; top.style.justifyContent = Justify.Center; }
             top.style.flexGrow = 1;
             top.style.minHeight = 0;
             _art = Kit.PicTile("parts/part_unknown", pic, index < 0 ? ArtKeys.Extras : ResearchModel.LineColor((LineId)index));
             _pic = _art.Q<Picture>();
             top.Add(_art);
             _name = Kit.Display(index < 0 ? "Extras" : Lines.Line((LineId)index).Name, Layout.Compact ? (tight ? Theme.FsTiny : Theme.FsSmall) : Theme.Fs, Theme.Text, true);
-            _name.style.marginLeft = 4;
+            _name.style.marginLeft = tall ? 0 : 4;
             _name.style.flexShrink = 1;
             _name.style.whiteSpace = WhiteSpace.NoWrap;
             top.Add(_name);
@@ -64,7 +68,7 @@ namespace DeviceForge.Client.Screens
             _now.style.height = numberH;
             _now.style.flexShrink = 0;
             _now.style.whiteSpace = WhiteSpace.NoWrap;
-            _now.style.unityTextAlign = TextAnchor.MiddleLeft;
+            _now.style.unityTextAlign = tall ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
             Add(_now);
 
             _foot = TeamKit.Row();
