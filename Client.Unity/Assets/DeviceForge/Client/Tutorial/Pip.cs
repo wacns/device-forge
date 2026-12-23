@@ -35,11 +35,11 @@ namespace DeviceForge.Client.Tutorial
         /// <summary>Pip's tips and first-time cards on or off (PlayerPrefs).</summary>
         public static bool Enabled
         {
-            get { return PlayerPrefs.GetInt(PrefOn, 1) == 1; }
+            get { return LocalPrefs.GetInt(PrefOn, 1) == 1; }
             set
             {
-                PlayerPrefs.SetInt(PrefOn, value ? 1 : 0);
-                PlayerPrefs.Save();
+                LocalPrefs.SetInt(PrefOn, value ? 1 : 0);
+                LocalPrefs.Save();
                 if (!value) Put(false);
             }
         }

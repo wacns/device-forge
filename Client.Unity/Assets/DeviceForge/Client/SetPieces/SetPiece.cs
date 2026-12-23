@@ -317,7 +317,7 @@ namespace DeviceForge.Client.SetPieces
             // with another piece waiting the clock stays still; that one gives the speed back
             if (_prevSpeed > 0 && Session.Speed == 0 && Session.G == _game) { if (SetPiece.Waiting) SetPiece.KeepSpeed(_prevSpeed); else Session.SetSpeed(_prevSpeed); }
             try { OnClosed?.Invoke(); } catch (Exception e) { Debug.LogException(e); }
-            PlayerPrefs.Save();
+            LocalPrefs.Save();
         }
     }
 
@@ -415,11 +415,11 @@ namespace DeviceForge.Client.SetPieces
         private static string ViewsKey(string key) { return "df.setpiece." + key + ".views"; }
         private static string SkipsKey(string key) { return "df.setpiece." + key + ".skips"; }
 
-        public static int Views(string key) { return PlayerPrefs.GetInt(ViewsKey(key), 0); }
-        public static int Skips(string key) { return PlayerPrefs.GetInt(SkipsKey(key), 0); }
+        public static int Views(string key) { return LocalPrefs.GetInt(ViewsKey(key), 0); }
+        public static int Skips(string key) { return LocalPrefs.GetInt(SkipsKey(key), 0); }
         // smoke runs always show the full version and leave the player's fatigue counters alone
-        public static void CountView(string key) { if (!Smoke) PlayerPrefs.SetInt(ViewsKey(key), Views(key) + 1); }
-        public static void CountSkip(string key) { if (!Smoke) PlayerPrefs.SetInt(SkipsKey(key), Skips(key) + 1); }
+        public static void CountView(string key) { if (!Smoke) LocalPrefs.SetInt(ViewsKey(key), Views(key) + 1); }
+        public static void CountSkip(string key) { if (!Smoke) LocalPrefs.SetInt(SkipsKey(key), Skips(key) + 1); }
 
         /// <summary>
         /// The fatigue rule: the short version after fullViews viewings (3 for most moments; 1 per venue

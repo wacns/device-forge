@@ -62,13 +62,13 @@ namespace DeviceForge.Client.Tutorial
         private static readonly HashSet<string> Scripted = new HashSet<string>();
         private static bool InScript { get { return GameApp.I != null && GameApp.I.SmokeDir != null; } }
 
-        public static bool Device(string id) { return InScript ? Scripted.Contains(id) : PlayerPrefs.GetInt("df.lesson." + id, 0) == 1; }
+        public static bool Device(string id) { return InScript ? Scripted.Contains(id) : LocalPrefs.GetInt("df.lesson." + id, 0) == 1; }
 
         public static void MarkDevice(string id)
         {
             if (InScript) { Scripted.Add(id); return; }
-            PlayerPrefs.SetInt("df.lesson." + id, 1);
-            PlayerPrefs.Save();
+            LocalPrefs.SetInt("df.lesson." + id, 1);
+            LocalPrefs.Save();
         }
     }
 }
