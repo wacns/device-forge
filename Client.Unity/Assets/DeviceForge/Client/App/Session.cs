@@ -86,12 +86,15 @@ namespace DeviceForge.Client.App
             _suspendSavedAt = -999f;
             SelectedDesignId = SelectedProductId = -1;
             Synth.SetChime(G.S.Chime);
+            _companySavedAt = -999f;
+            Save("auto_latest");   // a crash from here on comes back to this company, not to the one before
             Changed();
         }
 
+        /// <summary>0 pause, 1 to 3 the speeds, 4 skip to the next event. Skip is one journey, not a speed: Play goes on at the speed before it.</summary>
         public static void SetSpeed(int s)
         {
-            if (s > 0) LastSpeed = s;
+            if (s > 0 && s < 4) LastSpeed = s;
             Speed = s;
             Changed();
         }
@@ -134,15 +137,27 @@ namespace DeviceForge.Client.App
                     case EventKind.Launched: pause |= PauseOnLaunch; break;
                     case EventKind.LowStock: pause |= PauseOnLowStock; break;
                     case EventKind.YearEnd: pause |= PauseOnYearEnd; break;
+                    // people: only what waits for an answer
+                    case EventKind.TalentDue: case EventKind.DoorKnock: pause |= PauseOnDilemma; break;
+                    case EventKind.PersonTired: pause |= PauseOnDilemma && G.RestQuestion != null; break;
+                    case EventKind.PhoneDropped: case EventKind.ChapterOpens: case EventKind.EraEnd: pause = true; break;
                     case EventKind.ExpoInvite: case EventKind.Insolvency: case EventKind.Bankrupt: case EventKind.ResearchDone: case EventKind.OverdraftWarning: case EventKind.FacilityUnlocked: pause = true; break;
                     // the clone card: with another card already open it waits its turn, and that card holds the clock anyway
                     case EventKind.RivalClone: pause |= Hold == null || !Hold(); break;
                 }
             }
-            if (Speed == 4 && evs.Count > 0) pause = true;
-            if (pause) { if (Speed > 0) LastSpeed = Speed == 4 ? LastSpeed : Speed; Speed = 0; }
+            foreach (var e in evs)
+                if (e.Kind == EventKind.ChapterOpens && e.Id > 1) SaveChapter(e.Id);
+                else if (Speed == 4 && !Small(e.Kind)) pause = true;
+            if (pause) Speed = 0;   // LastSpeed keeps the speed to go on with
             OnWeek?.Invoke(evs);
             Changed();
+        }
+
+        /// <summary>News that a skip does not stop for: nothing to answer, and a toast says it.</summary>
+        private static bool Small(EventKind k)
+        {
+            return k == EventKind.PersonLevelUp || k == EventKind.TierUnlocked || k == EventKind.CandidatesRefreshed || k == EventKind.Info;
         }
 
         // ---------------------------------------------------------------- saves
@@ -159,6 +174,7 @@ namespace DeviceForge.Client.App
                 string tmp = path + ".tmp";
                 File.WriteAllText(tmp, JsonUtility.ToJson(G.S));
                 Promote(tmp, path);
+                SaveCard.Write(path, G);
                 return true;
             }
             catch (Exception e) { Debug.LogWarning("Save failed: " + e.Message); return false; }
@@ -201,17 +217,112 @@ namespace DeviceForge.Client.App
         /// <summary>Back from the background: drop the time that piled up meanwhile so the clock does not race to catch up.</summary>
         public static void Resumed() { _acc = 0; _suspendSavedAt = -999f; }
 
+        private static float _companySavedAt = -999f;
+
         private static void Autosave(string kind)
         {
+            // while skipping, a month passes in half a second: one weekly save every few seconds is enough
+            float now = Time.realtimeSinceStartup;
+            if (kind == "weekly" && Speed == 4 && now - _companySavedAt < 5f) return;
+            _companySavedAt = now;
             int n = kind == "yearly" ? 10 : 4;
             int idx = kind == "yearly" ? (G.Year % n) : (G.S.Week / 4) % n;
             Save("auto_" + kind + "_" + idx);
             if (OverrideSaveDir == null || ResumeState.OverrideDir != null) ShelfStore.Put(G);
         }
 
+        // ---------------------------------------------------------------- chapter saves
+
+        public const string ChapterPrefix = "chapter_";
+        private const int ChapterSaves = 10;
+
+        /// <summary>Which company a save belongs to, as part of a file name.</summary>
+        private static string RunKey(GameState s)
+        {
+            string run = string.IsNullOrEmpty(s.RunId) ? "s" + s.Seed.ToString("x") : s.RunId;
+            return run.Length > 8 ? run.Substring(0, 8) : run;
+        }
+
+        /// <summary>
+        /// Keeps the company as it stands on the first day of a chapter, so that any part of the long story can be played
+        /// again: "chapter_3_ab12cd34". One a chapter and company; the oldest go when there are more than ten.
+        /// </summary>
+        private static void SaveChapter(int chapter)
+        {
+            if (!Save(ChapterPrefix + chapter + "_" + RunKey(G.S))) return;
+            try
+            {
+                var files = new List<FileInfo>(new DirectoryInfo(Dir).GetFiles(ChapterPrefix + "*.json"));
+                files.Sort((a, b) => b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc));
+                for (int i = ChapterSaves; i < files.Count; i++) DeleteFiles(Path.GetFileNameWithoutExtension(files[i].Name));
+            }
+            catch (Exception e) { Debug.LogWarning("Old chapter saves not cleared: " + e.Message); }
+        }
+
+        /// <summary>The chapter of a chapter save, or 0.</summary>
+        public static int ChapterOfSlot(string slot)
+        {
+            int n;
+            if (slot == null || !slot.StartsWith(ChapterPrefix, StringComparison.Ordinal)) return 0;
+            int end = slot.IndexOf('_', ChapterPrefix.Length);
+            return end > 0 && int.TryParse(slot.Substring(ChapterPrefix.Length, end - ChapterPrefix.Length), out n) && n >= 1 && n <= Defs.Chapters.Length ? n : 0;
+        }
+
+        private static void DeleteFiles(string slot)
+        {
+            foreach (var ext in new[] { ".json", ".json.tmp", ".json.bak", SaveCard.Ext })
+            {
+                string f = Path.Combine(Dir, slot + ext);
+                if (File.Exists(f)) File.Delete(f);
+            }
+        }
+
         /// <summary>True when the last successful Load could not use the save itself and read an older or unfinished copy of it.</summary>
         public static bool LoadedFallback { get; private set; }
         public const string FallbackNote = "Restored your last good save.";
+
+        /// <summary>
+        /// What the list of saves shows of one save, in a small file beside it (slot.card). It only counts while it belongs to
+        /// the save as it is now (same length); without it the list reads the save itself.
+        /// </summary>
+        [Serializable]
+        private sealed class SaveCard
+        {
+            public const string Ext = ".card";
+            public long Length;
+            public string Company = "";
+            public double Cash;
+            public int Color, Week;
+            public bool HasPhone;
+            public Design Phone;
+
+            private static string For(string save) { return save.Substring(0, save.Length - ".json".Length) + Ext; }
+
+            public static void Write(string save, Game g)
+            {
+                try
+                {
+                    var phone = Flows.BestPhone(g.S);
+                    var c = new SaveCard { Length = new FileInfo(save).Length, Company = g.S.CompanyName, Cash = g.S.Cash, Color = g.S.CompanyColor, Week = g.S.Week, HasPhone = phone != null, Phone = phone };
+                    File.WriteAllText(For(save), JsonUtility.ToJson(c));
+                }
+                catch (Exception e) { Debug.LogWarning("Save card not written: " + e.Message); }
+            }
+
+            public static SaveCard Read(string save)
+            {
+                try
+                {
+                    string f = For(save);
+                    if (!File.Exists(f) || !File.Exists(save)) return null;
+                    var c = JsonUtility.FromJson<SaveCard>(File.ReadAllText(f));
+                    if (c == null || c.Length != new FileInfo(save).Length) return null;
+                    if (c.HasPhone && c.Phone != null) c.Phone.Repair();
+                    return c;
+                }
+                catch (Exception) { return null; }
+            }
+        }
 
         // slot.json, then a finished .tmp (the app was killed before the swap), then the save before it
         private static readonly string[] Copies = { ".json", ".json.tmp", ".json.bak" };
@@ -222,19 +333,39 @@ namespace DeviceForge.Client.App
             foreach (var ext in Copies)
             {
                 file = Path.Combine(Dir, slot + ext);
-                try
-                {
-                    if (!File.Exists(file)) continue;
-                    string json = File.ReadAllText(file);
-                    // SaveVersion has a default, so a file without the field would otherwise pass for a save
-                    if (json.IndexOf("\"SaveVersion\"", StringComparison.Ordinal) < 0) continue;
-                    var s = JsonUtility.FromJson<GameState>(json);
-                    if (s != null && s.SaveVersion >= 1) return s;
-                }
-                catch (Exception e) { Debug.LogWarning("Could not read " + Path.GetFileName(file) + ": " + e.Message); }
+                var s = ReadFile(file);
+                if (s != null) return s;
             }
             file = null;
             return null;
+        }
+
+        private static GameState ReadFile(string file)
+        {
+            try
+            {
+                if (!File.Exists(file)) return null;
+                string json = File.ReadAllText(file);
+                // SaveVersion has a default, so a file without the field would otherwise pass for a save
+                if (json.IndexOf("\"SaveVersion\"", StringComparison.Ordinal) < 0) return null;
+                var s = JsonUtility.FromJson<GameState>(json);
+                return s != null && s.SaveVersion >= 1 ? s : null;
+            }
+            catch (Exception e) { Debug.LogWarning("Could not read " + Path.GetFileName(file) + ": " + e.Message); return null; }
+        }
+
+        private static void Take(GameState s, bool fallback)
+        {
+            G = Game.FromState(s);
+            InPractice = false;
+            _parked = null;
+            LoadedFallback = fallback;
+            Speed = 0;
+            _acc = 0;
+            _suspendSavedAt = -999f;
+            _companySavedAt = -999f;
+            SelectedDesignId = SelectedProductId = -1;
+            Synth.SetChime(G.S.Chime);
         }
 
         public static bool Load(string slot)
@@ -244,26 +375,47 @@ namespace DeviceForge.Client.App
                 string file;
                 var s = Read(slot, out file);
                 if (s == null) return false;
-                G = Game.FromState(s);
-                InPractice = false;
-                _parked = null;
-                LoadedFallback = !file.EndsWith(".json", StringComparison.Ordinal);
-                Speed = 0;
-                _acc = 0;
-                _suspendSavedAt = -999f;
-                Synth.SetChime(G.S.Chime);
+                Take(s, !file.EndsWith(".json", StringComparison.Ordinal));
+                // from here on this is the company to come back to, also when the app dies before the next save
+                if (slot != "auto_latest") Save("auto_latest");
                 Changed();
                 return true;
             }
             catch (Exception e) { Debug.LogWarning("Load failed: " + e.Message); return false; }
         }
 
-        /// <summary>Start-up: the save made when the app was last left, or (when no copy of it can be read) the newest autosave that can.</summary>
+        /// <summary>
+        /// Start-up: the newest save the game made by itself that can be read, whichever that is. The one from leaving the app
+        /// is older than an autosave when the app died in the foreground. LoadedFallback: a newer file could not be used.
+        /// </summary>
         public static bool LoadLatest()
         {
-            if (Load("auto_latest")) return true;
-            foreach (var s in Slots())
-                if (s.Slot != "auto_latest" && s.Slot.StartsWith("auto_", StringComparison.Ordinal) && Load(s.Slot)) { LoadedFallback = true; return true; }
+            try
+            {
+                if (!Directory.Exists(Dir)) return false;
+                var files = new List<FileInfo>();
+                foreach (var f in new DirectoryInfo(Dir).GetFiles("auto_*"))
+                {
+                    if (f.Name.StartsWith("auto_previous", StringComparison.Ordinal)) continue;   // the company before this one
+                    foreach (var ext in Copies) if (f.Name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) { files.Add(f); break; }
+                }
+                files.Sort((a, b) =>
+                {
+                    int t = b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc);
+                    return t != 0 ? t : a.Name.Length.CompareTo(b.Name.Length);   // the same moment: the finished file before its copies
+                });
+                bool skipped = false;
+                foreach (var f in files)
+                {
+                    var s = ReadFile(f.FullName);
+                    if (s == null) { skipped = true; continue; }
+                    try { Take(s, skipped || !f.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)); }
+                    catch (Exception e) { Debug.LogWarning("Load failed: " + e.Message); skipped = true; continue; }
+                    Changed();
+                    return true;
+                }
+            }
+            catch (Exception e) { Debug.LogWarning("No save could be opened: " + e.Message); }
             return false;
         }
 
@@ -280,6 +432,8 @@ namespace DeviceForge.Client.App
             public string Slot, Company, Date;
             public double Cash;
             public int Color, Week;
+            /// <summary>1 to 5 for the save made at the start of that chapter, else 0.</summary>
+            public int Chapter;
             /// <summary>The company's best phone (or its first design), for the picture in the list.</summary>
             public Design Phone;
             public DateTime Written;
@@ -298,8 +452,15 @@ namespace DeviceForge.Client.App
                 try
                 {
                     string file;
+                    string main = Path.Combine(Dir, slot + ".json");
+                    var card = SaveCard.Read(main);   // a long company is megabytes: the list reads its small card instead
+                    if (card != null)
+                    {
+                        list.Add(new SlotInfo { Slot = slot, Chapter = ChapterOfSlot(slot), Company = card.Company, Date = Game.DateString(card.Week), Cash = card.Cash, Color = card.Color, Week = card.Week, Phone = card.HasPhone ? card.Phone : null, Written = File.GetLastWriteTime(main) });
+                        continue;
+                    }
                     var s = Read(slot, out file);
-                    if (s != null) list.Add(new SlotInfo { Slot = slot, Company = s.CompanyName, Date = Game.DateString(s.Week), Cash = s.Cash, Color = s.CompanyColor, Week = s.Week, Phone = Flows.BestPhone(s), Written = File.GetLastWriteTime(file) });
+                    if (s != null) list.Add(new SlotInfo { Slot = slot, Chapter = ChapterOfSlot(slot), Company = s.CompanyName, Date = Game.DateString(s.Week), Cash = s.Cash, Color = s.CompanyColor, Week = s.Week, Phone = Flows.BestPhone(s), Written = File.GetLastWriteTime(file) });
                 }
                 catch (Exception) { }
             }
