@@ -169,6 +169,9 @@ namespace DeviceForge.Client.Tutorial
             if (i >= 0) Lesson.ChosenPrice = Lesson.PriceTags(c.G, c.P.Id)[i];
         }
 
+        /// <summary>The player tapped "Ask more": the price and its Ask button stand where Accept was.</summary>
+        private static bool Asking(LessonContext c) { return c.Shell.Root.Q("deal-ask-panel") != null; }
+
         private static void TapCrate(LessonContext c, string name)
         {
             int i = IndexOf(Crates, name);
@@ -560,12 +563,13 @@ namespace DeviceForge.Client.Tutorial
                 new LessonStep
                 {
                     Id = "answer_deal", On = LessonPlace.Either, Lock = false, Line = "Accept, or ask a little more. Hearts show patience.", Pose = "pip_think",
+                    SayFor = c => Asking(c) ? "Set your price with + and \u2212. Then tap Ask." : "Accept, or ask a little more. Hearts show patience.",
                     Back = ScreenId.Offers, BackLine = "They are still on the phone. Go back!",
                     When = c => c.G.OpenOffers() > 0,
                     Enter = c => { c.N = c.G.OpenOffers(); if (!c.At(ScreenId.Offers)) c.Shell.Show(ScreenId.Offers); },
                     Done = c => c.N > 0 && c.G.OpenOffers() < c.N,
-                    Targets = c => Names("deal-accept", "deal-ask"),
-                    Hands = c => c.Taps.Count > 0 ? Nothing : Names("deal-accept", "deal-ask"),
+                    Targets = c => Asking(c) ? Names("deal-stepper", "deal-send") : Names("deal-accept", "deal-ask"),
+                    Hands = c => Asking(c) ? Names("deal-send") : c.Taps.Count > 0 ? Nothing : Names("deal-accept", "deal-ask"),
                 },
                 new LessonStep
                 {

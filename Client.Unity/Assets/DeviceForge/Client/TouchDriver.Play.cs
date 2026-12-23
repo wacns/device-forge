@@ -88,7 +88,13 @@ namespace DeviceForge.Client
                     }
                 }
                 if (s.On == LessonPlace.Card) { tries++; yield return TapOn("name-ok"); continue; }
-                if (s.Targets == null || s.Clock == LessonClock.Runs || step == "done" || Lesson.Hits.Count == 0) continue;
+                if (s.Targets == null || s.Clock == LessonClock.Runs || step == "done") continue;
+                if (Lesson.Hits.Count == 0)
+                {
+                    // a stray tap opened a sheet over the step's own button: a player closes it
+                    if (!s.Lock && GameApp.I.Shell.ModalOpen && now - since > 5) { Log("closing a sheet that hides the step"); yield return LeaveTop(); }
+                    continue;
+                }
                 var c = Lesson.Context;
                 string mine = Wish(step, want, tries);
                 LessonTargets.Hit hit = default(LessonTargets.Hit);

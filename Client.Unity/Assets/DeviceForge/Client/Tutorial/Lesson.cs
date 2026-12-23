@@ -153,6 +153,7 @@ namespace DeviceForge.Client.Tutorial
             root.RegisterCallback<NavigationSubmitEvent>(e => Tapped(e.target as VisualElement), TrickleDown.TrickleDown);
             root.RegisterCallback<PointerDownEvent>(e =>
             {
+                if (_pressId == e.pointerId) _pressId = -1;   // its last lift went to a button that held it
                 _press = _pressId < 0 ? e.target as VisualElement : null;   // a second finger: no tap
                 _pressId = e.pointerId; _pressAt = e.position;
                 Finger(true, e.target as VisualElement);
@@ -169,6 +170,10 @@ namespace DeviceForge.Client.Tutorial
                 Finger(false, null);
             }, TrickleDown.TrickleDown);
             root.RegisterCallback<PointerCancelEvent>(e => { _press = null; _pressId = -1; Finger(false, null); }, TrickleDown.TrickleDown);
+
+            // a button captures the finger, and then neither the lift nor (when it closes its own sheet) the click passes here
+            UI.Finger.Pressed += _ => { _countedAt = Time.unscaledTime; Tapped(UI.Finger.PressedElement); };
+            UI.Finger.Ended += _ => { if (!UI.Finger.IsDown) Finger(false, null); };
 
             Flows.Quiet = () => Active;
             Flows.StartPractice = StartPractice;

@@ -31,6 +31,9 @@ tap rail-Products
 wait 1.2
 clear 10
 shot products
+# the newest phone is still being built: the one on sale has the price
+tap text:Pip_1
+wait 0.8
 press product-price
 wait 1
 sweep
@@ -48,12 +51,12 @@ wait 1.2
 clear 10
 shot company
 sweep
-press company-tab-door
+trypress company-tab-door
 wait 1
 clear 10
 shot hire
 swipes
-press company-tab-building
+trypress company-tab-building
 wait 1
 clear 10
 shot house

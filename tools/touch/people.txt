@@ -4,6 +4,7 @@ quiet
 prepare start 2007
 prepare points 900
 prepare money 60
+prepare tired 35
 clear 20
 press desk-1
 seen person-card
@@ -28,6 +29,8 @@ trypress person-goodbye
 trypress goodbye-no
 clear 10
 press rail-Company
+wait 1.6
+clear 10
 press company-tab-door
 shot door
 trypress hire-0

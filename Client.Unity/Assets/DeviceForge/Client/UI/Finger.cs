@@ -138,6 +138,7 @@ namespace DeviceForge.Client.UI
             top.RegisterCallback<PointerUpEvent>(OnUp, TrickleDown.TrickleDown);
             top.RegisterCallback<PointerCancelEvent>(OnCancel, TrickleDown.TrickleDown);
             top.RegisterCallback<ClickEvent>(OnClick, TrickleDown.TrickleDown);
+            top.RegisterCallback<PointerCaptureEvent>(OnCapture, TrickleDown.TrickleDown);
             InputState.onChange -= OnInput;
             InputState.onChange += OnInput;
         }
@@ -154,6 +155,20 @@ namespace DeviceForge.Client.UI
             for (var p = e.target as VisualElement; p != null; p = p.hierarchy.parent) if (p is ScrollView) { s.Limit = Slop; break; }
             s.Void = Time.unscaledTime < _guardUntil && (s.Down - _guardAt).magnitude < GuardRadius;
             WentDown?.Invoke(e.pointerId, s.Down);
+        }
+
+        /// <summary>
+        /// A control that captured the pointer (every Unity button, slider and dragged part) gets the moves and the lift alone:
+        /// they do not pass through the tree, so the tracker never saw them. It listens on that control too, before the control
+        /// itself does. Registering again changes nothing.
+        /// </summary>
+        private static void OnCapture(PointerCaptureEvent e)
+        {
+            var held = e.target as VisualElement;
+            if (held == null || held == _top) return;
+            held.RegisterCallback<PointerMoveEvent>(OnMove, TrickleDown.TrickleDown);
+            held.RegisterCallback<PointerUpEvent>(OnUp, TrickleDown.TrickleDown);
+            held.RegisterCallback<PointerCancelEvent>(OnCancel, TrickleDown.TrickleDown);
         }
 
         private static void Follow(Press s, Vector2 at)

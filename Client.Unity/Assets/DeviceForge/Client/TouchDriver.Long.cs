@@ -60,6 +60,7 @@ namespace DeviceForge.Client
                 }
                 case "money": Session.G.S.Cash = Math.Max(Session.G.S.Cash, F(a[2]) * 1e6); Session.Changed(); Prepared("$" + a[2] + "M in the bank"); break;
                 case "points": Session.G.GainRp(F(a[2]), RpSource.Card); Session.Changed(); Prepared(a[2] + " points"); break;
+                case "tired": foreach (var p in Session.G.Team()) p.Energy = Math.Min(p.Energy, F(a[2])); Session.Changed(); Prepared("a team with " + a[2] + " energy"); break;
                 case "clock":   // how many times faster the calendar runs (the skip button keeps its own speed)
                 {
                     float k = F(a[2]);
@@ -404,7 +405,9 @@ namespace DeviceForge.Client
             var last = Mine(p => p.LaunchWeek >= 0);
             Design draft = null;
             foreach (var d in g.S.Designs) if (d.Owner < 0 && !d.Locked) draft = d;
-            if (draft == null)
+            // the bench may still show the phone that was built last (locked): the product's own button opens the draft
+            var shown = g.DesignById(Session.SelectedDesignId);
+            if (draft == null || shown == null || shown.Locked || shown.Owner >= 0)
             {
                 yield return OnProduct(last);
                 if (Here("product-next")) yield return PressIt("product-next");
@@ -414,6 +417,8 @@ namespace DeviceForge.Client
             else yield return Go(ScreenId.Bench);
             foreach (var d in g.S.Designs) if (d.Owner < 0 && !d.Locked) draft = d;
             if (draft == null) yield break;
+            yield return Wait(1.2f);
+            if (GameApp.I.Shell.ModalOpen) yield return ClearStage(10);   // a first-time card
             // the newest of everything, by the one button for it
             yield return PressIt("bench-tab-specs"); yield return Wait(0.5f);
             if (Here("specs-newest")) { yield return PressIt("specs-newest"); yield return Wait(0.6f); }

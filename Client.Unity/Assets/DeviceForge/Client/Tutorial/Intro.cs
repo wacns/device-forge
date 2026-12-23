@@ -144,6 +144,8 @@ namespace DeviceForge.Client.Tutorial
             shell.Root.RegisterCallback<PointerUpEvent>(e => { _touchedAt = Time.unscaledTime; _finger = false; Guard(e); }, TrickleDown.TrickleDown);
             shell.Root.RegisterCallback<PointerCancelEvent>(e => { _touchedAt = Time.unscaledTime; _finger = false; }, TrickleDown.TrickleDown);
             shell.Root.RegisterCallback<ClickEvent>(e => Guard(e), TrickleDown.TrickleDown);
+            // a button captures the finger: its lift does not pass here
+            UI.Finger.Ended += _ => { _touchedAt = Time.unscaledTime; _finger = false; };
         }
 
         private const float GuardTime = 0.6f, Quiet = 1.2f;

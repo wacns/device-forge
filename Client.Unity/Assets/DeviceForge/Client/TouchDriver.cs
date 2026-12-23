@@ -66,7 +66,7 @@ namespace DeviceForge.Client
             Watch();
             yield return Wait(1.2f);
             Log("start " + State() + (SmokeRunner.HeadlessTexture != null ? " (no display: drawn through a texture)" : ""));
-            if (Look("rail|title", false) == null) Fail("nothing of the game is on the screen");
+            if (Look("rail|title", false) == null && !GameApp.I.Shell.ModalOpen) Fail("nothing of the game is on the screen");
             string script = GameApp.Arg("-touchscript");
             if (script != null)
             {

@@ -9,36 +9,43 @@ clear 10
 remember
 die
 same
+clear 10
 press rail-Bench
 clear 10
 remember
 die
 same
+clear 10
 press rail-Market
 clear 10
 remember
 die
 same
+clear 10
 press rail-Products
 clear 10
 remember
 die
 same
+clear 10
 press rail-Offers
 clear 10
 remember
 die
 same
+clear 10
 press rail-Company
 clear 10
 remember
 die
 same
+clear 10
 press rail-Finance
 clear 10
 remember
 die
 same
+clear 10
 press rail-Home
 clear 10
 remember

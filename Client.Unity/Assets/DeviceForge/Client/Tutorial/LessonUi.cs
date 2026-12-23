@@ -299,9 +299,9 @@ namespace DeviceForge.Client.Tutorial
             Pip.Place(_clear, room, at, locked && !Layout.Compact && _card == null && Lesson.StepId != "set_price");
             // a small phone may have no corner that is free of both: Skip gives way, so that his words can be read
             if (Pip.Shown && PipActor.Area(Pip.Spot, at) > 0)
-                foreach (var s in spots)
+                foreach (var s in new[] { spots[0], spots[1], spots[2], spots[3], new Rect(Pip.Spot.xMax + 8, top, w, 44), new Rect(Pip.Spot.xMin - w - 8, top, w, 44), spots[4] })
                 {
-                    bool free = PipActor.Area(s, Pip.Spot) <= 0;
+                    bool free = PipActor.Area(s, Pip.Spot) <= 0 && s.xMin >= safe.xMin && s.xMax <= safe.xMax;
                     foreach (var h in Light.Holes) if (PipActor.Area(s, h) > 0) free = false;
                     if (!free) continue;
                     Skip.style.left = s.x; Skip.style.top = s.y;
