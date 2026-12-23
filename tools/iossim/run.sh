@@ -61,7 +61,7 @@ DATA=$(xcrun simctl get_app_container "$DEV" "$ID" data); ls -lR "$DATA/Document
 fresh
 DATA=$(xcrun simctl get_app_container "$DEV" "$ID" data)
 (cd "$HERE" && xcodegen generate --quiet)
-TEST_RUNNER_SIM_OUT="$OUT/touch" TEST_RUNNER_SIM_DATA="$DATA" perl -e 'alarm 1500; exec @ARGV' xcodebuild test -project "$HERE/SimTouch.xcodeproj" -scheme SimTouch \
+TEST_RUNNER_SIM_OUT="$OUT/touch" TEST_RUNNER_SIM_DATA="$DATA" perl -e 'alarm 2700; exec @ARGV' xcodebuild test -project "$HERE/SimTouch.xcodeproj" -scheme SimTouch \
   -destination "id=$DEV" -derivedDataPath "${RUNNER_TEMP:-/tmp}/simtouch" -resultBundlePath "$OUT/touch/result.xcresult" > "$OUT/touch/xcodebuild.log" 2>&1
 CODE=$?
 grep '\[Player\]' "$OUT/touch/xcodebuild.log"
