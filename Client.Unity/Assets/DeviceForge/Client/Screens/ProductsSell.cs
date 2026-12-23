@@ -426,6 +426,12 @@ namespace DeviceForge.Client.Screens
             return l;
         }
 
+        /// <summary>Shows which of the price tags is chosen (after the sheet was filled again).</summary>
+        public void MarkTag(double price)
+        {
+            foreach (var t in _tags) t.Selected = t.Title.text == Game.Money(price);
+        }
+
         public void ToggleChart()
         {
             bool chart = _chart.style.display == DisplayStyle.None;

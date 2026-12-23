@@ -51,7 +51,13 @@ namespace DeviceForge.Client.Screens
             }, Kit.BtnKind.Primary);
 
             using (Theme.Use(World.Market))
-                card = shell.OpenSheet("Copied!", Body(shell, g, mine, copy), CardWidth, true, leave, price, successor);
+                {
+                var body = new VisualElement();
+                Action fill = () => { body.Clear(); body.Add(Body(shell, g, mine, copy)); };
+                fill();
+                card = shell.OpenSheet("Copied!", body, CardWidth, true, leave, price, successor);
+                shell.OnResize(card, fill);
+            }
             var x = card.Q("sheet-close");
             if (narrow && x != null) x.style.display = DisplayStyle.None;   // "Leave it" does the same: the title gets the room
             leave.Button.name = "clone-leave";

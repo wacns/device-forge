@@ -47,6 +47,7 @@ namespace DeviceForge.Client.Screens
             private readonly Product _p;
             private readonly BenchResult _bench;
             private VisualElement _card, _tiles, _stage, _miss;
+            private bool _moreOpen;
             private string _missSig;
             private double _price;
             private int _venue;
@@ -94,9 +95,23 @@ namespace DeviceForge.Client.Screens
                 if (Lesson.Active && Lesson.StepId == "set_price") { ShowPriceTags(); return; }
                 if (Lesson.Active && Lesson.StepId == "launch") { ShowReady(); return; }
 
-                bool brief = _g.S.Launches == 0;
-                float stageW = Mathf.Clamp(BodyW * 0.32f, 170, 320);
                 var body = SellUi.Flex(true, Align.Stretch);
+                Fill(body);
+                var go = new SheetAction("LAUNCH", Commit, Kit.BtnKind.Primary);
+                _card = _shell.OpenSheet("Launch", body, SheetWidth, true, go);
+                _launch = go.Button;
+                SellUi.Name(go, "launch-commit");
+                _shell.OnResize(_card, () => { Fill(body); Recompute(); UpdateAll(true); });
+                Recompute();
+                UpdateAll(true);
+            }
+
+            /// <summary>The stage and the price board. Filled again when the screen changes its size; the choices stay.</summary>
+            private void Fill(VisualElement body)
+            {
+                body.Clear();
+                bool brief = _g.S.Launches == 0 && !_moreOpen;
+                float stageW = Mathf.Clamp(BodyW * 0.32f, 170, 320);
                 body.Add(Stage(stageW, Mathf.Max(200, BodyH)));
                 var right = new VisualElement();
                 right.style.flexGrow = 1; right.style.flexShrink = 1; right.style.flexBasis = 0; right.style.minWidth = 0;
@@ -121,20 +136,13 @@ namespace DeviceForge.Client.Screens
                 {
                     _tiles.style.display = DisplayStyle.None;
                     Button more = null;
-                    more = Kit.ActionButton("More", "research/venue_garage", () => { more.RemoveFromHierarchy(); _tiles.style.display = DisplayStyle.Flex; Tween.FadeIn(_tiles, 0.2f); });
+                    more = Kit.ActionButton("More", "research/venue_garage", () => { _moreOpen = true; more.RemoveFromHierarchy(); _tiles.style.display = DisplayStyle.Flex; Tween.FadeIn(_tiles, 0.2f); });
                     more.name = "launch-more";
                     more.style.alignSelf = Align.FlexStart;
                     more.style.marginTop = Theme.T.Gap;
                     right.Add(more);
                 }
                 else Intro.Show("i_stage");
-
-                var go = new SheetAction("LAUNCH", Commit, Kit.BtnKind.Primary);
-                _card = _shell.OpenSheet("Launch", body, SheetWidth, true, go);
-                _launch = go.Button;
-                SellUi.Name(go, "launch-commit");
-                Recompute();
-                UpdateAll(true);
             }
 
             private Kit.PicCard Tile(string name, string title, Action open)
@@ -154,14 +162,9 @@ namespace DeviceForge.Client.Screens
             private void ShowPriceTags()
             {
                 var tags = Lesson.PriceTags(_g, _p.Id);
-                _price = tags[1];
-                float stageW = Mathf.Clamp(BodyW * 0.28f, 150, 280);
+                _price = Lesson.ChosenPrice > 0 && Array.IndexOf(tags, Lesson.ChosenPrice) >= 0 ? Lesson.ChosenPrice : tags[1];
                 var body = SellUi.Flex(true, Layout.Compact ? Align.FlexStart : Align.Stretch);   // on a phone Pip stands under the crowd
-                body.Add(Stage(stageW, Mathf.Max(200, BodyH)));
-                _board = new SellPriceBoard(_price, Math.Min(_pMin, tags[0]), Math.Max(_pMax, tags[2]), _bench.UnitCost, BodyW - stageW - Theme.T.Gap, -1, tags);
-                _board.style.flexGrow = 1; _board.style.flexShrink = 1; _board.style.flexBasis = 0; _board.style.minWidth = 0; _board.style.marginLeft = Theme.T.Gap;
-                _board.OnPrice = v => { _price = v; Lesson.ChosenPrice = v; UpdateAll(false); };
-                body.Add(_board);
+                FillTags(body, tags);
                 var ok = new SheetAction("OK", () =>
                 {
                     Lesson.ChosenPrice = _price;
@@ -172,8 +175,21 @@ namespace DeviceForge.Client.Screens
                 }, Kit.BtnKind.Primary);
                 _card = _shell.OpenSheet("Your price", body, SheetWidth, true, ok);
                 SellUi.Name(ok, "price-ok");
+                _shell.OnResize(_card, () => { FillTags(body, tags); Recompute(); UpdateAll(true); });
                 Recompute();
                 UpdateAll(true);
+            }
+
+            private void FillTags(VisualElement body, double[] tags)
+            {
+                body.Clear();
+                float stageW = Mathf.Clamp(BodyW * 0.28f, 150, 280);
+                body.Add(Stage(stageW, Mathf.Max(200, BodyH)));
+                _board = new SellPriceBoard(_price, Math.Min(_pMin, tags[0]), Math.Max(_pMax, tags[2]), _bench.UnitCost, BodyW - stageW - Theme.T.Gap, -1, tags);
+                _board.style.flexGrow = 1; _board.style.flexShrink = 1; _board.style.flexBasis = 0; _board.style.minWidth = 0; _board.style.marginLeft = Theme.T.Gap;
+                _board.OnPrice = v => { _price = v; Lesson.ChosenPrice = v; UpdateAll(false); };
+                if (Lesson.ChosenPrice > 0) _board.MarkTag(_price);
+                body.Add(_board);
             }
 
             /// <summary>The stage is set: one button.</summary>
@@ -183,6 +199,15 @@ namespace DeviceForge.Client.Screens
                 _price = Lesson.ChosenPrice > 0 ? Lesson.ChosenPrice : a.Price;
                 _venue = a.Venue; _mkt = a.Marketing;
                 var body = SellUi.Flex(false);
+                FillReady(body);
+                _card = _shell.OpenSheet("Launch", body, SheetWidth, true);
+                _shell.OnResize(_card, () => { FillReady(body); UpdateAll(true); });
+                UpdateAll(true);
+            }
+
+            private void FillReady(VisualElement body)
+            {
+                body.Clear();
                 body.Add(Stage(BodyW, Mathf.Max(140, BodyH - 60 - Theme.T.Gap)));
                 double cost = Defs.Venues[_venue].Cost;
                 var go = Kit.ActionButton("LAUNCH", "icons/nav_products", CommitLesson, Kit.BtnKind.Primary, cost > 0 ? Game.Money(cost) : null);
@@ -192,8 +217,6 @@ namespace DeviceForge.Client.Screens
                 go.style.height = 52;
                 _launch = go;
                 body.Add(go);
-                _card = _shell.OpenSheet("Launch", body, SheetWidth, true);
-                UpdateAll(true);
             }
 
             private void CommitLesson()
@@ -232,6 +255,7 @@ namespace DeviceForge.Client.Screens
                 _stage.Add(tag);
                 _miss = SellUi.Flex(false, Align.FlexStart);
                 _miss.name = "launch-miss";
+                _missSig = null;
                 _miss.style.position = Position.Absolute;
                 _miss.style.left = 8; _miss.style.top = 8;
                 _stage.Add(_miss);

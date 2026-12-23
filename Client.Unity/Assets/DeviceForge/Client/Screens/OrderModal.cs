@@ -73,7 +73,6 @@ namespace DeviceForge.Client.Screens
 
             public void Show()
             {
-                var t = Theme.T;
                 _simple = Lesson.Active;
                 if (_simple)
                 {
@@ -91,6 +90,20 @@ namespace DeviceForge.Client.Screens
                 if (_units <= 0) _units = _sizes[1];
 
                 var root = new VisualElement();
+                Fill(root);
+                var go = new SheetAction("Order", Commit, Kit.BtnKind.Primary);
+                _card = _shell.OpenSheet("How many?", root, SheetWidth, true, go);
+                _order = go.Button;
+                SellUi.Name(go, "order-commit");
+                _shell.OnResize(_card, () => { Fill(root); Update(); });
+                Update();
+            }
+
+            /// <summary>The crates, the exact numbers and what is paid when. Filled again when the screen changes its size; the choices stay.</summary>
+            private void Fill(VisualElement root)
+            {
+                var t = Theme.T;
+                root.Clear();
                 var top = SellUi.Flex(true, Align.Stretch);
                 root.Add(top);
                 _cratesPane = SellUi.Flex(true, Align.Stretch);
@@ -116,6 +129,7 @@ namespace DeviceForge.Client.Screens
                         pip.style.position = Position.Absolute; pip.style.right = 4; pip.style.top = 4;
                         c.Add(pip);
                     }
+                    if (_simple && Lesson.ChosenBatch == _sizes[i]) c.Selected = true;
                     _crates[i] = c;
                     _cratesPane.Add(c);
                 }
@@ -136,12 +150,6 @@ namespace DeviceForge.Client.Screens
                     AddPay(pay, true);
                     root.Add(pay);
                 }
-
-                var go = new SheetAction("Order", Commit, Kit.BtnKind.Primary);
-                _card = _shell.OpenSheet("How many?", root, SheetWidth, true, go);
-                _order = go.Button;
-                SellUi.Name(go, "order-commit");
-                Update();
             }
 
             private int Snap(double u) { return SellBatch.Snap(u, _step, _most); }
@@ -178,7 +186,7 @@ namespace DeviceForge.Client.Screens
                 c.Add(_lead);
                 var rush = new VisualElement();
                 rush.style.flexDirection = FlexDirection.Row; rush.style.alignItems = Align.Center;
-                var sw = new Kit.Switch(false, v => { _rush = v; Update(); });
+                var sw = new Kit.Switch(_rush, v => { _rush = v; Update(); });
                 sw.name = "order-rush";
                 rush.Add(sw);
                 var rl = Kit.Display("Rush +15%", Theme.FsSmall, Theme.Text);

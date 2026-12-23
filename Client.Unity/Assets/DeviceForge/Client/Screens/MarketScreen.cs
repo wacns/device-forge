@@ -360,8 +360,10 @@ namespace DeviceForge.Client.Screens
         /// <summary>A rival's phone: what it costs and sells on the left, and line by line beside the player's own on the right.</summary>
         private void OpenPhone(Product p)
         {
-            using (Theme.Use(World.Market))
+            var host = new VisualElement();
+            void Fill()
             {
+                host.Clear();
                 var t = Theme.T;
                 float width = SellUi.CardW(980), body = SellUi.BodyWidth(Shell, width);
                 bool narrow = body < 560;
@@ -419,7 +421,12 @@ namespace DeviceForge.Client.Screens
                     else { cmp.style.marginLeft = t.Gap * 2; cmp.style.flexGrow = 1; cmp.style.flexShrink = 1; cmp.style.flexBasis = 0; cmp.style.minWidth = 0; }
                     row.Add(cmp);
                 }
-                Shell.OpenSheet(p.Name, row, width, true);
+                host.Add(row);
+            }
+            using (Theme.Use(World.Market))
+            {
+                Fill();
+                Shell.OnResize(Shell.OpenSheet(p.Name, host, SellUi.CardW(980), true), Fill);
             }
         }
 

@@ -17,7 +17,7 @@ namespace DeviceForge.Client.Screens
         public const int TabNumbers = 0, TabSales = 1, TabShop = 2, TabInside = 3;
 
         /// <summary>The whole sheet: numbers, sales, the shop and the inside, each behind a picture tab and made when it is first opened.</summary>
-        public static VisualElement Body(Shell shell, Game g, Product p, int tab)
+        public static VisualElement Body(Shell shell, Game g, Product p, int tab, Action<int> tabbed = null)
         {
             var root = new VisualElement();
             var panes = new SellPanes(new[]
@@ -40,7 +40,7 @@ namespace DeviceForge.Client.Screens
                     else pane.Add(Inside(shell, g, p, SellUi.BodyWidth(shell, SellUi.CardW(960))));
                 }
             }
-            panes.Changed = Fill;
+            panes.Changed = i => { tabbed?.Invoke(i); Fill(i); };
             Fill(tab);
             return root;
         }
@@ -53,6 +53,13 @@ namespace DeviceForge.Client.Screens
             var last = SellUi.Flex(true, Align.Center);
             last.style.flexWrap = Wrap.Wrap;
             last.style.marginTop = Theme.T.Gap;
+            if (Game.UsedGen(p.Design, LineId.Camera) > 0 && SetPieces.TestPhoto.Has(p))
+            {
+                // what its camera sees: the makers, sharper with every generation
+                var photo = SetPieces.TestPhoto.Of(g, p, Layout.Compact ? 150 : 220);
+                photo.style.marginRight = Theme.T.Gap * 2;
+                last.Add(photo);
+            }
             var makers = Makers(shell, g, p);
             if (makers != null) last.Add(makers);
             if (last.childCount > 0) c.Add(last);

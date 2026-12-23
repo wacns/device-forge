@@ -349,7 +349,7 @@ namespace DeviceForge.Client.Screens
             var pr = Kit.ActionButton("Price", "icons/stat_price", OpenPrice, stage == ProductStage.OnSale ? Kit.BtnKind.Normal : Kit.BtnKind.Primary);
             pr.name = "product-price";
             Add(pr, true);
-            Add(SpecsButton());
+            if (_shell.ContentSize.x >= 680) Add(SpecsButton());
             var more = Kit.IconButton(IconKind.More, OpenMore, () => "Ads, reviews, sell off", Theme.Text);
             more.AddToClassList("df-btn");
             more.name = "card-more";
@@ -445,30 +445,38 @@ namespace DeviceForge.Client.Screens
             {
                 var t = Theme.T;
                 double min = Math.Max(5, Math.Floor(p.Price * 0.5 / 5) * 5), max = Math.Max(20, Math.Ceiling(p.Price * 1.6 / 5) * 5);
-                float bodyW = SellUi.BodyWidth(_shell, SellUi.CardW(900));
-                float tileW = Mathf.Clamp(bodyW * 0.26f, 130, 230);
-                float h = Layout.Compact ? Layout.Safe.height - t.SheetHeader - 2 * t.Pad : 320;
                 var body = SellUi.Flex(true, Align.Stretch);
-                body.Add(SellUi.PhoneTile(p.Design, tileW, h, Theme.Company(g.S.CompanyColor)));
-                var right = new VisualElement();
-                right.style.flexGrow = 1; right.style.flexShrink = 1; right.style.flexBasis = 0; right.style.minWidth = 0;
-                right.style.marginLeft = t.Gap;
-                body.Add(right);
-                var board = new SellPriceBoard(Math.Max(1, Math.Round(p.Price)), min, max, p.UnitCost, bodyW - tileW - t.Gap, p.Price, null,
-                    () => "How many would buy each week at a price, against today's phones. You get 75% of the price; each phone costs " + Game.Money(p.UnitCost) + ". A new price starts next week. It stays with the " + Defs.BandNames[p.Band] + " phones.");
-                board.style.flexGrow = 1;
-                right.Add(board);
-                var note = SellUi.Verdict("icons/state_ok", "", Theme.FsSmall);
-                note.style.marginTop = t.Gap;
-                note.name = "price-note";
-                right.Add(note);
+                SellPriceBoard board = null;
+                double at = Math.Max(1, Math.Round(p.Price));
                 const int n = 40;
                 var xs = new double[n]; var ys = new double[n];
                 for (int i = 0; i < n; i++) { xs[i] = min + (max - min) * i / (n - 1); ys[i] = ProductsMath.UnitsAtPrice(g, p, xs[i]); }
-                board.Curve.Pins.Add(new ProductPriceCurve.Pin { Price = p.Price, Color = Theme.Company(g.S.CompanyColor), Name = "Now" });
-                board.OnPrice = v => PriceNote(note, p, v);
-                board.SetDemand(xs, ys);
-                PriceNote(note, p, p.Price);
+                void Fill()
+                {
+                    body.Clear();
+                    t = Theme.T;
+                    float bodyW = SellUi.BodyWidth(_shell, SellUi.CardW(900));
+                    float tileW = Mathf.Clamp(bodyW * 0.26f, 130, 230);
+                    float h = Layout.Compact ? Layout.Safe.height - t.SheetHeader - 2 * t.Pad : 320;
+                    body.Add(SellUi.PhoneTile(p.Design, tileW, h, Theme.Company(g.S.CompanyColor)));
+                    var right = new VisualElement();
+                    right.style.flexGrow = 1; right.style.flexShrink = 1; right.style.flexBasis = 0; right.style.minWidth = 0;
+                    right.style.marginLeft = t.Gap;
+                    body.Add(right);
+                    board = new SellPriceBoard(at, min, max, p.UnitCost, bodyW - tileW - t.Gap, p.Price, null,
+                        () => "How many would buy each week at a price, against today's phones. You get 75% of the price; each phone costs " + Game.Money(p.UnitCost) + ". A new price starts next week. It stays with the " + Defs.BandNames[p.Band] + " phones.");
+                    board.style.flexGrow = 1;
+                    right.Add(board);
+                    var note = SellUi.Verdict("icons/state_ok", "", Theme.FsSmall);
+                    note.style.marginTop = t.Gap;
+                    note.name = "price-note";
+                    right.Add(note);
+                    board.Curve.Pins.Add(new ProductPriceCurve.Pin { Price = p.Price, Color = Theme.Company(g.S.CompanyColor), Name = "Now" });
+                    board.OnPrice = v => { at = v; PriceNote(note, p, v); };
+                    board.SetDemand(xs, ys);
+                    PriceNote(note, p, at);
+                }
+                Fill();
                 var set = new SheetAction("Set price", () =>
                 {
                     double v = board.Price;
@@ -481,6 +489,7 @@ namespace DeviceForge.Client.Screens
                 }, Kit.BtnKind.Primary);
                 card = _shell.OpenSheet("Price", body, SellUi.CardW(900), true, set);
                 SellUi.Name(set, "price-set");
+                _shell.OnResize(card, Fill);
             }
         }
 
@@ -523,7 +532,13 @@ namespace DeviceForge.Client.Screens
         {
             var p = P;
             if (p == null) return;
-            using (Theme.Use(World.Products)) _shell.OpenSheet(p.Name, ProductDetail.Body(_shell, G, p, tab), SellUi.CardW(960), true);
+            using (Theme.Use(World.Products)) {
+                var body = new VisualElement();
+                int at = tab;
+                Action fill = () => { body.Clear(); body.Add(ProductDetail.Body(_shell, G, p, at, i => at = i)); };
+                fill();
+                _shell.OnResize(_shell.OpenSheet(p.Name, body, SellUi.CardW(960), true), fill);
+            }
             if (tab == ProductDetail.TabNumbers) Tutorial.Intro.Show("i_why");
         }
 

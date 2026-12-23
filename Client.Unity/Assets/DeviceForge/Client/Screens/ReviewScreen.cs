@@ -35,7 +35,12 @@ namespace DeviceForge.Client.Screens
             using (Theme.Use(World.Products))
             {
                 var f = ReviewFacts.For(g, p);
-                card = shell.OpenSheet(p.Name, f == null ? NotYet(g, p) : Build(shell, g, f, close), SheetWidth, true);
+                var body = new VisualElement();
+                int tab = 0;
+                Action fill = () => { body.Clear(); body.Add(f == null ? NotYet(g, p) : Build(shell, g, f, close, tab, i => tab = i)); };
+                fill();
+                card = shell.OpenSheet(p.Name, body, SheetWidth, true);
+                shell.OnResize(card, fill);
             }
         }
 
@@ -70,14 +75,14 @@ namespace DeviceForge.Client.Screens
 
         // ---------------------------------------------------------------- the view
 
-        private static VisualElement Build(Shell shell, Game g, ReviewFacts f, Action close)
+        private static VisualElement Build(Shell shell, Game g, ReviewFacts f, Action close, int tab, Action<int> tabbed)
         {
             var p = f.P;
             var outer = new VisualElement();
             var panes = new SellPanes(new[]
             {
                 new PicTab(ArtKeys.Persona(1), "Faces"), new PicTab("icons/act_ask", "Why"), new PicTab("icons/act_auto", "Next"), new PicTab("icons/nav_market", "Shelf"), new PicTab("icons/act_compare", "Specs"),
-            });
+            }, tab);
             var bar = SellUi.Flex();
             bar.style.marginBottom = Theme.T.Gap;
             bar.Add(panes.Bar);
@@ -104,13 +109,19 @@ namespace DeviceForge.Client.Screens
             panes.Bar.Q("tab-4").name = "review-specs";
             outer.Add(panes.Host);
 
-            // the bars build up when the tab is opened
-            wf.Reveal(0, false);
-            bool played = false;
+            // the bars build up when the tab is opened; the specs are worked out then too
+            bool played = tab == 1;
+            if (!played) wf.Reveal(0, false);
+            void Specs()
+            {
+                if (specs.childCount > 0) return;
+                using (Theme.Use(World.Products)) specs.Add(new PhoneCompareView(shell, g, PhoneSide.Of(g, p), PhoneCompareView.OthersFor(g, p), SellUi.BodyWidth(shell, SheetWidth), "review-spec"));
+            }
+            if (tab == 4) Specs();
             panes.Changed += i =>
             {
-                if (i == 4 && specs.childCount == 0)
-                    using (Theme.Use(World.Products)) specs.Add(new PhoneCompareView(shell, g, PhoneSide.Of(g, p), PhoneCompareView.OthersFor(g, p), SellUi.BodyWidth(shell, SheetWidth), "review-spec"));
+                tabbed(i);
+                if (i == 4) Specs();
                 if (i != 1 || played) return;
                 played = true;
                 for (int k = 1; k <= wf.Count; k++) { int n = k; wf.schedule.Execute(() => wf.Reveal(n)).StartingIn(70 * n); }
