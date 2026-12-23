@@ -10,7 +10,7 @@ namespace DeviceForge.Client.UI
 {
     /// <summary>
     /// What a finger really did, judged once at the very top of the panel, before any control sees the event. One rule for
-    /// all screens: a press counts only when the finger went down, stayed within <see cref="Slop"/> and was lifted by the
+    /// all screens: a press counts only when the finger went down, stayed within <see cref="Slop"/> (a little more where nothing scrolls) and was lifted by the
     /// player. A swipe that starts on a button only scrolls; how long the finger rests does not matter; a touch the system
     /// takes away (a gesture, a call, leaving the app) does nothing.
     ///
@@ -23,6 +23,8 @@ namespace DeviceForge.Client.UI
     {
         /// <summary>How far a finger may slide and still tap, in u: the distance at which Unity's ScrollView starts to scroll.</summary>
         public const float Slop = 10;
+        /// <summary>The same where nothing can scroll (the top bar, a card on its own): a thumb that rolls still presses.</summary>
+        public const float LooseSlop = 18;
         /// <summary>A second tap on the same spot this soon after a sheet closed was meant for the sheet.</summary>
         public const float GuardSeconds = 0.3f;
         private const float GuardRadius = 40;
@@ -30,10 +32,10 @@ namespace DeviceForge.Client.UI
         private sealed class Press
         {
             public Vector2 Down, At;
-            public float Travel;
+            public float Travel, Limit = Slop;
             public bool Finger, Over = true, Cancelled, Void;
             public int EndFrame = -10;
-            public bool Moved { get { return Finger && Travel > Slop; } }
+            public bool Moved { get { return Finger && Travel > Limit; } }
             public bool Ok { get { return !Cancelled && !Void && !Moved; } }
         }
 
@@ -141,6 +143,8 @@ namespace DeviceForge.Client.UI
             s.Travel = 0;
             s.Finger = e.pointerType != UnityEngine.UIElements.PointerType.mouse;
             s.Over = s.Cancelled = false;
+            s.Limit = LooseSlop;
+            for (var p = e.target as VisualElement; p != null; p = p.hierarchy.parent) if (p is ScrollView) { s.Limit = Slop; break; }
             s.Void = Time.unscaledTime < _guardUntil && (s.Down - _guardAt).magnitude < GuardRadius;
             WentDown?.Invoke(e.pointerId, s.Down);
         }
@@ -205,8 +209,10 @@ namespace DeviceForge.Client.UI
             if (screen == null) return;
             foreach (var t in screen.touches)
             {
-                if (t.phase.ReadValue() != TouchPhase.Canceled) continue;
+                var phase = t.phase.ReadValue();
+                if (phase != TouchPhase.Canceled && phase != TouchPhase.Began) continue;
                 int id = t.touchId.ReadValue();
+                if (phase == TouchPhase.Began) { Known.Remove(id); continue; }   // a system that uses its numbers again
                 if (!Known.Add(id)) continue;
                 if (Known.Count > 64) { Known.Clear(); Known.Add(id); }
                 Losts.Add(new Lost { Touch = id, At = t.position.ReadValue(), Time = Time.unscaledTime });

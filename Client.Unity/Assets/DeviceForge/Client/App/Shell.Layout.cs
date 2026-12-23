@@ -57,7 +57,7 @@ namespace DeviceForge.Client.App
 
         /// <summary>
         /// In landscape a phone's keyboard, with the line it types into, covers about the lower half. While a text field has
-        /// the focus the whole frame moves up just as far as the field needs to stay in view, and back afterwards.
+        /// the focus the whole page moves up just as far as the field needs to stay in view, and back afterwards.
         /// </summary>
         private void FollowKeyboard()
         {
@@ -80,7 +80,7 @@ namespace DeviceForge.Client.App
             }
             if (Mathf.Abs(want - _lift) < 0.5f) return;
             _lift = want;
-            SafeRoot.style.translate = new Translate(0, -want);
+            Root.style.translate = new Translate(0, -want);
         }
 
         private static float KeyboardHeight()

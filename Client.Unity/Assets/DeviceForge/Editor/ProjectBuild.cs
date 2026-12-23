@@ -160,6 +160,9 @@ namespace DeviceForge.EditorTools
 
             var pipeline = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>("Assets/Settings/Mobile_RPAsset.asset");
             if (pipeline == null) throw new Exception("Mobile_RPAsset.asset not found.");
+            // the phones on screen are drawn into textures that are already sized to the pixel: at 0.8 they came out soft
+            ((UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset)pipeline).renderScale = 1f;
+            EditorUtility.SetDirty(pipeline);
             GraphicsSettings.defaultRenderPipeline = pipeline;
             int currentLevel = QualitySettings.GetQualityLevel();
             for (int level = 0; level < QualitySettings.names.Length; level++)
