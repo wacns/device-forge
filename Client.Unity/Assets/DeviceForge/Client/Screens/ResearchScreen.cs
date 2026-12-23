@@ -27,7 +27,8 @@ namespace DeviceForge.Client.Screens
         private VisualElement _strip, _projects, _mapHost;
         private Button _shrink;
         private Label _bank, _rate;
-        private string _projectSig, _mapSig;
+        private string _projectSig, _mapSig, _rowSig;
+        private List<SpecRow> _rows;
         private readonly List<ResearchTile> _tiles = new List<ResearchTile>();   // the nine lines, then Extras
         private readonly List<int> _done = new List<int>();                       // line * 16 + generation, to celebrate
         private static Shell _shell;
@@ -179,12 +180,12 @@ namespace DeviceForge.Client.Screens
             Refresh();
         }
 
-        public override void OnShow() { ResearchMiniPick.Unsnooze(); }
+        public override void OnShow() { _rows = null; ResearchMiniPick.Unsnooze(); }
 
         public override void Refresh()
         {
             if (G == null || !_built) return;
-            if (_builtFor != G) { _builtFor = G; _projectSig = _mapSig = null; _done.Clear(); }
+            if (_builtFor != G) { _builtFor = G; _projectSig = _mapSig = null; _rows = null; _done.Clear(); }
 
             bool hold = TeamKit.FingerHolds(Root, Refresh);
             if (!hold || _projectSig == null) FillProjects();
@@ -192,7 +193,12 @@ namespace DeviceForge.Client.Screens
             _rate.text = TeamKit.Signed(G.RpPerWeek()) + " / wk";
 
             var phone = ResearchModel.Phone(G);
-            var rows = phone != null ? G.SpecSheet(phone, null) : null;
+            // working out the sheet evaluates the board many times: only when something in it can have changed
+            string sig = phone == null ? "" : phone.Id + "|" + phone.Parts.Count + "|" + G.Year + "|" + G.S.People.RpSpent + "|" + G.S.MiniPicks.Count + "|" + string.Join(",", G.S.Tech.Gen);
+            if (phone == null) _rows = null;
+            else if (_rows == null || sig != _rowSig) _rows = G.SpecSheet(phone, null);
+            _rowSig = sig;
+            var rows = _rows;
             foreach (var tile in _tiles)
             {
                 if (tile.Index < 0) tile.ShowExtras(G);
@@ -319,7 +325,6 @@ namespace DeviceForge.Client.Screens
                 body.Add(DeskUi.PicLine(ArtKeys.LabLevel(Math.Max(1, g.S.LabLevel)), "Lab level " + g.S.LabLevel, out v)); v.text = "+" + 5 * g.S.LabLevel + "%";
                 body.Add(DeskUi.PicLine(ArtKeys.Facility(g.S.Facility), g.Facility.Name, out v)); v.text = "x" + g.Facility.PointsX.ToString("0.0");
                 body.Add(DeskUi.PicLine("icons/fx_morale", "Mood", out v)); v.text = "x" + g.S.Morale.ToString("0.00");
-                body.Add(DeskUi.PicLine("icons/stat_sales", "A launch also brings", out v)); v.text = "+" + (10 + 1.5 * (g.Year - Defs.StartYear)).ToString("0");
                 body.Add(DeskUi.PicLine("icons/state_ok", "Earned so far", out v)); v.text = g.S.People.RpEarned.ToString("#,0", System.Globalization.CultureInfo.InvariantCulture);
                 sheet = shell.OpenSheet("Your points", body, 760);
             }

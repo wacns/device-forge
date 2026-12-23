@@ -21,11 +21,10 @@ namespace DeviceForge.Client.Screens
         [AppInit]
         private static void Init(Shell shell) { Flows.OpenDoor = Open; }
 
-        /// <summary>Opens the door as a sheet over any screen. In the lesson it brings the first three people.</summary>
+        /// <summary>Opens the door as a sheet over any screen. (The lesson calls the first three people itself, before.)</summary>
         public static void Open(Shell shell)
         {
             if (shell == null || G == null || _sheet != null && _sheet.panel != null) return;
-            if (Lesson.Active) G.OpenLessonDoor();
             using (Theme.Use(World.Company))
             {
                 var body = new VisualElement();

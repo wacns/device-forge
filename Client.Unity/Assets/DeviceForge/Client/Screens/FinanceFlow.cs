@@ -26,7 +26,7 @@ namespace DeviceForge.Client.Screens
         private readonly VisualElement _phoneArt;
         private readonly Pipes _left, _right;
         private readonly Label _cash, _profit;
-        private readonly VisualElement _profitWell;
+        private readonly VisualElement _profitWell, _investor;   // an investor's money: cash, but no profit
         private readonly Picture _pig;
         private int _phoneId = -2;
         private double _shown = double.NaN;
@@ -73,6 +73,9 @@ namespace DeviceForge.Client.Screens
             _profit = Kit.Display("", Theme.Fs, Theme.Lime, true);
             _profitWell.Add(_profit);
             pig.Add(_profitWell);
+            _investor = Kit.Chip("research/loan_investor", "");
+            _investor.style.marginTop = 3;
+            pig.Add(_investor);
             Kit.Click(pig, onPig);
             mid.Add(pig);
             Add(mid);
@@ -119,7 +122,7 @@ namespace DeviceForge.Client.Screens
         }
 
         /// <param name="outs">Phones, team, research, ads, house and the rest.</param>
-        public void Set(double phones, double deals, double[] outs, double cash, bool alarm, string tip, string other, Product best)
+        public void Set(double phones, double deals, double[] outs, double cash, bool alarm, string tip, string other, Product best, double invested = 0)
         {
             _tip = tip ?? "";
             _other = other ?? "";
@@ -131,6 +134,8 @@ namespace DeviceForge.Client.Screens
                 float w = _phoneArt.style.width.value.value;
                 _phoneArt.Add(best != null ? ProductThumb.Make(best.Design, w, w * 1.35f) : Kit.Pic("icons/nav_products", w));
             }
+            _investor.style.display = invested > 0.5 ? DisplayStyle.Flex : DisplayStyle.None;
+            _investor.Q<Label>("text").text = "+" + ResearchModel.CompactMoney(invested);
             double profit = phones + deals, max = Math.Max(1, Math.Max(phones, deals));
             foreach (var o in outs) { profit -= o; max = Math.Max(max, o); }
             Put(0, _in[0], phones); Put(1, _in[1], deals);

@@ -219,7 +219,7 @@ namespace DeviceForge.Client.Screens
             var s = G.S;
             int n;
             var c = _period == 2 ? YearSoFar() : Window(_period == 0 ? 13 : 52, out n);
-            _flow.Set(c.Revenue - c.Offers, c.Offers, new[] { c.Cogs, c.Payroll, c.Research, c.Marketing, c.Other }, s.Cash, G.BelowFloor, c.Tip, c.OtherTip, BestPhone());
+            _flow.Set(c.Revenue - c.Offers, c.Offers, new[] { c.Cogs, c.Payroll, c.Research, c.Marketing, c.Other }, s.Cash, G.BelowFloor, c.Tip, c.OtherTip, BestPhone(), c.Invested);
             RefreshAhead();
             bool below = G.BelowFloor;
             _alarm.style.display = below && !_page && _tab != 1 ? DisplayStyle.Flex : DisplayStyle.None;
@@ -242,7 +242,7 @@ namespace DeviceForge.Client.Screens
         private struct Col
         {
             public string Name, Tip, OtherTip;
-            public double Revenue, Offers, Cogs, Payroll, Research, Marketing, Other;
+            public double Revenue, Offers, Cogs, Payroll, Research, Marketing, Other, Invested;
             public double Profit { get { return Revenue - Cogs - Payroll - Research - Marketing - Other; } }
         }
 
@@ -254,7 +254,7 @@ namespace DeviceForge.Client.Screens
             int have = Math.Min(weeks, G.S.Week);
             var c = new Col { Name = "Last " + n + " wk" };
             double fac = 0, tool = 0, intr = 0, oth = 0;
-            foreach (var r in rows) { c.Revenue += r.Revenue; c.Offers += r.Offers; c.Cogs += r.Cogs; c.Payroll += r.Payroll; c.Research += r.Research; c.Marketing += r.Marketing; fac += r.Facilities; tool += r.Tooling; intr += r.Interest; oth += r.Other; }
+            foreach (var r in rows) { c.Revenue += r.Revenue; c.Offers += r.Offers; c.Cogs += r.Cogs; c.Payroll += r.Payroll; c.Research += r.Research; c.Marketing += r.Marketing; fac += r.Facilities; tool += r.Tooling; intr += r.Interest; oth += r.Other; c.Invested += r.Invested; }
             c.Other = fac + tool + intr + oth;
             c.OtherTip = OtherText(fac, tool, intr, oth);
             c.Tip = n < have ? "Weeks are noted while you play: " + n + " of the last " + have + " so far. This year has everything." : "The last " + weeks + " weeks.";
@@ -271,7 +271,7 @@ namespace DeviceForge.Client.Screens
             var y = G.S.Year0;
             return new Col
             {
-                Name = G.Year + " so far", Revenue = y.Revenue, Offers = y.Offers, Cogs = y.Cogs, Payroll = y.Payroll, Research = y.Research, Marketing = y.Marketing,
+                Name = G.Year + " so far", Revenue = y.Revenue, Offers = y.Offers, Cogs = y.Cogs, Payroll = y.Payroll, Research = y.Research, Marketing = y.Marketing, Invested = y.Invested,
                 Other = y.Facilities + y.Tooling + y.Interest + y.Other, OtherTip = OtherText(y.Facilities, y.Tooling, y.Interest, y.Other),
                 Tip = G.Year + ", " + G.WeekOfYear + " weeks so far.",
             };
@@ -348,8 +348,8 @@ namespace DeviceForge.Client.Screens
             _range.name = "money-range";
             NameTabs(_range, "money-range-");
             _range.style.position = Position.Absolute;
-            _range.style.right = 6; _range.style.top = 6;
-            well.Add(_range);
+            _range.style.right = Theme.T.CardPad; _range.style.top = Theme.T.CardPad;
+            card.Add(_range);   // not into the well: its tip would open with every tap
 
             _aheadLine = Row();
             _aheadLine.style.marginTop = t.GapS + 2;
@@ -663,7 +663,7 @@ namespace DeviceForge.Client.Screens
                 {
                     var w = c;
                     w.Name = "Each week";
-                    w.Revenue /= n; w.Offers /= n; w.Cogs /= n; w.Payroll /= n; w.Research /= n; w.Marketing /= n; w.Other /= n;
+                    w.Revenue /= n; w.Offers /= n; w.Cogs /= n; w.Payroll /= n; w.Research /= n; w.Marketing /= n; w.Other /= n; w.Invested /= n;
                     cols.Add(w);
                 }
             }
@@ -690,6 +690,16 @@ namespace DeviceForge.Client.Screens
                     r.Add(Cell(s, total ? (v >= 0 ? Theme.Lime : Theme.Red) : Theme.Text));
                 }
                 r.Add(Cell(basis.Revenue > 0.5 ? Math.Round(Math.Abs(Value(basis, i)) / basis.Revenue * 100).ToString("0") + "%" : "", Theme.TextDim, 48));
+                _table.Add(r);
+            }
+            double put = 0;
+            foreach (var c in cols) put += c.Invested;
+            if (put > 0.5)
+            {
+                // money, but nobody bought anything: under the profit, not in it
+                var r = Line("research/loan_investor", "Investor", Layout.Compact ? 34 : 40);
+                foreach (var c in cols) r.Add(Cell(c.Invested < 0.5 ? "0" : Game.Money(c.Invested), Theme.TextDim));
+                r.Add(Cell("", Theme.TextDim, 48));
                 _table.Add(r);
             }
             var note = Kit.Dim(_tablePeriod < 2 ? basis.Tip + " " + basis.OtherTip : basis.OtherTip, Theme.FsTiny);
@@ -812,7 +822,7 @@ namespace DeviceForge.Client.Screens
             if (!G.BelowFloor) return;
             var t = Theme.T;
             int start = G.S.InsolvencyStart >= 0 ? G.S.InsolvencyStart : G.S.Week;
-            int left = Math.Max(0, Defs.InsolvencyWeeks - (G.S.Week - start));
+            int left = G.WeeksToBankruptcy < 0 ? Defs.InsolvencyWeeks : G.WeeksToBankruptcy;
             var top = Row();
             top.Add(Kit.Pic("research/overdraft", Layout.Compact ? 72 : 96));
             var col = new VisualElement();

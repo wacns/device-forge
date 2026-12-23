@@ -215,9 +215,16 @@ namespace DeviceForge.Client.Screens
             return b;
         }
 
+        /// <summary>The only one on a breakthrough: it would wait.</summary>
+        private static bool LeavesWork(Person p)
+        {
+            if (p.Job == (int)Job.Breakthrough) foreach (var pr in G.S.Tech.Projects) if (pr.Id == p.Target) return pr.People.Count == 1;
+            return false;
+        }
+
         private VisualElement IdeasButton(Person p, int held)
         {
-            return JobButton("job-ideas", Job.Ideas, "Ideas", TeamKit.Signed(G.IdeasIf(p)) + " / wk", Theme.Lime, p.Job == (int)Job.Ideas, held > 0, () => Set(Job.Ideas, -1));
+            return JobButton("job-ideas", Job.Ideas, "Ideas", TeamKit.Signed(G.IdeasIf(p)) + " / wk", LeavesWork(p) ? Theme.Warn : Theme.Lime, p.Job == (int)Job.Ideas, held > 0, () => Set(Job.Ideas, -1));
         }
 
         private VisualElement BigButton(Person p, int held)
@@ -280,6 +287,8 @@ namespace DeviceForge.Client.Screens
             if (!G.SetJob(p.Id, job, target, out err)) { _page = Page.Main; Refresh(); Refuse(at, err); return; }
             _page = Page.Main;
             Refresh();
+            var waits = G.WaitingProject;
+            if (waits != null) _shell.Toast(Lines.Gen((LineId)waits.Line, waits.Gen).Name + " waits for somebody", Theme.Warn, "icons/job_big");
             Sfx.Tick(1.1f);
             Kit.Haptic(HapticKind.Snap);
             Pulse(at);

@@ -112,7 +112,7 @@ namespace DeviceForge.Client.Screens
             var line = (LineId)Index;
             int best = g.BestGen(line);
             _pic.Key = ResearchModel.LinePicture(g, line);
-            _now.text = ResearchModel.Short(row != null && row.Now.Length > 0 ? row.Now : Lines.Number(line, best, best > 0 ? g.S.Tech.Strong[Game.TechKey(line, best)] : 0));
+            _now.text = ResearchModel.Today(g, line, row);
 
             Fit(_now);
             Upgrade cheap = null, big = null, ahead = null;

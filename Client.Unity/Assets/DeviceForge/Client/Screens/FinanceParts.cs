@@ -18,7 +18,7 @@ namespace DeviceForge.Client.Screens
         public sealed class WeekRow
         {
             public int Week;
-            public double Revenue, Offers, Cogs, Payroll, Research, Marketing, Facilities, Tooling, Interest, Other;   // Offers: the part of Revenue from deals
+            public double Revenue, Offers, Cogs, Payroll, Research, Marketing, Facilities, Tooling, Interest, Other, Invested;   // Offers: the part of Revenue from deals
         }
 
         private static readonly List<WeekRow> Rows = new List<WeekRow>();
@@ -47,7 +47,7 @@ namespace DeviceForge.Client.Screens
             Rows.Add(new WeekRow
             {
                 Week = g.S.Week - 1, Revenue = w.Revenue, Offers = w.Offers, Cogs = w.Cogs, Payroll = w.Payroll, Research = w.Research,
-                Marketing = w.Marketing, Facilities = w.Facilities, Tooling = w.Tooling, Interest = w.Interest, Other = w.Other,
+                Marketing = w.Marketing, Facilities = w.Facilities, Tooling = w.Tooling, Interest = w.Interest, Other = w.Other, Invested = w.Invested,
             });
             while (Rows.Count > 104) Rows.RemoveAt(0);
         }

@@ -98,7 +98,7 @@ namespace DeviceForge.Client.Screens
         private void Fill()
         {
             _body.Clear();
-            var on = Phone;
+            var on = _extras ? Phone : ResearchModel.Fitted(G, Phone, _line);
             _body.Add(Head(on));
             if (_extras) FillExtras(on); else FillLine(on);
         }
@@ -122,7 +122,7 @@ namespace DeviceForge.Client.Screens
             {
                 int best = G.BestGen(_line);
                 var g = Lines.Gen(_line, best);
-                now = ResearchModel.Short(NowOf(on, best));
+                now = NowOf(on, best);
                 small = g == null ? "Not invented yet" : g.Name + (on != null ? " in " + on.Name : "");
             }
             _now = Kit.Display(now, Theme.FsHuge, Theme.Text, true);
@@ -142,7 +142,7 @@ namespace DeviceForge.Client.Screens
                 int stars = G.MasteryLevel(_line);
                 if (stars > 0)
                 {
-                    var m = new Kit.StatPill("icons/fx_skill", stars + "/5", () => "Practice: you have built many of these. " + 2 * stars + "% cheaper and " + 15 * stars + "% fewer faults.", true);
+                    var m = new Kit.StatPill("icons/fx_skill", stars + "/5", () => "Practice " + stars + " of 5: you have built many of these. They cost less and fail less.", true);
                     m.style.minHeight = t.MinTarget;
                     m.style.marginRight = t.Gap;
                     row.Add(m);
@@ -167,16 +167,10 @@ namespace DeviceForge.Client.Screens
             return row;
         }
 
-        /// <summary>The number on the phone when it carries the newest generation, else the line's own.</summary>
         private string NowOf(Design on, int best)
         {
             if (best < 1) return ResearchModel.Month(Lines.Gen(_line, 1).Week);
-            if (on != null)
-            {
-                string s = G.SpecSheet(on, null)[(int)_line].Now;
-                if (s.Length > 0) return s;
-            }
-            return Lines.Number(_line, best, G.S.Tech.Strong[Game.TechKey(_line, best)]);
+            return ResearchModel.Today(G, _line, on != null && _line != LineId.Body ? G.SpecSheet(on, null)[(int)_line] : null);
         }
 
         // ---------------------------------------------------------------- Stronger, Leaner, Refine, Breakthrough
@@ -287,7 +281,10 @@ namespace DeviceForge.Client.Screens
             if (news.Length > 0) words.Add(Kit.Dim(char.ToUpperInvariant(news[0]) + news.Substring(1), Theme.FsTiny));
             top.Add(words);
             c.Add(top);
-            c.Add(Change(u.Before, u.After.Length > 0 ? u.After : g.Number, 1.15f));
+            string before = u.Before, after = u.After;
+            // a phone without room for it (a third lens on a keypad phone): the line's own numbers
+            if (after.Length == 0 || before == after) { var own = G.Big(_line, null); before = own.Before; after = own.After; }
+            c.Add(Change(before, after, 1.15f));
             var chips = Chips(u);
             if (u.Replaces > 0)
             {

@@ -100,6 +100,32 @@ namespace DeviceForge.Client.Screens
             return d != null && d.Owner < 0 ? d : Phone(g);
         }
 
+        /// <summary>
+        /// The phone with the newest generation of one line in it (a copy; the player's design stays as it is), so that the large
+        /// number, Stronger, Leaner and the breakthrough all speak of the same phone.
+        /// </summary>
+        public static Design Fitted(Game g, Design on, LineId line)
+        {
+            int best = g.BestGen(line);
+            if (on == null || best < 1 || line == LineId.Body || on.Gen(line) == best) return on;
+            var d = on.Clone();
+            string err;
+            return g.SetGen(d, line, best, out err) ? d : on;
+        }
+
+        /// <summary>The number of a line as the company can make it today: on the player's phone when it has one, else the line's own.</summary>
+        public static string Today(Game g, LineId line, SpecRow row)
+        {
+            int best = g.BestGen(line);
+            // a body stays as thick as the player made it: what counts here is how thin it could be
+            if (row != null && line != LineId.Body)
+            {
+                if (row.Next.Length > 0) return Short(row.Next);
+                if (row.Now.Length > 0) return Short(row.Now);
+            }
+            return best < 1 ? "" : Short(Lines.Number(line, best, g.S.Tech.Strong[Game.TechKey(line, best)]));
+        }
+
         // ---------------------------------------------------------------- words and numbers
 
         public static Color A(Color c, float a) { return new Color(c.r, c.g, c.b, a); }
@@ -144,6 +170,7 @@ namespace DeviceForge.Client.Screens
             { l.text = to; return; }
             int d = Math.Max(da, db);
             string f = "F" + d;
+            l.text = from;
             Tween.To(0.45f, k => l.text = pb + (a + (b - a) * k).ToString(f, CultureInfo.InvariantCulture) + sb, Tween.OutCubic, () => l.text = to, 0.15f, l);
         }
 
