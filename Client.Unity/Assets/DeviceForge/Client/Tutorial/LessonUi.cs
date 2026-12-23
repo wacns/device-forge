@@ -278,6 +278,7 @@ namespace DeviceForge.Client.Tutorial
             var spots = new[]
             {
                 stage ? new Rect(safe.xMax - w - 4, top, w, 44) : mid, new Rect(safe.xMax - w - 4, top, w, 44), new Rect(safe.xMax - w - 4, safe.yMin + Theme.T.TopBar + 8, w, 44),
+                new Rect(mid.x - w - 8, mid.y, w, 44),   // still clear of the sheet's X and most of its title
                 new Rect(safe.xMin + 4, top, w, 44), new Rect(safe.xMax - w - 4, safe.yMax - 48, w, 44),
             };
             var at = spots[0];

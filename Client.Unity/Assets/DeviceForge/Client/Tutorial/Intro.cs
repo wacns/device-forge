@@ -65,6 +65,7 @@ namespace DeviceForge.Client.Tutorial
         private static Shell _shell;
         private static VisualElement _open;
         private static string _wanted;
+        private static ScreenId _wantedOn;
         private static float _nextAt, _clearSince, _heatAt;
         private static bool _hot;
 
@@ -79,6 +80,7 @@ namespace DeviceForge.Client.Tutorial
         {
             if (!Wanted() || Lesson.Active || Seen(id) || Find(id) == null) return;
             _wanted = id;
+            _wantedOn = _shell != null ? _shell.Current : ScreenId.Home;
         }
 
         /// <summary>Settings, "Show Pip's cards again".</summary>
@@ -89,6 +91,9 @@ namespace DeviceForge.Client.Tutorial
             Pip.Enabled = true;
             _nextAt = 0;
         }
+
+        /// <summary>For scripted pictures: no card comes up over them any more.</summary>
+        internal static void MarkAll() { foreach (var c in Cards) LessonStore.Mark("seen." + c.Id); _wanted = null; }
 
         private static bool Later(Game g) { return g.S.StartYear > Defs.StartYear; }
 
@@ -163,6 +168,7 @@ namespace DeviceForge.Client.Tutorial
             if (_shell.ModalOpen || SetPiece.IsOpen || Flows.CardsWaiting > 0) { _clearSince = now; return; }
             // together with the screen it belongs to, or in a quiet moment; never under a finger that is busy
             if (_shell.Current != _screen) { _screen = _shell.Current; _screenAt = now; }
+            if (_wanted != null && _shell.Current != _wantedOn) _wanted = null;   // it speaks about the screen it was asked for on; next time then
             if (now < _nextAt || now - _clearSince < 0.2f || _finger) return;
             if (now - _screenAt > 0.35f && (now - _touchedAt < Quiet || now - _clearSince < 0.5f)) return;
             var g = Session.G;

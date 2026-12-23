@@ -433,7 +433,7 @@ namespace DeviceForge.Client.Screens
 
             // the whole road, garage to campus
             var road = TeamKit.Row(Justify.Center);
-            bool low = _builtArea.y < 345;
+            bool low = _builtArea.y < 356;
             float small = _narrow || low ? 34 : Layout.Compact ? 44 : 72, big = _narrow || low ? 56 : Layout.Compact ? 84 : 140;
             foreach (var f in Defs.Facilities)
             {
@@ -536,7 +536,7 @@ namespace DeviceForge.Client.Screens
             card.name = "company-lab";
             Kit.Pad(card, Mathf.Max(6, t.CardPad - 4));
             card.style.alignItems = Align.Stretch;
-            float pic = _narrow ? 52 : Layout.Compact ? (_builtArea.y < 325 ? 64 : 84) : 130;
+            float pic = _narrow ? 52 : Layout.Compact ? (_builtArea.y < 356 ? 64 : 84) : 130;
             card.Add(Centre(Kit.Pic(ArtKeys.LabLevel(Math.Max(1, lvl)), pic)));
             var n = Kit.Display("Lab " + lvl + " of " + cap, Theme.Fs, Theme.Text, true);
             n.style.unityTextAlign = TextAnchor.MiddleCenter;

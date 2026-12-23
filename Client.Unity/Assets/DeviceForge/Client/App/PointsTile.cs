@@ -55,7 +55,7 @@ namespace DeviceForge.Client.App
             Add(face);
 
             var words = new VisualElement { pickingMode = PickingMode.Ignore };
-            words.style.marginLeft = 6;
+            words.style.marginLeft = 9;   // clear of the amber count
             words.style.justifyContent = Justify.Center;
             _total = Kit.Display("0", 24, Theme.Text, true);
             _total.name = "rp-value";
@@ -65,7 +65,7 @@ namespace DeviceForge.Client.App
             _rate.name = "rp-rate";
             _rate.style.fontSize = 12;
             _rate.style.height = 14;
-            _rate.style.marginTop = -1;
+            _rate.style.marginTop = 1;
             foreach (var l in new[] { _total, _rate })
             {
                 l.pickingMode = PickingMode.Ignore;
@@ -80,7 +80,7 @@ namespace DeviceForge.Client.App
             _count.pickingMode = PickingMode.Ignore;
             _count.style.fontSize = 12;
             _count.style.position = Position.Absolute;
-            _count.style.left = 28; _count.style.top = -3;
+            _count.style.left = 26; _count.style.top = -3;
             _count.style.minWidth = _count.style.height = 18;
             _count.style.paddingLeft = _count.style.paddingRight = 4;
             _count.style.backgroundColor = Theme.Amber;

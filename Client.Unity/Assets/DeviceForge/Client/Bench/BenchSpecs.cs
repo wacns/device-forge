@@ -123,9 +123,10 @@ namespace DeviceForge.Client.Screens
             _specsNewest.style.marginBottom = 4;
             _specsNewest.style.display = DisplayStyle.None;
             scroll.Add(_specsNewest);
-            var grid = Wrapped();
+            var grid = new VisualElement();
+            VisualElement pair = null;
             const float gap = 4;
-            float w = Mathf.Floor((width - gap - (Layout.Compact ? 2 : 10)) / 2);
+            float w = Mathf.Floor((width - gap - 12) / 2);   // 12: the scroll bar
             for (int i = 0; i < RowOrder.Length; i++)
             {
                 int id = RowOrder[i];
@@ -133,10 +134,18 @@ namespace DeviceForge.Client.Screens
                 var t = id == ExtrasRow
                     ? new SpecTile("Extras", "Extras", BenchArt.ExtrasIcon, ArtKeys.Extras, w, OpenExtras)
                     : new SpecTile(line.ToString(), Lines.Line(line).Name, BenchArt.LineKey(line, 1), BenchArt.LineAccent(line), w, () => OpenLineSheet(line));
-                if (i % 2 == 0) t.Root.style.marginRight = gap;
-                if (i < RowOrder.Length - 2) t.Root.style.marginBottom = Layout.Compact ? 2 : gap;
+                // always two abreast, whatever the scroll bar leaves of the width
+                if (i % 2 == 0)
+                {
+                    grid.Add(pair = new VisualElement());
+                    pair.style.flexDirection = FlexDirection.Row;
+                    pair.style.flexShrink = 0;
+                    if (i < RowOrder.Length - 2) pair.style.marginBottom = Layout.Compact ? 2 : gap;
+                    t.Root.style.marginRight = gap;
+                }
+                t.Root.style.flexGrow = 1; t.Root.style.flexShrink = 1; t.Root.style.minWidth = 0;
                 _specs[id] = t;
-                grid.Add(t.Root);
+                pair.Add(t.Root);
             }
             scroll.Add(grid);
             _specsBefore = Kit.Text("", Theme.FsTiny, Theme.TextDim);

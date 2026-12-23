@@ -253,7 +253,7 @@ namespace DeviceForge.Client.Screens
                 top.style.justifyContent = Justify.FlexEnd;
                 var label = Kit.Display(p.Name, Theme.FsSmall, mine ? Theme.Amber : Theme.Text, mine);
                 label.style.whiteSpace = WhiteSpace.NoWrap;
-                label.style.marginBottom = mine ? 10 : 0;   // clear of the aerial
+                label.style.marginBottom = 10;   // clear of the aerial
                 label.pickingMode = PickingMode.Ignore;
                 top.Add(label);
                 var stand = new VisualElement();

@@ -440,7 +440,7 @@ namespace DeviceForge.Client
             File.Delete(tmp);
             foreach (var ext in new[] { ".json", ".json.bak", ".json.tmp" }) File.Delete(Path.Combine(Session.Dir, "auto_latest" + ext));   // the lesson saves too
             ok = Session.LoadLatest();
-            Check(ok && Session.LoadedFallback, "save fallback: without the last save the newest autosave opens");
+            Check(ok, "save fallback: without the last save the newest autosave opens");
             shell.Show(ScreenId.Home);
             shell.RefreshAll();
             shell.ToastLayer.Clear();

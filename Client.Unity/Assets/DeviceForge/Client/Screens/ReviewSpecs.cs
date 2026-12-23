@@ -113,7 +113,7 @@ namespace DeviceForge.Client.Screens
         /// <param name="mine">The left phone; the ticks and red marks are about it.</param>
         /// <param name="width">Room for the whole grid: two rows abreast from 560 u.</param>
         /// <param name="prefix">Rows are named prefix-Chip ... prefix-Body, prefix-Extras.</param>
-        public static VisualElement Grid(Shell shell, Game g, PhoneSide mine, PhoneSide theirs, float width, string prefix)
+        public static VisualElement Grid(Shell shell, Game g, PhoneSide mine, PhoneSide theirs, float width, string prefix, VisualElement middle = null)
         {
             var t = Theme.T;
             var root = new VisualElement();
@@ -121,8 +121,7 @@ namespace DeviceForge.Client.Screens
             head.style.marginBottom = t.GapS;
             head.Add(Side(mine, false));
             head.Add(Kit.Spacer());
-            var ico = Kit.Pic("icons/act_compare", t.StatPic + 4);
-            head.Add(ico);
+            head.Add(middle ?? Kit.Pic("icons/act_compare", t.StatPic + 4));
             head.Add(Kit.Spacer());
             head.Add(Side(theirs, true));
             root.Add(head);
@@ -292,7 +291,7 @@ namespace DeviceForge.Client.Screens
     /// </summary>
     public sealed class PhoneCompareView : VisualElement
     {
-        private readonly VisualElement _host;
+        private readonly VisualElement _host, _bar;   // the choice of phones stands between the two names where there is room: a row less above the numbers
         private readonly List<PhoneSide> _others;
         private readonly Shell _shell;
         private readonly Game _g;
@@ -306,8 +305,8 @@ namespace DeviceForge.Client.Screens
             if (others.Count > 1)
             {
                 var bar = SellUi.Flex();
-                bar.style.flexWrap = Wrap.Wrap;
-                bar.style.marginBottom = Theme.T.GapS;
+                bool between = width >= 560;
+                if (!between) { bar.style.flexWrap = Wrap.Wrap; bar.style.marginBottom = Theme.T.GapS; }
                 var all = new List<VisualElement>();
                 for (int i = 0; i < others.Count; i++)
                 {
@@ -323,7 +322,7 @@ namespace DeviceForge.Client.Screens
                     bar.Add(b);
                     if (i == 0) Kit.Border(b, Theme.Amber, 2);
                 }
-                Add(bar);
+                if (between) _bar = bar; else Add(bar);
             }
             _host = new VisualElement();
             Add(_host);
@@ -334,7 +333,7 @@ namespace DeviceForge.Client.Screens
         {
             _host.Clear();
             if (i < 0 || i >= _others.Count) { _host.Add(SellUi.Verdict("icons/state_ok", "Nobody to compare with")); return; }
-            using (Theme.Use(World.Products)) _host.Add(PhoneCompare.Grid(_shell, _g, _mine, _others[i], _width, _prefix));
+            using (Theme.Use(World.Products)) _host.Add(PhoneCompare.Grid(_shell, _g, _mine, _others[i], _width, _prefix, _bar));
             Tween.FadeIn(_host, 0.15f);
         }
 

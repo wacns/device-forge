@@ -64,6 +64,7 @@ namespace DeviceForge.Client
                 CloseAll(shell);
                 Session.NewGame(new NewGameOptions { Seed = 5, StartYear = year, Tutorial = false, CompanyName = "Fern & Wire", RunId = "smoke-" + year });
                 Session.G.S.Seen.Add("first.sale");
+                Tutorial.Intro.MarkAll();
                 shell.Show(ScreenId.Home);
                 shell.RefreshAll();
                 yield return Wait(0.5f);
@@ -72,7 +73,10 @@ namespace DeviceForge.Client
                 CloseAll(shell);
 
                 shell.Show(ScreenId.Research);
-                yield return Wait(0.5f);
+                yield return Wait(0.8f);
+                CloseAll(shell);   // the shrink question of a later start
+                yield return Wait(0.4f);
+                yield return Shot(tag + "_research_tiles");
                 foreach (var line in new[] { "Battery", "Screen", "Camera", "Extras" })
                 {
                     yield return Tour(shell, "spec-" + line, tag + "_drawer_" + line.ToLowerInvariant());

@@ -107,6 +107,8 @@ namespace DeviceForge.Client.Tutorial
                 var hands = s.Hands != null ? s.Hands(c) : s.Targets(c);
                 LessonTargets.Hit hit;
                 if (hands.Length == 0 || !LessonTargets.Find(shell, hands[Mathf.Min(hands.Length - 1, hands.Length == 3 ? 1 : 0)], out hit)) hit = Lesson.Hits[0];
+                LessonTargets.Hit go;   // a face and "Start": the face is chosen already
+                if (step == "pick_research" && tries % 2 == 0 && LessonTargets.Find(shell, "res-start", out go)) hit = go;
                 if (tries == 1)
                 {
                     if (!Reachable(shell, hit)) report("FAIL lesson " + step + ": \"" + hit.Name + "\" is covered");

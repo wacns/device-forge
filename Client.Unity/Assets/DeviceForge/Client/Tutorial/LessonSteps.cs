@@ -309,6 +309,8 @@ namespace DeviceForge.Client.Tutorial
 
         private static readonly string[] Hires = { "hire-0", "hire-1", "hire-2" };
 
+        private static readonly string[] DoorCards = { "door-card-0", "door-card-1", "door-card-2" };   // the whole people in the light, not only their buttons
+
         private static string[] HireTargets(LessonContext c)
         {
             if (c.Shell.ModalOpen) c.N = 1;   // the door is open: when it closes without a new face, he said "later"
@@ -571,7 +573,7 @@ namespace DeviceForge.Client.Tutorial
                     When = c => c.P != null && c.Built < 2 && c.G.TeamSize < c.G.TeamCap,
                     Done = c => c.Did(TutorialStep.FirstHire) || (c.N > 0 && !c.Shell.ModalOpen),
                     Enter = c => { if (!c.At(ScreenId.Home)) c.Shell.Show(ScreenId.Home); },   // the new face sits down in the Lab
-                    Ensure = OpenDoor, Targets = HireTargets, Hands = c => Hires,
+                    Ensure = OpenDoor, Show = c => DoorCards, Targets = HireTargets, Hands = c => Hires,
                     Exit = c => c.G.MarkTutorial(TutorialStep.FirstHire),
                     Act = HireFirst, ActLabel = "You pick",
                 },
