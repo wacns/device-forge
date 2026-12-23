@@ -24,7 +24,6 @@ namespace DeviceForge.Client.Lab
         public static void Card(Shell shell, int id)
         {
             if (Flows.OpenPerson == null) { Team(shell); return; }
-            Intro.Show("i_person");
             Flows.OpenPerson(shell, id);
         }
 

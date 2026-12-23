@@ -13,14 +13,14 @@ namespace DeviceForge.Client.Screens
     /// <summary>
     /// Home: the Lab (docs/VISUAL.md §3.1). The room of the company fills the screen up to the card column on the right; its
     /// places are the doors to the other screens, with a bubble where something needs the player (Lab/LabRoom.cs). The column
-    /// holds the goal, what waits for an answer, and the phone that sells best (HomeCards.View.cs).
+    /// holds the goal, what waits for an answer, and the phone that sells best (HomeCards.View.cs). In front of the room the real
+    /// team sits at its desks (Lab/TeamRow.cs), and every week their points fly to the counter.
     /// </summary>
     public sealed class HomeScreen : Instrument
     {
         public override string Title { get { return "Lab"; } }
 
         private LabRoom _room;
-        private LabView _drawn;          // the old vector room, only when the room picture is missing
         private HomeCardsView _cards;
         private VisualElement _panel;
 
@@ -66,13 +66,10 @@ namespace DeviceForge.Client.Screens
             left.style.minWidth = 0;
             left.style.overflow = Overflow.Hidden;
             root.Add(left);
-            _room = null; _drawn = null;
-            VisualElement view;
-            if (Art.Has(LabRoom.RoomKey(G != null ? G.S.Facility : 1))) view = _room = new LabRoom(Shell);
-            else view = _drawn = new LabView(Shell);
-            view.style.position = Position.Absolute;
-            view.style.left = view.style.right = view.style.top = view.style.bottom = 0;
-            left.Add(view);
+            _room = new LabRoom(Shell);
+            _room.style.position = Position.Absolute;
+            _room.style.left = _room.style.right = _room.style.top = _room.style.bottom = 0;
+            left.Add(_room);
 
             var t = Theme.T;
             _panel = new VisualElement { name = "home-panel" };
@@ -142,7 +139,6 @@ namespace DeviceForge.Client.Screens
                 // the lesson points at one thing at a time
                 _room.SetSteps(Lesson.Active ? new List<HomeStep>() : HomeCards.Steps(g));
             }
-            _drawn?.Sync();
             _cards.Refresh(g);
         }
 
@@ -193,11 +189,5 @@ namespace DeviceForge.Client.Screens
             foreach (var p in g.S.Products) if (p.Owner < 0 && g.OnSale(p) && p.Weekly.Count > 0) sold += p.Weekly[p.Weekly.Count - 1];
             if (sold > 0 && Session.Speed <= 2 && !Shell.ModalOpen) Reward.Fly("icons/cash", _room.Shelf, Shell.CashTarget, sold < 1000 ? 2 : sold < 5000 ? 3 : 5, 22);
         }
-    }
-
-    /// <summary>The old hook of the vector room (kept so that its own file can register itself).</summary>
-    public static class LabHook
-    {
-        public static Func<VisualElement> Create;
     }
 }
