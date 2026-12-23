@@ -141,9 +141,9 @@ namespace DeviceForge.Core
             foreach (var deal in S.Deals)
             {
                 if (deal == null || deal.Type != (int)OfferType.BridgeInvestor || deal.Outcome != (int)DealOutcome.Agreed) continue;
+                if (deal.ClosedWeek >= S.Week) { MoveInvestment(S.Week0, deal.AgreedPrice); continue; }   // signed since the last week was closed: not in the sums yet
                 MoveInvestment(S.Life, deal.AgreedPrice);
-                if (deal.ClosedWeek >= S.Week) MoveInvestment(S.Week0, deal.AgreedPrice);   // signed since the last week was closed: not in the sums yet
-                else if (Market.YearOf(deal.ClosedWeek) == Year) MoveInvestment(S.Year0, deal.AgreedPrice);
+                if (Market.YearOf(deal.ClosedWeek) == Year) MoveInvestment(S.Year0, deal.AgreedPrice);
                 if (deal.ClosedWeek == S.Week - 1) MoveInvestment(S.LastWeek, deal.AgreedPrice);
             }
         }

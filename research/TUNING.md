@@ -123,7 +123,7 @@ A wait of 8 weeks is 0.8 minutes running and 2.3 to 2.8 played; the slow bot's 1
 ### Second look at the rules (after the tables above)
 
 Bugs and holes found by reading, and by random taps on whole companies (`FuzzTests`, `RepairTests`). The numbers above were measured before these changes; 60 seeds of nine bots
-afterwards give the same passes and misses, except All-Ideas: 9 weeks in nine games of ten to 2026 (12% of games over 8), where 400 seeds had given 8 (8%).
+afterwards give the same passes and misses. All-Ideas was played again on the same 400 seeds as the table: longest wait to 2026 7 / 8 / 24 weeks, 7% of games over 8.
 
 | Was | Now |
 |---|---|

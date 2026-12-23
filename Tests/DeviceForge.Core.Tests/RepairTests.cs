@@ -205,6 +205,64 @@ namespace DeviceForge.Core.Tests
             Assert.Equal(1e6, g.S.Life.Invested); Assert.Equal(1e6, g.S.Year0.Invested); Assert.Equal(deals, g.S.Life.Offers, 6); Assert.Equal(0, g.S.LastWeek.Invested);
         }
 
+        [Fact]
+        public void AnOldInvestmentOfThisWeekIsCountedOnce()
+        {
+            var s = LikeUnity(Text("save_020_100"), false);
+            s.Deals.RemoveAll(d => d.Type == (int)OfferType.BridgeInvestor);
+            s.Life.Offers = 3e6; s.Life.Revenue = Math.Max(s.Life.Revenue, 3e6); s.Week0.Offers = 1e6; s.Week0.Revenue = 0;
+            s.Deals.Add(new DealRecord { Type = (int)OfferType.BridgeInvestor, Outcome = (int)DealOutcome.Agreed, AgreedPrice = 1e6, ClosedWeek = s.Week });
+            var g = Game.FromState(s);
+            Assert.Equal(3e6, g.S.Life.Offers); Assert.Equal(0, g.S.Life.Invested); Assert.Equal(1e6, g.S.Week0.Invested); Assert.Equal(0, g.S.Week0.Offers);
+            g.Tick();
+            Assert.Equal(1e6, g.S.Life.Invested); Assert.Equal(1e6, g.S.LastWeek.Invested);
+        }
+
+        // ------------------------------------------------------------ an old lesson that could not be finished
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ALessonStuckAtThePriceIn020CanBeFinished(bool zeros)
+        {
+            string e;
+            var s = LikeUnity(Text("save_020_0"), zeros);
+            s.TutorialMode = (int)TutorialModes.On; s.TutorialMarks = 1 << (int)TutorialStep.PickBody;
+            // as 0.2.0 left it: the first phone built, Lithium begun, no price yet
+            s.Bays[0].Track = (int)TrackId.Cells; s.Bays[0].Tier = 2; s.Bays[0].RpDone = 30; s.Bays[0].CashPaid = 304000; s.Cash -= 304000;
+            var first = s.Designs.First(d => d.Owner < 0); first.Locked = true;
+            s.Products.Add(new Product { Id = s.NextId++, Name = first.Name, Design = first.Clone(), Price = 149, UnitCost = 65, Stage = (int)ProductStage.Ready, ReadyWeek = 6, DefectRate = 0.03, Band = 1 });
+            s.Week = 6;
+            var g = Game.FromState(LikeUnity(JsonSerializer.Serialize(s, CoreFeatureTests.JsonFields), zeros));
+            var seen = new List<TutorialStep>();
+            for (int w = 0; w < 80 && g.TutorialOn; w++)
+            {
+                for (int again = 0; again < 14 && g.TutorialOn; again++)
+                {
+                    var t = g.Tutorial();
+                    if (seen.Count == 0 || seen[seen.Count - 1] != t.Step) { Assert.DoesNotContain(t.Step, seen); seen.Add(t.Step); }
+                    if (t.Step == TutorialStep.Done || t.Wait) break;
+                    var p = g.ProductById(t.ProductId);
+                    switch (t.Step)
+                    {
+                        case TutorialStep.PowerOn: case TutorialStep.ReadReview: g.MarkTutorial(t.Step); break;
+                        case TutorialStep.PlanLaunch: Assert.True(g.OrderBatch(p.Id, 5000, false, out e), e); Assert.True(g.CommitLaunch(p.Id, 149, 0, 4000, out e), e); break;
+                        case TutorialStep.SpendPoints:
+                            Assert.True(g.Upgrades((LineId)t.Upgrade, null).Count > 0);
+                            if (!g.BuyStep((LineId)t.Upgrade, StepKind.Stronger, out e)) g.MarkTutorial(t.Step);
+                            break;
+                        case TutorialStep.FirstHire: g.OpenLessonDoor(); Assert.NotEmpty(g.AtTheDoor()); Assert.True(g.Hire(g.AtTheDoor()[0].Id, out e), e); g.MarkTutorial(t.Step); break;
+                        case TutorialStep.Restock: Assert.True(g.OrderBatch(p.Id, 3000, false, out e), e); break;
+                        case TutorialStep.NextPhone: { bool was; var d = g.StartSuccessor(p, out was); g.UpgradeToCurrent(d); if (!g.Evaluate(d).Legal) g.DeleteDesign(d.Id); d = g.DesignById(d.Id) ?? g.StartSuccessor(p, out was); Assert.NotNull(g.StartPrototype(d.Id, out e)); break; }
+                        default: throw new Exception("back at " + t.Step);
+                    }
+                }
+                g.Tick();
+            }
+            _out.WriteLine(string.Join(", ", seen));
+            Assert.Equal((int)TutorialModes.Finished, g.S.TutorialMode);
+        }
+
         // ------------------------------------------------------------ names and dates
 
         [Fact]
