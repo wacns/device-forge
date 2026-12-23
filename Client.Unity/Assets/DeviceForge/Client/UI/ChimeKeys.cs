@@ -86,9 +86,8 @@ namespace DeviceForge.Client.UI
                     l.pickingMode = PickingMode.Ignore;
                     k.Add(l);
                     Kit.Hit(k);
-                    // on the way down: a key that waits for the finger to lift feels late
-                    k.RegisterCallback<PointerDownEvent>(e => { if (e.button == 0) Tap(step); });
-                    k.RegisterCallback<ClickEvent>(e => e.StopPropagation());
+                    // when the finger is lifted, like every control: the keys lie in a sheet that scrolls
+                    k.RegisterCallback<ClickEvent>(e => { e.StopPropagation(); if (!Finger.Tap(e)) return; Finger.Fire(k); Tap(step); });
                     _keys[step] = k;
                     row.Add(k);
                     Light(step, false);

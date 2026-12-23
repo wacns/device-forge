@@ -26,6 +26,12 @@ namespace DeviceForge.Client.App
         public static Action<Shell> OpenMiniPick;       // the Assembly miniaturise pick (Screens/Research*.cs)
         public static Action<Shell, int> OpenClone;     // the copy's product id: your phone and a rival's copy side by side (Screens/CloneCard.cs)
         public static Action<Shell> OpenYearEnd;        // last year's report (SetPieces/YearEnd.cs)
+        public static Action<Shell, LineId> OpenLine;   // the drawer of one line of the spec sheet (Screens/SpecDrawer.cs)
+        public static Action<Shell> OpenExtras;         // the drawer of the extras (Screens/SpecDrawer.cs)
+        public static Action<Shell, int> OpenPerson;    // person id: the person card
+        public static Action<Shell> OpenDoor;           // the people at the door (hiring)
+        public static Action<Shell> OpenRest;           // the one question about rest
+        public static Action<Shell, int> OpenTalent;    // person id: pick one of two talents
 
         // Hooks for the lesson (Client/Tutorial).
         /// <summary>A game is on screen: after the first launch, New company, Load, or Continue on the title.</summary>

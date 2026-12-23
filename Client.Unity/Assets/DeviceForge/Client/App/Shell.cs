@@ -55,7 +55,7 @@ namespace DeviceForge.Client.App
     /// full height on every class; Compact has the Lab at the left end of the top bar and no standing ticker (the news sits in
     /// the bar, or a strip slides in where it does not fit); Regular and Wide have the Lab on the rail and a ticker.
     /// </summary>
-    public sealed class Shell
+    public sealed partial class Shell
     {
         /// <summary>The document root (full screen).</summary>
         public readonly VisualElement Root;
@@ -89,7 +89,7 @@ namespace DeviceForge.Client.App
         private int _builtGeneration = -1;
 
         // top bar parts (some are null in some classes)
-        private Label _date, _cash, _rp, _company, _speedCycle;
+        private Label _date, _cash, _company, _speedCycle;
         private LineChart _cashSpark;
         private readonly List<VisualElement> _speedBtns = new List<VisualElement>();
         private VisualElement _playPause, _wireDot, _companyDot;
@@ -275,7 +275,7 @@ namespace DeviceForge.Client.App
             _frame?.RemoveFromHierarchy();
             _railButtons.Clear(); _speedBtns.Clear();
             TodoSlot.RemoveFromHierarchy();
-            _date = _cash = _rp = _company = _speedCycle = null; _cashSpark = null; _playPause = _wireDot = _companyDot = null;
+            _date = _cash = _company = _speedCycle = null; _points = null; _cashSpark = null; _playPause = _wireDot = _companyDot = null;
             _tickerPic = _stripPic = _wireLinePic = _calendar = null; CashTarget = RpTarget = null;
             _tickerText = null; _wireLine = null; _wireLineText = null; _strip = null; _stripText = null; _tickerCount = -1; _shownCash = double.NaN;
 
@@ -577,16 +577,6 @@ namespace DeviceForge.Client.App
             return row;
         }
 
-        private VisualElement RpCounter(int fontSize)
-        {
-            _rp = Kit.Display("", 18, Theme.Text, true);
-            _rp.style.fontSize = fontSize;
-            Picture pic;
-            var row = Counter("topbar-rp", "icons/rp", _rp, () => Show(ScreenId.Research), RpTip, out pic);
-            RpTarget = pic;
-            return row;
-        }
-
         private VisualElement CashCounter(int fontSize, float minWidth)
         {
             _cash = Kit.Display("", 24, Theme.Text, true);
@@ -667,7 +657,7 @@ namespace DeviceForge.Client.App
 
             bar.Add(TodoSlot);
             bar.Add(Kit.Fixed(8));
-            bar.Add(RpCounter(wide ? 20 : 17));
+            bar.Add(PointsBox());
             bar.Add(Kit.Fixed(wide ? 24 : 12));
 
             _cashSpark = new LineChart { Area = true, Color = Theme.Lime, LineWidth = 2 };
@@ -695,8 +685,8 @@ namespace DeviceForge.Client.App
         }
 
         /// <summary>
-        /// Compact (docs/VISUAL.md §3.0): Lab | calendar, month | play, speed, skip | news | goal | research | cash | news | menu.
-        /// 48 tall, right of the rail. On the floor phone the news and the calendar picture give way.
+        /// Compact (docs/VISUAL.md §3.0): Lab | calendar, month | play, speed, skip | news | goal | points | cash | news | menu.
+        /// 48 tall, right of the rail. On the floor phone the news, the calendar picture and the skip button give way.
         /// </summary>
         private VisualElement BuildTopBarCompact()
         {
@@ -741,7 +731,7 @@ namespace DeviceForge.Client.App
             bar.Add(speeds);
             bar.Add(BuildWireLine());
             bar.Add(TodoSlot);
-            bar.Add(RpCounter(t.FsFigure));
+            bar.Add(PointsBox());
             bar.Add(CashCounter(t.FsBig, 56));
 
             var wire = Kit.PicButton("icons/news", null, OpenWire, "News", 26);
@@ -758,7 +748,9 @@ namespace DeviceForge.Client.App
             {
                 float w = bar.layout.width;
                 if (float.IsNaN(w)) return;
-                cal.style.display = w < 620 ? DisplayStyle.None : DisplayStyle.Flex;
+                cal.style.display = w < 680 ? DisplayStyle.None : DisplayStyle.Flex;
+                // the points never fold away: on the floor phone the skip button does (docs/DEPTH.md 2.3)
+                skip.style.display = w < 620 ? DisplayStyle.None : DisplayStyle.Flex;
                 if (_date != null && G != null) _date.text = DateText();
             });
             return bar;
@@ -817,11 +809,6 @@ namespace DeviceForge.Client.App
         {
             int s = Session.Speed;
             return s == 0 ? "Paused." : s == 4 ? "Skipping to the next event." : "Running at " + s + "x.";
-        }
-
-        private static string RpTip()
-        {
-            return G == null ? "" : "Your team thinks up " + G.RpPerWeek().ToString("0.0") + " research points a week. A free desk wastes them.";
         }
 
         private static string CashTip()
@@ -887,7 +874,7 @@ namespace DeviceForge.Client.App
             if (_company != null) _company.text = G.S.CompanyName;
             if (_companyDot != null) _companyDot.style.backgroundColor = Theme.Company(G.S.CompanyColor);
             if (_date != null) _date.text = DateText();
-            if (_rp != null) _rp.text = G.RpPerWeek().ToString("0.0");
+            SyncPoints();
             PaintRail();
             PaintSpeeds();
             if (_cash != null)
@@ -1226,6 +1213,8 @@ namespace DeviceForge.Client.App
 
         public void OnWeek(List<GameEvent> evs)
         {
+            _newWeek = true;
+            _drops = G != null ? new List<RpDrop>(G.Drops) : new List<RpDrop>();
             foreach (var kv in _screens) if (kv.Value.Root != null) using (Theme.Use(WorldOf(kv.Key))) kv.Value.OnWeek(evs);
         }
 

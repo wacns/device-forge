@@ -36,11 +36,14 @@ namespace DeviceForge.Client.UI
             return e;
         }
 
-        /// <summary>Registers a click (tap) with the click sound, marks the element df-hit, and respects long-press tips.</summary>
+        /// <summary>
+        /// Registers a tap with the click sound and marks the element df-hit. Runs when the finger is lifted, however long it
+        /// rested; not after a swipe and not after a cancelled touch (<see cref="Finger"/>).
+        /// </summary>
         public static T Click<T>(T e, Action onClick) where T : VisualElement
         {
             Hit(e);
-            e.RegisterCallback<ClickEvent>(_ => { if (ConsumeSwallow(e)) return; Sfx.Click(); onClick?.Invoke(); });
+            e.RegisterCallback<ClickEvent>(ev => { if (!Finger.Tap(ev)) return; Finger.Fire(e); Sfx.Click(); onClick?.Invoke(); });
             return e;
         }
 
@@ -77,25 +80,24 @@ namespace DeviceForge.Client.UI
         // ---------------------------------------------------------------- tips: hover with a mouse, tap / long-press on touch
 
         private static readonly ConditionalWeakTable<VisualElement, Func<string>> TipTexts = new ConditionalWeakTable<VisualElement, Func<string>>();
-        private static VisualElement _tip, _tipCatcher, _tipTarget;
-        private static VisualElement _press, _swallow;
-        private static Vector2 _pressPos;
-        private static bool _pressMoved, _pressLong;
-        private static IVisualElementScheduledItem _pressTimer;
+        private static VisualElement _tip, _tipTarget;
+        private static VisualElement _tapClosed;   // the target whose tip the finger that is down now has just closed
+        private static bool _tipHeld, _tipStays;
 
-        public const long LongPressMs = 450;
+        public const long LongPressMs = 650;
 
         /// <summary>
-        /// Explains a target (pillar 2). Mouse: the tip shows on hover. Touch (docs/LAYOUT.md §5.2): a target with no tap
-        /// action of its own (a figure, stat, chip) opens the tip on tap; a target that has one (button, row, rail item,
-        /// anything with df-hit) opens it on a 450 ms long-press, which then swallows the click. The tip stays until a tap
-        /// outside, Back, or another tip. On touch, put tips on whole cards, stat blocks or rows (at least 44 u), not tiny figures.
+        /// Explains a target (pillar 2). Mouse: the tip shows on hover. Touch: a figure without an action of its own opens
+        /// the tip on tap; it stays until the next touch anywhere, and that touch does its own work (a tip never costs a
+        /// tap). A control with an action shows its tip while a finger rests on it, and still acts when the finger is
+        /// lifted: a slow press is a press. Sliding off gives it up. Put tips on whole cards, stat blocks or rows.
         /// </summary>
         public static void Tip(VisualElement target, Func<string> text)
         {
             target.AddToClassList("df-has-tip");
-            TipTexts.Remove(target);
+            bool had = TipTexts.Remove(target);
             TipTexts.Add(target, text);
+            if (had) return;   // only the words are new
             target.RegisterCallback<PointerEnterEvent>(e =>
             {
                 if (Layout.Touch || e.pointerType != UnityEngine.UIElements.PointerType.mouse) return;
@@ -103,59 +105,46 @@ namespace DeviceForge.Client.UI
             });
             target.RegisterCallback<PointerLeaveEvent>(e =>
             {
-                if (_tipTarget == target && _tipCatcher == null) CloseTip();
-                if (_press == target) _pressMoved = true;
+                if (_tipTarget == target && (_tipHeld || !_tipStays)) CloseTip();
             });
-            target.RegisterCallback<DetachFromPanelEvent>(e => { if (_tipTarget == target) CloseTip(); if (_press == target) _press = null; });
+            target.RegisterCallback<DetachFromPanelEvent>(e => { if (_tipTarget == target) CloseTip(); });
             target.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (!Layout.Touch && e.pointerType == UnityEngine.UIElements.PointerType.mouse) return;
-                if (e.button != 0) return;
-                _swallow = null;
-                _press = target;
-                _pressPos = e.position;
-                _pressMoved = false;
-                _pressLong = false;
-                _pressTimer?.Pause();
-                _pressTimer = target.schedule.Execute(() =>
+                if (e.button != 0 || !ActsOn(target, e.target as VisualElement)) return;
+                int id = e.pointerId;
+                target.schedule.Execute(() =>
                 {
-                    if (_press != target || _pressMoved || Tutorial.Lesson.Locked) return;   // in the lesson a long press stays a tap
-                    _pressLong = true;
-                    _swallow = target;
-                    Haptic();
-                    ShowTip(target, true);
+                    if (!Finger.Holding(id) || target.panel == null) return;
+                    ShowTip(target, false);
+                    _tipHeld = _tipTarget == target;
                 }).StartingIn(LongPressMs);
             }, TrickleDown.TrickleDown);
-            target.RegisterCallback<PointerMoveEvent>(e =>
-            {
-                if (_press == target && ((Vector2)e.position - _pressPos).sqrMagnitude > 100f) _pressMoved = true;
-            }, TrickleDown.TrickleDown);
-            target.RegisterCallback<PointerUpEvent>(e =>
-            {
-                if (_press != target) return;
-                _pressTimer?.Pause();
-                bool tap = !_pressMoved && !_pressLong;
-                _press = null;
-                if (tap && !HasOwnAction(target))
-                {
-                    if (_tipTarget == target) CloseTip(); else ShowTip(target, true);
-                }
-            }, TrickleDown.TrickleDown);
-            target.RegisterCallback<PointerCancelEvent>(e => { if (_press == target) { _pressTimer?.Pause(); _press = null; } });
             target.RegisterCallback<ClickEvent>(e =>
             {
-                if (_swallow != target) return;
-                _swallow = null;
-                e.StopImmediatePropagation();
-            }, TrickleDown.TrickleDown);
+                if (!Layout.Touch && e.pointerType == UnityEngine.UIElements.PointerType.mouse) return;
+                if (!Finger.Tap(e) || ActsOn(target, e.target as VisualElement)) return;
+                if (_tapClosed == target) { _tapClosed = null; return; }   // the second tap puts it away
+                ShowTip(target, true);
+            });
         }
 
-        /// <summary>A Kit click handler calls this first: true when the click ends a long-press that opened a tip (skip the action).</summary>
-        public static bool ConsumeSwallow(VisualElement e)
+        /// <summary>Kept for callers from before 0.3.0: a long press no longer takes the click away.</summary>
+        public static bool ConsumeSwallow(VisualElement e) { return false; }
+
+        /// <summary>True when a tap on `inner` (somewhere inside the target) already does something.</summary>
+        private static bool ActsOn(VisualElement target, VisualElement inner)
         {
-            if (e == null || _swallow != e) return false;
-            _swallow = null;
-            return true;
+            for (var p = inner; p != null && p != target; p = p.hierarchy.parent) if (HasOwnAction(p)) return true;
+            return HasOwnAction(target);
+        }
+
+        /// <summary>Tips follow the finger, not a catcher: any touch closes an open one and goes on to what it was meant for.</summary>
+        [App.AppInit(-100)]
+        private static void InitTips(App.Shell shell)
+        {
+            Finger.WentDown += (id, at) => { _tapClosed = _tipTarget; CloseTip(); };
+            Finger.Ended += id => { if (_tipHeld) CloseTip(); };
         }
 
         private static bool HasOwnAction(VisualElement e)
@@ -172,8 +161,7 @@ namespace DeviceForge.Client.UI
         {
             bool was = _tip != null;
             _tip?.RemoveFromHierarchy();
-            _tipCatcher?.RemoveFromHierarchy();
-            _tip = null; _tipCatcher = null; _tipTarget = null;
+            _tip = null; _tipTarget = null; _tipHeld = false;
             return was;
         }
 
@@ -197,17 +185,6 @@ namespace DeviceForge.Client.UI
             CloseTip();
             if (string.IsNullOrEmpty(t)) return;
 
-            if (popover)
-            {
-                // a tap anywhere outside closes it (and does nothing else)
-                _tipCatcher = new VisualElement();
-                _tipCatcher.name = "tip-catcher";
-                _tipCatcher.style.position = Position.Absolute;
-                _tipCatcher.style.left = 0; _tipCatcher.style.top = 0; _tipCatcher.style.right = 0; _tipCatcher.style.bottom = 0;
-                _tipCatcher.pickingMode = PickingMode.Position;
-                _tipCatcher.RegisterCallback<PointerDownEvent>(e => { e.StopPropagation(); CloseTip(); });
-                root.Add(_tipCatcher);
-            }
             var safe = Layout.Safe;
             float maxW = Mathf.Min(popover ? 360 : 420, safe.width - 2 * Theme.T.Pad);
             var tip = Text(t, popover ? Theme.Fs : Theme.FsSmall);
@@ -224,12 +201,12 @@ namespace DeviceForge.Client.UI
             tip.style.whiteSpace = WhiteSpace.Normal;
             tip.style.maxWidth = maxW;
             tip.style.position = Position.Absolute;
-            tip.pickingMode = popover ? PickingMode.Position : PickingMode.Ignore;
+            tip.pickingMode = popover ? PickingMode.Position : PickingMode.Ignore;   // a tap on the words only puts them away
             tip.style.left = -10000;   // measured first, placed on the next geometry pass
-            if (popover) tip.RegisterCallback<PointerDownEvent>(e => { e.StopPropagation(); CloseTip(); });
             root.Add(tip);
             _tip = tip;
             _tipTarget = target;
+            _tipStays = popover;
             tip.RegisterCallback<GeometryChangedEvent>(_ => PlaceTip(tip, target));
         }
 
@@ -323,9 +300,49 @@ namespace DeviceForge.Client.UI
         // ---------------------------------------------------------------- stepper (§5.5)
 
         /// <summary>
+        /// Reads a typed number in any region's keys: "2,1" and "2.1", "1,000", "$149", "20k", and digits of other scripts. A
+        /// phone's number pad has the comma or the point of its region only, so where the value has fractions a single comma
+        /// is the decimal point; on whole numbers commas (and points before three digits) only group.
+        /// </summary>
+        public static bool ParseNumber(string text, bool fractional, out float value)
+        {
+            value = 0;
+            var sb = new System.Text.StringBuilder();
+            float mul = 1;
+            foreach (char c in text ?? "")
+            {
+                if (char.IsDigit(c)) sb.Append((char)('0' + (int)char.GetNumericValue(c)));
+                else if (c == ',' || c == '\u066B' || c == '\u060C') sb.Append(',');
+                else if (c == '.') sb.Append('.');
+                else if ((c == '-' || c == '\u2212') && sb.Length == 0) sb.Append('-');
+                else if (c == 'k' || c == 'K') mul = 1000;
+                else if (c == '$' || c == '\'' || c == '\u066C' || c == '"' || c == '%' || char.IsWhiteSpace(c)) continue;
+                else return false;
+            }
+            string s = sb.ToString();
+            int commas = s.Split(',').Length - 1, points = s.Split('.').Length - 1;
+            if (commas > 0 && points > 0)
+            {
+                // both: the later one is the decimal point
+                bool comma = s.LastIndexOf(',') > s.LastIndexOf('.');
+                s = comma ? s.Replace(".", "").Replace(',', '.') : s.Replace(",", "");
+            }
+            else if (commas + points > 0)
+            {
+                char mark = commas > 0 ? ',' : '.';
+                int at = s.LastIndexOf(mark);
+                bool groups = commas + points > 1 || (!fractional && mul == 1 && s.Length - at - 1 == 3);
+                s = groups ? s.Replace(mark.ToString(), "") : s.Replace(mark, '.');
+            }
+            if (!float.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value)) return false;
+            value *= mul;
+            return true;
+        }
+
+        /// <summary>
         /// [−] value [+] for precise values (price, batch, ask, chassis, ...): buttons T.Stepper square (44 u on Compact,
-        /// 48 on Regular, 32 on Wide with a mouse). A tap steps by one; holding repeats after 400 ms at 8 a second and at
-        /// 20 a second after 1.5 s. Tapping the value opens a numeric field. Optional big-step buttons (bigStep > 0).
+        /// 48 on Regular, 32 on Wide with a mouse). A tap steps by one when the finger is lifted; resting on it steps after
+        /// 450 ms and then repeats, faster and faster. A swipe that starts on it only scrolls. Tapping the value opens a numeric field. Optional big-step buttons (bigStep > 0).
         /// </summary>
         public sealed class Stepper : VisualElement
         {
@@ -339,9 +356,6 @@ namespace DeviceForge.Client.UI
             private readonly VisualElement _valueBox;
             private TextField _field;
             private IVisualElementScheduledItem _repeat;
-            private float _holdStart;
-            private int _holdDir;
-            private float _lastRepeat;
 
             public float Value { get { return _value; } set { SetValueWithoutNotify(value); } }
 
@@ -402,29 +416,46 @@ namespace DeviceForge.Client.UI
                 l.style.fontSize = text.Length > 1 ? Theme.T.FsSmall : Theme.T.FsBig;
                 l.pickingMode = PickingMode.Ignore;
                 b.Add(l);
+                // the step comes when the finger is lifted, or after a rest: a swipe that starts here only scrolls
+                bool stepped = false;
                 b.RegisterCallback<PointerDownEvent>(e =>
                 {
                     if (e.button != 0) return;
-                    Sfx.Click();
-                    Set(_value + delta);
-                    _holdStart = Time.unscaledTime;
-                    _lastRepeat = _holdStart + 0.4f;
-                    _holdDir = delta > 0 ? 1 : -1;
-                    b.CapturePointer(e.pointerId);
+                    int id = e.pointerId;
+                    stepped = false;
+                    b.CapturePointer(id);
+                    float next = Time.unscaledTime + HoldSeconds;
+                    int count = 0;
                     _repeat?.Pause();
                     _repeat = b.schedule.Execute(() =>
                     {
-                        float now = Time.unscaledTime;
-                        if (now - _holdStart < 0.4f) return;
-                        float rate = now - _holdStart > 1.5f ? 20f : 8f;
-                        while (now - _lastRepeat >= 1f / rate) { _lastRepeat += 1f / rate; Set(_value + delta); }
+                        if (!Finger.Holding(id)) { _repeat?.Pause(); return; }
+                        while (Time.unscaledTime >= next)
+                        {
+                            if (!stepped) { stepped = true; Finger.Fire(b); Sfx.Click(); }
+                            Set(_value + delta);
+                            count++;
+                            next += count == 1 ? 0.35f : count < 10 ? 0.125f : 0.05f;   // one step, a breath, then 8 and 20 a second
+                        }
                     }).Every(16);
                 });
-                b.RegisterCallback<PointerUpEvent>(e => { _repeat?.Pause(); if (b.HasPointerCapture(e.pointerId)) b.ReleasePointer(e.pointerId); });
+                b.RegisterCallback<PointerUpEvent>(e =>
+                {
+                    _repeat?.Pause();
+                    if (!b.HasPointerCapture(e.pointerId)) return;
+                    b.ReleasePointer(e.pointerId);
+                    if (stepped || !Finger.Tap(e) || !b.worldBound.Contains(e.position)) return;
+                    Finger.Fire(b);
+                    Sfx.Click();
+                    Set(_value + delta);
+                });
+                b.RegisterCallback<PointerCancelEvent>(e => { _repeat?.Pause(); b.ReleasePointer(e.pointerId); });
                 b.RegisterCallback<PointerCaptureOutEvent>(e => _repeat?.Pause());
                 b.RegisterCallback<DetachFromPanelEvent>(e => _repeat?.Pause());
                 return b;
             }
+
+            private const float HoldSeconds = 0.45f;
 
             private void OpenField()
             {
@@ -444,15 +475,12 @@ namespace DeviceForge.Client.UI
             {
                 if (_field == null) return;
                 float v;
-                string s = _field.value.Replace("$", "").Replace(",", "").Trim();
-                float mul = 1;
-                if (s.EndsWith("k") || s.EndsWith("K")) { mul = 1000; s = s.Substring(0, s.Length - 1); }
-                if (float.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v))
+                if (ParseNumber(_field.value, Step > 0 && Step < 1, out v))
                 {
-                    v *= mul;
                     if (Step > 0) v = Min + Mathf.Round((v - Min) / Step) * Step;
                     Set(v);
                 }
+                else if (!string.IsNullOrWhiteSpace(_field.value)) { Haptic(HapticKind.Refuse); Tween.Shake(this); }
                 var f = _field;
                 _field = null;
                 f.RemoveFromHierarchy();
@@ -495,8 +523,9 @@ namespace DeviceForge.Client.UI
                 Paint();
                 RegisterCallback<ClickEvent>(e =>
                 {
-                    if (ConsumeSwallow(this)) return;
+                    if (!Finger.Tap(e)) return;
                     e.StopPropagation();
+                    Finger.Fire(this);
                     Toggle();
                 });
             }
@@ -533,7 +562,7 @@ namespace DeviceForge.Client.UI
             row.Add(Spacer());
             var sw = new Switch(value, set);
             row.Add(sw);
-            row.RegisterCallback<ClickEvent>(e => { if (ConsumeSwallow(row)) return; sw.Toggle(); });
+            row.RegisterCallback<ClickEvent>(e => { if (!Finger.Tap(e)) return; Finger.Fire(row); sw.Toggle(); });
             return row;
         }
     }

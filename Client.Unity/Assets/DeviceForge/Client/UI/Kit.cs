@@ -151,7 +151,8 @@ namespace DeviceForge.Client.UI
         public static Button Button(string text, Action onClick, BtnKind kind = BtnKind.Normal, bool small = false)
         {
             Button b = null;
-            b = new Button(() => { if (ConsumeSwallow(b)) return; Sfx.Click(); onClick?.Invoke(); }) { text = text };
+            b = new Button { text = text };
+            b.clickable = new TapClickable(() => { Finger.Fire(b); Sfx.Click(); onClick?.Invoke(); });
             b.AddToClassList("df-btn");
             b.AddToClassList("df-hit");
             if (kind == BtnKind.Primary) b.AddToClassList("df-btn--primary");
@@ -240,6 +241,21 @@ namespace DeviceForge.Client.UI
             s.AddToClassList("df-slider");
             s.style.flexGrow = 1;
             s.RegisterValueChangedCallback(e => onChange?.Invoke(e.newValue));
+            // a swipe up or down that starts on the slider scrolls the page: the value goes back to what it was
+            s.RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (e.pointerType == UnityEngine.UIElements.PointerType.mouse) return;
+                int id = e.pointerId;
+                float was = s.value;
+                IVisualElementScheduledItem watch = null;
+                watch = s.schedule.Execute(() =>
+                {
+                    var d = Finger.Offset(id);
+                    bool swipe = Finger.Moved(id) && Mathf.Abs(d.y) > Mathf.Abs(d.x) * 1.5f;
+                    if (swipe || Finger.Cancelled(id)) s.value = was;
+                    if (swipe || !Finger.Down(id) || Mathf.Abs(d.x) > Finger.Slop) watch.Pause();
+                }).Every(16);
+            }, TrickleDown.TrickleDown);
             return s;
         }
 
@@ -267,9 +283,10 @@ namespace DeviceForge.Client.UI
                 l.style.color = StyleKeyword.Null;
                 l.style.whiteSpace = WhiteSpace.NoWrap;
                 if (i == selected) l.AddToClassList("df-tab--active");
-                l.RegisterCallback<ClickEvent>(_ =>
+                l.RegisterCallback<ClickEvent>(e =>
                 {
-                    if (ConsumeSwallow(l)) return;
+                    if (!Finger.Tap(e)) return;
+                    Finger.Fire(l);
                     Sfx.Click();
                     foreach (var x in labels) x.RemoveFromClassList("df-tab--active");
                     l.AddToClassList("df-tab--active");

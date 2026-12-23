@@ -48,6 +48,7 @@ namespace DeviceForge.Client
             string touchRun = SmokeDir == null && killTest == null ? TouchDriver.Prepare(Document.panelSettings) : null;   // tools/shot.ps1 -Touch only
             var root = Document.rootVisualElement;
             Layout.Track(root);
+            Finger.Install(root);   // first of all listeners: it decides what counts as a press
             root.styleSheets.Add(Style);
             root.style.flexGrow = 1;
 
@@ -191,6 +192,7 @@ namespace DeviceForge.Client
 
         private void Suspend()
         {
+            Finger.CancelAll();   // a finger that was down when the app lost the screen presses nothing
             if (SmokeDir != null) return;
             PlayerPrefs.Save();
             if (Session.G == null) return;

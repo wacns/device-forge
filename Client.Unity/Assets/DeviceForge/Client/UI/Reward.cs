@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -12,6 +13,54 @@ namespace DeviceForge.Client.UI
     {
         /// <summary>The layer effects are drawn on (above sheets and toasts). The shell sets it.</summary>
         public static VisualElement Layer;
+
+        /// <summary>How long one flight takes.</summary>
+        public const float FlySeconds = 0.35f;
+
+        /// <summary>
+        /// The week's research points: a drop with its number rises from each head and flies into the tile, one after the
+        /// other, each landing one note higher. More than one drop a head and four weeks at full speed look like one.
+        /// Nothing flies with Reduce motion: the tile counts up by itself.
+        /// </summary>
+        public static void Drops(IList<KeyValuePair<VisualElement, double>> heads, VisualElement to)
+        {
+            if (Tween.ReduceMotion || Layer == null || Layer.panel == null || to == null || to.panel == null || heads == null) return;
+            int n = 0;
+            foreach (var h in heads)
+            {
+                var from = h.Key;
+                if (from == null || from.panel == null || h.Value <= 0) continue;
+                Vector2 a = Layer.WorldToLocal(new Vector2(from.worldBound.center.x, from.worldBound.yMin)), b = Layer.WorldToLocal(to.worldBound.center);
+                if (float.IsNaN(a.x) || float.IsNaN(b.x)) continue;
+                var bit = new VisualElement { pickingMode = PickingMode.Ignore };
+                bit.AddToClassList("df-reward");
+                bit.style.position = Position.Absolute;
+                bit.style.flexDirection = FlexDirection.Row;
+                bit.style.alignItems = Align.Center;
+                bit.style.opacity = 0;
+                bit.Add(Kit.Pic("icons/rp", 24));
+                var l = Kit.Display("+" + h.Value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), Theme.Fs, Theme.Text, true);
+                l.style.whiteSpace = WhiteSpace.NoWrap;
+                bit.Add(l);
+                Layer.Add(bit);
+                int step = n++;
+                float delay = step * 0.045f;
+                Vector2 up = a + new Vector2(0, -20), mid = Vector2.Lerp(up, b, 0.5f) + new Vector2(0, -26);
+                Tween.To(0.22f, k => { bit.style.opacity = Mathf.Clamp01(k * 3); Put(bit, Vector2.Lerp(a, up, k), 24); }, Tween.OutCubic, () =>
+                    Tween.To(FlySeconds, k =>
+                    {
+                        float u = 1 - k;
+                        Put(bit, u * u * up + 2 * u * k * mid + k * k * b, 24);
+                        l.style.opacity = Mathf.Clamp01(1.6f - 2 * k);
+                    }, Tween.InOutCubic, () =>
+                    {
+                        bit.RemoveFromHierarchy();
+                        if (to.panel == null) return;
+                        Tween.Pulse(to, 0.2f, 0.2f);
+                        Sfx.Tick(Mathf.Pow(1.0595f, Mathf.Min(step, 11) * 2));
+                    }, 0, bit), delay, bit);
+            }
+        }
 
         /// <summary>
         /// n pictures fly from one element to another (350 ms each, a few frames apart); the target bumps as they land.
