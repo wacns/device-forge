@@ -146,7 +146,9 @@ namespace DeviceForge.Client.SetPieces
 
             var after = new VisualElement { pickingMode = PickingMode.Ignore };
             var title = Kit.Row(8);
-            if (!lesson) title.Add(Kit.Pic("people/pip_cheer", st.Compact ? 64 : 104));
+            // a phone with a camera takes its test photo: Pip and the people who built it
+            if (!lesson && TestPhoto.Has(p)) { var shot = TestPhoto.Of(g, p, st.Compact ? 118 : 220); shot.style.rotate = new Rotate(new Angle(-3)); shot.style.marginRight = 6; title.Add(shot); }
+            else if (!lesson) title.Add(Kit.Pic("people/pip_cheer", st.Compact ? 64 : 104));
             var words = new VisualElement();
             var big = Kit.Display("It works!", SetPiece.Fs(64, st.Compact ? Theme.FsHuge : Theme.FsGiant), Theme.Amber, true);
             if (st.Regular) big.style.fontSize = 52;

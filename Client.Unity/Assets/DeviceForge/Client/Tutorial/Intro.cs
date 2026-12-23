@@ -43,13 +43,22 @@ namespace DeviceForge.Client.Tutorial
             new Card { Id = "i_market", Picture = "parts/band_main", Line = "Every phone on sale, by price. Yours is the big one.", Screen = ScreenId.Market },
             new Card { Id = "i_company", Picture = "research/facility_1", Line = "More people think faster. They also want paying every week.", Screen = ScreenId.Company },
             new Card { Id = "i_money", Picture = "icons/nav_money", Line = "Coins in, coins out. Never let Piggy go under.", Screen = ScreenId.Finance },
+            new Card { Id = "i_person", Picture = "scenes/desk_circuit", Line = "Tap anybody. They can think, build, learn or rest.", Screen = ScreenId.Home },
+            new Card { Id = "i_rest", Picture = "icons/job_rest", Line = "Tired people think slowly. A rest fixes it.", When = g => { foreach (var p in g.Team()) if (p.Job == (int)Job.Rest) return true; return false; } },
+            new Card { Id = "i_lean", Picture = "icons/step_lean", Line = "Stronger does more. Leaner is cooler and cheaper.", When = g => _shell.Current == ScreenId.Research && g.S.People.RpSpent > 0 },
+            // a company that starts later in the story has no lesson: the board, the team and the sheet in three cards
+            new Card { Id = "i_board", Picture = "parts/input_touch", Line = "Drag parts in. The battery takes what is left.", When = g => Later(g) && _shell.Current == ScreenId.Bench },
+            new Card { Id = "i_team", Picture = "scenes/hire_door", Line = "Your team makes points. Points make better phones.", When = Later },
+            new Card { Id = "i_sheet", Picture = "icons/step_strong", Line = "Tap a line, then make it stronger. That is all.", When = g => Later(g) && _shell.Current == ScreenId.Research },
+            new Card { Id = "i_camera", Picture = "parts/camera_t1", Line = "A camera! It wants the battery's best place.", When = g => _shell.Current == ScreenId.Bench && g.BestGen(LineId.Camera) > 0 },
+            new Card { Id = "i_touch", Picture = "parts/input_touch", Line = "No keys! The whole board is yours.", When = g => OnBench(g, InputKind.Touch) },
+            new Card { Id = "i_fold", Picture = "parts/input_fold", Line = "It folds here. No part may cross the hinge.", When = g => OnBench(g, InputKind.Fold) },
             new Card { Id = "i_heat", Picture = "parts/board_hotspot", Line = "Two hot parts touching? Move them apart.", When = HotBoard },
-            new Card { Id = "i_map", Picture = "research/track_silicon", Line = "Six roads. Each step makes one part better." },
+            new Card { Id = "i_map", Picture = "research/track_silicon", Line = "Every line, every year. Tap to look ahead." },
             new Card { Id = "i_why", Picture = "people/pip_think", Line = "Every number has a reason. Tap the question mark." },
             new Card { Id = "i_stage", Picture = "research/venue_booth", Line = "A bigger show means more people know you." },
             new Card { Id = "i_ads", Picture = "research/market_flyers", Line = "Ads work every week, until you stop paying." },
             new Card { Id = "i_test", Picture = "research/focus_panel", Line = "Ask people first. A bigger group guesses better." },
-            new Card { Id = "i_lead", Picture = "people/lead_05", Line = "Leads bring a talent. Look at their badge." },
             new Card { Id = "i_loan", Picture = "research/loan_small", Line = "Money today, a little back every week." },
         };
 
@@ -64,7 +73,7 @@ namespace DeviceForge.Client.Tutorial
 
         /// <summary>
         /// The owner of a system calls this when it is used for the first time ("i_map", "i_ads", "i_test", "i_stage", "i_why",
-        /// "i_lead", "i_loan"). Safe to call every time: it shows once, and waits until nothing covers the game.
+        /// "i_loan", and the new ones, which also come by themselves). Safe to call every time: it shows once, and waits until nothing covers the game.
         /// </summary>
         public static void Show(string id)
         {
@@ -81,12 +90,22 @@ namespace DeviceForge.Client.Tutorial
             _nextAt = 0;
         }
 
+        private static bool Later(Game g) { return g.S.StartYear > Defs.StartYear; }
+
+        /// <summary>The bench shows an open design of this shape.</summary>
+        private static bool OnBench(Game g, InputKind shape)
+        {
+            if (_shell.Current != ScreenId.Bench) return false;
+            var d = g.DesignById(Session.SelectedDesignId);
+            return d != null && !d.Locked && d.Input == (int)shape;
+        }
+
         private static Card Find(string id) { foreach (var c in Cards) if (c.Id == id) return c; return null; }
         private static bool Seen(string id) { return LessonStore.Has("seen." + id); }
 
         private static bool Wanted()
         {
-            return Session.G != null && Pip.Enabled && (LessonStore.Has("lesson") || LessonStore.Has("cards"));
+            return Session.G != null && Pip.Enabled && (LessonStore.Has("lesson") || LessonStore.Has("cards") || Later(Session.G));
         }
 
         private static int LastRival(Game g)
@@ -113,7 +132,27 @@ namespace DeviceForge.Client.Tutorial
         {
             _shell = shell;
             Flows.ResetIntros = Reset;
-            shell.Root.schedule.Execute(Frame).Every(200);
+            shell.Root.schedule.Execute(Frame).Every(100);
+            // the finger may already be on its way to something else when a card comes up: for its first moment a tap beside it
+            // neither closes it nor goes anywhere
+            shell.Root.RegisterCallback<PointerDownEvent>(e => Guard(e), TrickleDown.TrickleDown);
+            shell.Root.RegisterCallback<PointerUpEvent>(e => { _touchedAt = Time.unscaledTime; _finger = false; Guard(e); }, TrickleDown.TrickleDown);
+            shell.Root.RegisterCallback<PointerCancelEvent>(e => { _touchedAt = Time.unscaledTime; _finger = false; }, TrickleDown.TrickleDown);
+            shell.Root.RegisterCallback<ClickEvent>(e => Guard(e), TrickleDown.TrickleDown);
+        }
+
+        private const float GuardTime = 0.6f, Quiet = 1.2f;
+        private static float _touchedAt = -10, _openedAt = -10, _screenAt = -10;
+        private static bool _finger;
+        private static ScreenId _screen;
+
+        private static void Guard(EventBase e)
+        {
+            if (e is PointerDownEvent) { _finger = true; _touchedAt = Time.unscaledTime; }
+            if (!Open || Time.unscaledTime - _openedAt > GuardTime) return;
+            var t = e.target as VisualElement;
+            if (t != null && (t == _open || _open.Contains(t))) return;
+            e.StopImmediatePropagation();
         }
 
         private static void Frame()
@@ -122,7 +161,10 @@ namespace DeviceForge.Client.Tutorial
             float now = Time.unscaledTime;
             if (!Wanted() || Lesson.Active || Session.G.S.Bankrupt) { _wanted = null; _clearSince = now; return; }
             if (_shell.ModalOpen || SetPiece.IsOpen || Flows.CardsWaiting > 0) { _clearSince = now; return; }
-            if (now < _nextAt || now - _clearSince < 0.5f) return;
+            // together with the screen it belongs to, or in a quiet moment; never under a finger that is busy
+            if (_shell.Current != _screen) { _screen = _shell.Current; _screenAt = now; }
+            if (now < _nextAt || now - _clearSince < 0.2f || _finger) return;
+            if (now - _screenAt > 0.35f && (now - _touchedAt < Quiet || now - _clearSince < 0.5f)) return;
             var g = Session.G;
             var card = _wanted != null ? Find(_wanted) : null;
             _wanted = null;
@@ -152,10 +194,12 @@ namespace DeviceForge.Client.Tutorial
             body.Add(scene ? Kit.Pic(picture, h * 16 / 9, h, PictureFit.Cover) : Kit.Pic(picture, h));
             var row = Kit.Row(10);
             row.style.marginTop = 8;
+            row.style.alignSelf = Align.Stretch;   // as wide as the card and no wider: the words wrap in what is left
             row.Add(Kit.Pic("people/pip_point", 56));
             var line = Kit.Strong(c.Line, Theme.Fs);
             line.style.fontSize = Layout.Compact ? 16 : 18;
-            line.style.flexShrink = 1;
+            line.style.flexGrow = 1; line.style.flexShrink = 1; line.style.flexBasis = 0; line.style.minWidth = 0;
+            line.style.whiteSpace = WhiteSpace.Normal;
             row.Add(line);
             body.Add(row);
 
@@ -174,6 +218,7 @@ namespace DeviceForge.Client.Tutorial
             ok.style.alignSelf = Align.Center;
             card.Add(ok);
             _open = card;
+            _openedAt = now;
             Sfx.Tick(1.6f);
         }
     }

@@ -549,9 +549,14 @@ namespace DeviceForge.Client.SetPieces
             float viewH = 2f * 7.2f * Mathf.Tan(15f * Mathf.Deg2Rad);
             float px = size / viewH;
             float h = (float)d.H * s;
-            double diag = d.Diagonal * 25.4;
-            float sw = (float)(diag * 0.6) * s, sh = (float)(diag * 0.8) * s;
-            float zone = (float)Defs.InputZoneMm[Mathf.Clamp(d.Input, 0, 2)] * s;
+            float sw = (float)Bench.ScreenWidthMm(d) * s, sh = (float)Bench.ScreenHeightMm(d) * s;
+            if (d.Input >= (int)InputKind.Touch)
+            {
+                // a slab: the glass sits in the middle of the face
+                var body = BodyRect(d, size);
+                return new Rect(body.center.x - sw * px / 2, body.center.y - sh * px / 2, sw * px, sh * px);
+            }
+            float zone = (float)Bench.ZoneMm(d.Input) * s;
             float sy = h * 0.5f - 0.12f - sh * 0.5f - (h - zone - sh) * 0.08f;
             float cx = size / 2, cy = size / 2 - (sy - 0.15f) * px;
             return new Rect(cx - sw * px / 2, cy - sh * px / 2, sw * px, sh * px);
@@ -774,7 +779,8 @@ namespace DeviceForge.Client.SetPieces
             scr.position += r.position;
             FillRoundRect(p, new Rect(scr.x - 3, scr.y - 3, scr.width + 6, scr.height + 6), 4, Theme.Hex(0x0A0C10));
             FillRoundRect(p, scr, 3, Color.Lerp(Theme.Hex(0x10141A), Theme.Hex(0x2A3A5A), Lit));
-            float zone = (float)Defs.InputZoneMm[Mathf.Clamp(Design.Input, 0, 2)] / (float)Design.H * body.height;
+            if (Design.Input >= (int)InputKind.Touch) return;   // no keys
+            float zone = (float)Bench.ZoneMm(Design.Input) / (float)Design.H * body.height;
             float top = body.yMax - zone - 2;
             for (int row = 0; row < 4; row++)
                 for (int col = 0; col < 3; col++)

@@ -78,8 +78,10 @@ namespace DeviceForge.Client.SetPieces
                 Kit.Tip(c, () => tip);
                 row.Add(c);
             };
-            add("icons/nav_company", to.StaffCap.ToString(), "Room for " + to.StaffCap + " people. It was " + from.StaffCap + ".", null);
-            add("research/bay_busy", to.Bays.ToString(), to.Bays + " research desks. It was " + from.Bays + ": more projects at the same time.", null);
+            add("icons/nav_company", to.People.ToString(), "Desks for " + to.People + " people beside you. It was " + from.People + ".", null);
+            if (to.Projects != from.Projects) add("icons/job_big", to.Projects.ToString(), to.Projects + " breakthroughs at the same time. It was " + from.Projects + ".", null);
+            if (to.Phones != from.Phones) add("icons/job_phone", to.Phones.ToString(), to.Phones + " phones being built at the same time. It was " + from.Phones + ".", null);
+            if (to.PointsX > from.PointsX) add("icons/rp", "+" + Math.Round((to.PointsX - 1) * 100) + "%", "Everybody's ideas give " + Math.Round((to.PointsX - 1) * 100) + "% more points than in a garage. It was " + Math.Round((from.PointsX - 1) * 100) + "%.", null);
             add(ArtKeys.LabLevel(2 * to.Tier + 2), "Lab " + (2 * to.Tier + 2), "The lab can grow to level " + (2 * to.Tier + 2) + ". It was " + (2 * from.Tier + 2) + ".", null);
             for (int i = 0; i < Defs.Venues.Length; i++)
             {

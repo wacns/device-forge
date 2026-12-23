@@ -209,7 +209,9 @@ namespace DeviceForge.Client.SetPieces
             foot.style.marginTop = compact ? 4 : 12;
             foot.style.flexShrink = 0;
             var back = Kit.Button("Back", null, Kit.BtnKind.Ghost);
+            back.name = "year-back";
             var next = Kit.Button("Next", null, Kit.BtnKind.Primary);
+            next.name = "year-next";
             next.style.minWidth = compact ? 112 : 160;
             var extra = Kit.Row(8);
             foot.Add(extra);
@@ -330,8 +332,8 @@ namespace DeviceForge.Client.SetPieces
             {
                 new PnlWaterfall.Step { Name = "Money in", Pic = "icons/cash", Value = rep.Revenue, Total = true, Tip = "Sales after the shops' 25% share, plus bulk orders." },
                 new PnlWaterfall.Step { Name = "Making phones", Pic = "icons/stat_stock", Value = -rep.Cogs, Tip = "The unit cost of every phone sold." },
-                new PnlWaterfall.Step { Name = "Wages", Pic = "icons/nav_company", Value = -rep.Payroll, Tip = "You, your engineers and your leads, plus any severance." },
-                new PnlWaterfall.Step { Name = "Research", Pic = "icons/nav_research", Value = -rep.Research, Tip = "Cash paid to start research projects." },
+                new PnlWaterfall.Step { Name = "Wages", Pic = "icons/nav_company", Value = -rep.Payroll, Tip = "You and your team, plus goodbyes." },
+                new PnlWaterfall.Step { Name = "Research", Pic = "icons/nav_research", Value = -rep.Research, Tip = "Cash paid to start breakthroughs, and courses." },
                 new PnlWaterfall.Step { Name = "Ads", Pic = "research/market_posters", Value = -rep.Marketing, Tip = "Weekly ads, launch shows, test groups and the Expo stand." },
                 new PnlWaterfall.Step { Name = "Other", Pic = "research/facility_" + Mathf.Clamp(g.S.Facility, 1, 5), Value = -rep.Other, Tip = "Rent, lab levels, tooling, interest, returns, storage and recalls." },
                 new PnlWaterfall.Step { Name = "Left over", Pic = "icons/stat_profit", Value = rep.Profit, Total = true, Tip = "Profit" + (rep.Revenue > 0 ? ": " + (rep.Profit / rep.Revenue * 100).ToString("0") + "% of the money that came in" : "") + ". " + Game.Money(rep.CashEnd) + " in the bank at the end of " + rep.Year + "; " + Game.Units(rep.Units) + " phones sold." },
@@ -513,7 +515,7 @@ namespace DeviceForge.Client.SetPieces
             foreach (var kv in UnitRows(g, rep)) if (kv.Key.Owner + 1 < units.Length) units[kv.Key.Owner + 1] += kv.Value;
             var order = new List<int>();
             long all = 0, max = 1;
-            for (int i = 0; i < units.Length; i++) { order.Add(i); all += units[i]; max = Math.Max(max, units[i]); }
+            for (int i = 0; i < units.Length; i++) { if (i > 0 && units[i] == 0 && !g.RivalHere(i - 1)) continue; order.Add(i); all += units[i]; max = Math.Max(max, units[i]); }
             order.Sort((a, b) => units[b] != units[a] ? units[b].CompareTo(units[a]) : a.CompareTo(b));
             int me = order.IndexOf(0);
             string text = units[0] == 0 ? "We sold nothing this year" : me == 0 ? "We sold the most of all!" : Defs.Rivals[order[me - 1] - 1].Name + " is just ahead of us";
@@ -534,8 +536,8 @@ namespace DeviceForge.Client.SetPieces
                 col.style.alignItems = Align.Center;
                 col.style.justifyContent = Justify.FlexEnd;
                 col.style.alignSelf = Align.Stretch;
-                col.style.width = compact ? 120 : 170;
-                col.style.marginLeft = col.style.marginRight = compact ? 6 : 14;
+                col.style.width = compact ? (order.Count > 5 ? 104 : 120) : 170;   // six makers from 2016 on
+                col.style.marginLeft = col.style.marginRight = compact ? (order.Count > 5 ? 3 : 6) : 14;
                 col.Add(Kit.Portrait(owner < 0 ? "people/founder" : ArtKeys.Boss(owner, gone || me == 0), face, owner < 0 ? Theme.Amber : c));
                 var hold = new VisualElement();
                 hold.style.flexGrow = 0; hold.style.flexShrink = 1;
@@ -587,21 +589,47 @@ namespace DeviceForge.Client.SetPieces
                 Kit.Tip(c, () => tip);
                 cards.Add(c);
             };
+            // what shops will expect, and whether the company can already make it
             foreach (var m in Rating.MustHaves)
                 if (m.Year == rep.Year + 1)
-                    add(m.Name.StartsWith("Colour", StringComparison.Ordinal) ? ArtKeys.Display(3) : m.Name.StartsWith("Camera", StringComparison.Ordinal) ? "parts/part_unknown" : "icons/axis_stamina", m.Name, "icons/state_warn", Theme.Red,
-                        "Buyers " + (m.Bands[0] && m.Bands[1] && m.Bands[2] ? "" : "of " + Bands(m.Bands) + " phones ") + "expect this from " + m.Year + ". A phone without it loses score.");
-            foreach (var t in Defs.Tracks)
-                foreach (var td in Defs.TiersOf(t.Id))
-                    if (td.Year == rep.Year + 1 && td.Tier > g.S.Tiers[(int)t.Id])
-                    {
-                        var tr = t; var tier = td;
-                        add(ArtKeys.Tier(t.Id, td.Tier), td.Name, "icons/state_new", ArtKeys.TrackColor(t.Id), tr.Name + " " + tier.Name + ": " + tier.Effect + ". Opens in " + tier.Year + ". Start it on the Research screen.");
-                    }
+                {
+                    bool can = m.Extra >= 0 ? g.S.Tech.Extras.Contains(m.Extra) : !m.Line.HasValue || g.BestGen(m.Line.Value) >= m.Gen;
+                    string key = m.Extra >= 0 ? Lines.Extra(m.Extra).Picture : m.Line.HasValue && m.Gen > 0 ? Lines.Gen(m.Line.Value, m.Gen).Picture : "icons/axis_stamina";
+                    add(key, m.Name, can ? "icons/state_ok" : "icons/state_warn", can ? Theme.Lime : Theme.Red,
+                        "Buyers " + (m.Bands[0] && m.Bands[1] && m.Bands[2] ? "" : "of " + Bands(m.Bands) + " phones ") + "expect this from " + m.Year + ". A phone without it loses score." + (can ? " We can make it." : " We can not make it yet."));
+                }
+            int wanted = cards.Count;
+            // what opens
+            foreach (var gen in Game.Dawning(rep.Year + 1))
+            {
+                if (gen.Gen <= g.BestGen(gen.Line)) continue;
+                var x = gen;
+                add(x.Picture, x.Name, "icons/state_new", LineColor(x.Line), Lines.Line(x.Line).Name + ": " + x.Number + (string.IsNullOrEmpty(x.News) || x.News == "-" ? "" : ", " + x.News) + ". Opens in " + Month(x.Month) + " " + x.Year + ".");
+            }
+            foreach (var ex in Lines.Extras)
+                if (ex.Year == rep.Year + 1 && !g.S.Tech.Extras.Contains(ex.Id))
+                {
+                    var x = ex;
+                    add(x.Picture, x.Name, "icons/state_new", ArtKeys.Extras, x.Name + ": " + x.Effect + ". Opens in " + Month(x.Month) + " " + x.Year + ".");
+                }
             int news = cards.Count;
             foreach (var a in rep.Awards)
                 add(ExpoNight.TrophyFor(a), "Our prize", "icons/state_ok", ArtKeys.Money, a);
-            p.Add(Say(news > 0 ? "people/pip_wow" : "people/pip_happy", news > 0 ? (rep.Year + 1) + " brings new things!" : (rep.Year + 1) + ": time to polish", compact));
+            // the team photo of the year stands beside the sentence: the faces of that year in the room of that year
+            var head = new VisualElement { pickingMode = PickingMode.Ignore };
+            head.style.flexDirection = FlexDirection.Row;
+            head.style.alignItems = Align.Center;
+            head.style.justifyContent = Justify.Center;
+            head.style.flexShrink = 0;
+            if (rep.Team != null && rep.Team.Count > 0)
+            {
+                var photo = TeamPhoto.Of(g, rep.Team, rep.Facility, compact ? 178 : 340);
+                photo.style.marginRight = compact ? 14 : 28;
+                photo.style.rotate = new Rotate(new Angle(-2));
+                head.Add(photo);
+            }
+            head.Add(Say(news > 0 ? "people/pip_wow" : "people/pip_happy", wanted > 0 ? (rep.Year + 1) + ": shops want more!" : news > 0 ? (rep.Year + 1) + " brings new things!" : (rep.Year + 1) + ": time to polish", compact));
+            p.Add(head);
             var wrap = new VisualElement();
             wrap.style.flexDirection = FlexDirection.Row;
             wrap.style.flexWrap = Wrap.Wrap;
@@ -616,6 +644,15 @@ namespace DeviceForge.Client.SetPieces
             sc.contentContainer.style.justifyContent = Justify.Center;
             p.Add(sc);
             return p;
+        }
+
+        private static readonly string[] Months = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
+        private static string Month(int m) { return Months[Mathf.Clamp(m, 1, 12) - 1]; }
+
+        /// <summary>The tile colour of a line: that of the skill it needs.</summary>
+        private static Color LineColor(LineId line)
+        {
+            switch (Lines.SkillOf(line)) { case Skill.Circuit: return Theme.Hex(0xFFB02E); case Skill.Craft: return Theme.Hex(0x2EC4B6); default: return Theme.Hex(0x9BD94C); }
         }
 
         private static string Bands(bool[] on)

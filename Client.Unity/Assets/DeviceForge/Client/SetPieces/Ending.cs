@@ -9,9 +9,10 @@ using UnityEngine.UIElements;
 namespace DeviceForge.Client.SetPieces
 {
     /// <summary>
-    /// The end of 2002 (docs/VISUAL.md §3.10): the company's phones walk in on the shelf, the first one beside the best one,
-    /// three medals stamp in, the grade lands, and the toughest rival says his line. Then two equal ways on: keep playing, or
-    /// a new company. The best phone goes on the shelf of all companies either way. Backing out keeps the company.
+    /// The last page of a chapter (docs/VISUAL.md §3.10, docs/DEPTH.md §5.3): the chapter's phones walk in on the shelf, two
+    /// pictures say what these years were about, three medals stamp in, the grade lands, and the toughest rival says his line.
+    /// It is a chapter's end, not a stop: the amber button goes on. After 2026 two equal ways: keep playing, or a new company.
+    /// The best phone goes on the shelf of all companies either way. Backing out keeps the company.
     /// </summary>
     public static class Ending
     {
@@ -20,7 +21,7 @@ namespace DeviceForge.Client.SetPieces
         {
             Flows.Handlers[EventKind.EraEnd] = (sh, e) =>
             {
-                if (!Play(sh)) sh.Toast("The garage years are over", Theme.Amber, "icons/star", () => Open(sh));
+                if (!Play(sh)) sh.Toast(Defs.Chapters[Mathf.Clamp(e.Id, 1, Defs.Chapters.Length) - 1].Over, Theme.Amber, "icons/star", () => Open(sh));
             };
             // the app was closed on this page (or the book was closed and no new company was opened): it comes back
             Flows.GameEntered += sh =>
@@ -30,18 +31,85 @@ namespace DeviceForge.Client.SetPieces
             };
         }
 
-        /// <summary>The page can be looked at: always once the story years are over.</summary>
-        public static bool Available(Game g) { return g != null && g.S.EraEnd != EraEndState.NotYet && !g.S.Bankrupt; }
+        /// <summary>A last page can be looked at: always once a chapter of this company is over.</summary>
+        public static bool Available(Game g) { return g != null && !g.S.Bankrupt && (Waits(g) || LastJudged(g) > 0); }
 
-        /// <summary>Opens the page again from a button (it asks nothing of a company that already plays on).</summary>
+        /// <summary>Opens the page of the last finished chapter again from a button (it asks nothing of a company that already plays on).</summary>
         public static void Open(Shell shell) { Play(shell); }
 
-        /// <summary>Plays the ending. great: which picture (null: by the grade; the smoke run shows both).</summary>
-        public static bool Play(Shell shell, bool? great = null)
+        private static bool Waits(Game g) { return g.S.EraEnd == EraEndState.Due || g.S.EraEnd == EraEndState.Closed; }
+
+        private static int LastJudged(Game g)
+        {
+            for (int c = Game.ChapterEnds.Length; c > 0; c--) if (g.ResultOf(c) != null) return c;
+            return 0;
+        }
+
+        /// <summary>Plays the page of a chapter (0: the one that waits for its answer, else the last finished one). great: which picture (null: by the grade; the smoke run shows both).</summary>
+        public static bool Play(Shell shell, bool? great = null, int chapter = 0)
         {
             var g = Session.G;
             if (g == null || g.S.Bankrupt) return false;
-            return SetPiece.Run(shell, st => { if (Session.G == g) Build(st, g, g.Summary(), great); else st.Close(); });
+            if (chapter <= 0 && !Waits(g)) chapter = LastJudged(g);
+            int year = chapter > 0 ? Game.ChapterEnds[Mathf.Min(chapter, Game.ChapterEnds.Length) - 1] : 0;
+            return SetPiece.Run(shell, st => { if (Session.G == g) Build(st, g, g.Summary(year), great); else st.Close(); });
+        }
+
+        // ---------------------------------------------------------------- what the years were about
+
+        private static Product Find(EraSummary e, bool last, Func<Design, bool> f)
+        {
+            Product found = null;
+            foreach (var p in e.Phones) if (f(p.Design)) { found = p; if (!last) break; }
+            return found;
+        }
+
+        /// <summary>Two phones that tell the chapter: first and best; first colour and last; last keypad and first glass.</summary>
+        private static void Pair(EraSummary e, out Product from, out Product to, out string words)
+        {
+            from = e.First; to = e.Best;
+            words = from == null ? "" : "Our first phone of these years, the " + from.Name + ": " + from.Review.R.ToString("0.0") + ".\nOur best, the " + to.Name + ": " + to.Review.R.ToString("0.0") + ".";
+            if (e.Chapter == 2)
+            {
+                var a = Find(e, false, d => d.DisplayTier >= 3); var b = e.Phones.Count > 0 ? e.Phones[e.Phones.Count - 1] : null;
+                if (a != null && b != null && a != b) { from = a; to = b; words = "Our first colour phone of these years, the " + a.Name + ", and the last one, the " + b.Name + "."; }
+            }
+            else if (e.Chapter == 3)
+            {
+                var a = Find(e, true, d => d.Input < (int)InputKind.Touch); var b = Find(e, false, d => d.Input >= (int)InputKind.Touch);
+                if (a != null && b != null) { from = a; to = b; words = "Our last phone with keys, the " + a.Name + ", and our first without, the " + b.Name + "."; }
+            }
+        }
+
+        /// <summary>Up to four test photos of the chapter, from the first camera to the last.</summary>
+        private static List<Product> Photos(EraSummary e)
+        {
+            var all = e.Phones.FindAll(TestPhoto.Has);
+            var list = new List<Product>();
+            int gen = 0;
+            foreach (var p in all) if (p.Design.CameraTier > gen) { gen = p.Design.CameraTier; list.Add(p); }
+            while (list.Count > 4) list.RemoveAt(list.Count / 2);
+            return list;
+        }
+
+        /// <summary>Every year's team photo, garage to campus, in a sheet.</summary>
+        private static void Album(Shell shell, Game g)
+        {
+            var body = new VisualElement();
+            body.style.flexDirection = FlexDirection.Row;
+            body.style.flexWrap = Wrap.Wrap;
+            body.style.justifyContent = Justify.Center;
+            float w = Layout.Compact ? Mathf.Clamp((Layout.Safe.width - 90) / 3, 150, 250) : 300;
+            foreach (var y in g.S.Years)
+            {
+                var c = new VisualElement { pickingMode = PickingMode.Ignore };
+                c.style.marginLeft = c.style.marginRight = 6; c.style.marginBottom = 10;
+                c.style.alignItems = Align.Center;
+                c.Add(TeamPhoto.Of(g, y.Team, y.Facility, w));
+                c.Add(Kit.Display(y.Year.ToString(), Theme.Fs, Theme.Text, true));
+                body.Add(c);
+            }
+            using (Theme.Use(World.Stage)) shell.OpenSheet("The team, year by year", body, 1000, true);
         }
 
         private static readonly Dictionary<string, string> MarkPics = new Dictionary<string, string> { { "loved", "icons/stat_appeal" }, { "profit", "icons/stat_profit" }, { "outsold", "icons/goal" } };
@@ -60,6 +128,7 @@ namespace DeviceForge.Client.SetPieces
             bool great = force ?? e.Points >= 58;
             bool compact = st.Compact || st.H < 560;
             var safe = st.Safe;
+            bool last = e.Chapter >= Game.ChapterEnds.Length, waits = Waits(g);
             string scene = great ? "scenes/end_great" : "scenes/end_quiet";
             var art = new SceneArt(st, scene, 1280, 576, 0.5f, great ? 0.2f : 1f);
             st.Back.Add(art);
@@ -138,12 +207,31 @@ namespace DeviceForge.Client.SetPieces
                 c.Add(s);
                 pair.Add(c);
             };
-            if (e.First != null)
+            Product one1, one2; string about;
+            Pair(e, out one1, out one2, out about);
+            var photos = e.Chapter == 4 ? Photos(e) : new List<Product>();
+            var firstYear = last && g.S.Years.Count > 1 ? g.S.Years[0] : null;
+            if (photos.Count > 1)
             {
-                one(e.First);
-                if (e.Best != e.First) { pair.Add(new Icon(IconKind.Arrow, compact ? 22 : 36, Theme.Amber)); one(e.Best); }
-                var first = e.First; var best = e.Best;
-                Kit.Tip(pair, () => "Our first phone, the " + first.Name + ": " + first.Review.R.ToString("0.0") + ".\nOur best, the " + best.Name + ": " + best.Review.R.ToString("0.0") + ".");
+                // the camera years: what our cameras saw
+                pair.name = "ending-photos";
+                foreach (var p in photos) { var ph = TestPhoto.Of(g, p, narrow ? 62 : compact ? 78 : 150); ph.style.marginRight = 4; pair.Add(ph); }
+                Kit.Tip(pair, () => { string s = "The same photo, taken by"; foreach (var p in photos) s += "\n" + p.Name + ": " + Lines.Number(LineId.Camera, p.Design.CameraTier, p.Design.Strong[(int)LineId.Camera]); return s; });
+            }
+            else if (firstYear != null)
+            {
+                // the whole story: the first team photo and the last one
+                float pw = narrow ? 96 : compact ? 128 : 230;
+                pair.Add(TeamPhoto.Of(g, firstYear.Team, firstYear.Facility, pw));
+                pair.Add(new Icon(IconKind.Arrow, compact ? 22 : 36, Theme.Amber));
+                var now = g.S.Years[g.S.Years.Count - 1];
+                pair.Add(TeamPhoto.Of(g, now.Team, now.Facility, pw));
+            }
+            else if (one1 != null)
+            {
+                one(one1);
+                if (one2 != one1) { pair.Add(new Icon(IconKind.Arrow, compact ? 22 : 36, Theme.Amber)); one(one2); }
+                Kit.Tip(pair, () => about);
             }
             else pair.Add(Kit.Pic("parts/phone_unfinished", mini));
             panel.Add(pair); parts.Add(pair);
@@ -211,23 +299,31 @@ namespace DeviceForge.Client.SetPieces
             Kit.Tip(gradeBox, () => "Grade " + e.Grade + ": " + e.Points + " of 100 points, for the best phone, the average score, a good last year, a beaten rival, the company's worth and trophies.");
             panel.Add(gradeBox);
 
-            // ---- two equal ways on, and everything else behind the third
+            // ---- the way on, and everything else behind the smaller ones
             var row = new VisualElement();
             row.style.position = Position.Absolute;
             row.style.left = 0; row.style.right = 0; row.style.bottom = 0;
             row.style.flexDirection = FlexDirection.Row;
             row.style.justifyContent = Justify.Center;
-            float bw = narrow ? 178 : compact ? 220 : 300;
-            var keep = Kit.ActionButton("Keep playing", "parts/display_t4", () => { Keep(g); st.Done(); st.Close(); }, Kit.BtnKind.Primary);
-            keep.name = "ending-keep";
+            float bw = narrow ? 172 : compact ? 210 : 300;
+            bool next = waits && !last;
+            var keep = Kit.ActionButton(next ? "Next chapter" : "Keep playing", "parts/display_t4", () => { Keep(g); st.Done(); st.Close(); }, Kit.BtnKind.Primary);
+            keep.name = next ? "ending-next" : "ending-keep";
             keep.style.width = bw;
-            var fresh = Kit.ActionButton("New company", "icons/nav_home", () => Leave(st, g), Kit.BtnKind.Primary);
-            fresh.name = "ending-new";
-            fresh.style.width = bw; fresh.style.marginLeft = 12;
+            var fresh = Kit.ActionButton(next ? "Close the book" : "New company", next ? null : "icons/nav_home", () => Leave(st, g), next ? Kit.BtnKind.Normal : Kit.BtnKind.Primary);
+            fresh.name = next ? "ending-close" : "ending-new";
+            fresh.style.width = narrow ? 150 : bw; fresh.style.marginLeft = 12;
             var more = Kit.ActionButton("Our story", "icons/stat_sales", () => Story(st.Shell, g, e));
             more.name = "ending-story";
             more.style.marginLeft = 12;
             row.Add(keep); row.Add(fresh); row.Add(more);
+            if (last && g.S.Years.Count > 1)
+            {
+                var album = Kit.PicButton("icons/nav_company", null, () => Album(st.Shell, g), tip: "Team photos");
+                album.name = "ending-album";
+                album.style.marginLeft = 12;
+                row.Add(album);
+            }
             safe.Add(row);
             var hint = st.SkipControl();
 
@@ -320,6 +416,7 @@ namespace DeviceForge.Client.SetPieces
             if (g.S.EraEnd == EraEndState.Due) g.AnswerEraEnd(false);
             ShelfStore.Put(g);
             Session.Save("auto_latest");
+            // over this page: closing the form leaves both ways open; a new company closes the page and everything under it
             Flows.OpenNewGame(st.Shell, false);
         }
 

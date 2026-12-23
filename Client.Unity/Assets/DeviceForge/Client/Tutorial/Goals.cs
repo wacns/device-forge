@@ -12,7 +12,8 @@ namespace DeviceForge.Client.Tutorial
     /// <summary>
     /// The to-do card (docs/VISUAL.md §4.4): one goal at a time through the first year, a picture, two or three words and a
     /// thick bar. A reached goal is stamped, celebrated and becomes a sticker. No money and no bonus, so nothing in the game
-    /// depends on it. After the first year only the three marks of the ending are left.
+    /// depends on it. After the first year come the first times of the later years (a camera, a phone without keys) and the
+    /// marks of the chapter that runs.
     /// </summary>
     public static class Goals
     {
@@ -25,6 +26,7 @@ namespace DeviceForge.Client.Tutorial
             public Func<Game, string> Number;        // the text on the bar
             public Func<Game, bool> Open;            // false: not yet, leave it out for now
             public Func<Game, bool> Gone;            // true: can not be reached any more
+            public bool Later;                       // not one of the first year: stays until it is reached
         }
 
         private static readonly Goal[] FirstYear = Define();
@@ -81,12 +83,22 @@ namespace DeviceForge.Client.Tutorial
 
         private static float Research(Game g)
         {
-            foreach (int t in g.S.Tiers) if (t > 1) return 1;
+            for (int i = 0; i < Lines.Count; i++) if (g.BestGen((LineId)i) > (i == (int)LineId.Camera ? 0 : 1)) return 1;
             float best = 0;
-            foreach (var b in g.S.Bays)
-                if (b.Track >= 0) { double rp = Defs.Tier((TrackId)b.Track, b.Tier).Rp; if (rp > 0) best = Mathf.Max(best, (float)(b.RpDone / rp)); }
+            foreach (var p in g.S.Tech.Projects) if (p.Work > 0) best = Mathf.Max(best, (float)(p.Done / p.Work));
             return Mathf.Min(best, 0.99f);
         }
+
+        /// <summary>Small upgrades and extras bought so far.</summary>
+        private static int Upgrades(Game g)
+        {
+            var t = g.S.Tech;
+            int n = t.Extras.Count;
+            for (int i = 0; i < t.Strong.Length; i++) n += t.Strong[i] + t.Lean[i] + t.Refine[i];
+            return n;
+        }
+
+        private static int BestSkill(Game g) { int n = 0; foreach (var p in g.Team()) n = Math.Max(n, p.Skill[(int)Game.BestSkill(p)]); return n; }
 
         private static float Of(double have, double want) { return want <= 0 ? 1 : Mathf.Clamp01((float)(have / want)); }
 
@@ -98,7 +110,7 @@ namespace DeviceForge.Client.Tutorial
             {
                 new Goal { Id = "g_sell_1k", Words = "Sell 1,000 phones", Picture = "icons/stat_sales", Screen = ScreenId.Products,
                     Progress = g => Of(Sold(g), 1000), Number = g => Game.Units(Math.Min(1000, Sold(g))) },
-                new Goal { Id = "g_research_1", Words = "Finish a research", Picture = "research/bay_done", Screen = ScreenId.Research, Ring = "research-bays",
+                new Goal { Id = "g_research_1", Words = "Finish a breakthrough", Picture = "icons/job_big", Screen = ScreenId.Research, Ring = "project-0",
                     Progress = Research, Number = g => Mathf.RoundToInt(Research(g) * 100) + "%" },
                 new Goal { Id = "g_restock", Words = "Never run out", Picture = "icons/stat_stock", Screen = ScreenId.Products, Ring = "product-restock",
                     Progress = g => Of(LessonStore.Number("n.stocked"), 8), Number = g => Math.Min(8, (int)LessonStore.Number("n.stocked")) + "/8",
@@ -110,14 +122,16 @@ namespace DeviceForge.Client.Tutorial
                 new Goal { Id = "g_better", Words = "Beat your score", Picture = "icons/star", Screen = ScreenId.Products,
                     Progress = Better, Number = g => { double a, b; Scores(g, out a, out b); return (b > 0 ? b.ToString("0.0") : "?") + "/" + a.ToString("0.0"); },
                     Open = g => { double a, b; Scores(g, out a, out b); return a > 0; } },
-                new Goal { Id = "g_desk_busy", Words = "Keep research busy", Picture = "research/bay_busy", Screen = ScreenId.Research, Ring = "research-bays",
-                    Progress = g => Of(LessonStore.Number("n.busy"), 10), Number = g => Math.Min(10, (int)LessonStore.Number("n.busy")) + "/10" },
+                new Goal { Id = "g_upgrades", Words = "Buy 5 upgrades", Picture = "icons/step_strong", Screen = ScreenId.Research, Ring = "rp-tile",
+                    Progress = g => Of(Upgrades(g), 5), Number = g => Math.Min(5, Upgrades(g)) + "/5" },
+                new Goal { Id = "g_hire", Words = "Hire someone", Picture = "people/lead_01", Screen = ScreenId.Company, Ring = "company-tab-door",
+                    Progress = g => g.TeamSize > 2 ? 1 : 0, Number = g => g.TeamSize > 2 ? "1/1" : "0/1" },
+                new Goal { Id = "g_skill5", Words = "Someone reaches 5", Picture = "icons/skill_circuit", Screen = ScreenId.Home, Ring = "team-row",
+                    Progress = g => Of(BestSkill(g), 5), Number = g => Math.Min(5, BestSkill(g)) + "/5" },
                 new Goal { Id = "g_million", Words = "Earn $1M", Picture = "icons/cash", Screen = ScreenId.Finance,
                     Progress = g => Of(g.S.Life.Revenue, 1_000_000), Number = g => Game.Money(Math.Min(1_000_000, g.S.Life.Revenue)) },
-                new Goal { Id = "g_workshop", Words = "Move house", Picture = "research/facility_2", Screen = ScreenId.Company, Ring = "company-facility",
+                new Goal { Id = "g_workshop", Words = "Move house", Picture = "research/facility_2", Screen = ScreenId.Company, Ring = "build-upgrade|company-tab-building",
                     Progress = g => g.S.Facility >= 2 ? 1 : Mathf.Min(0.99f, Of(g.S.Cash, Defs.Facilities[1].Cost)), Number = g => Game.Money(Defs.Facilities[1].Cost) },
-                new Goal { Id = "g_lead", Words = "Hire a lead", Picture = "people/lead_01", Screen = ScreenId.Company, Ring = "company-leads",
-                    Progress = g => g.S.Leads.Count > 0 ? 1 : 0, Number = g => g.S.Leads.Count > 0 ? "1/1" : "0/1" },
                 new Goal { Id = "g_expo", Words = "Visit the Expo", Picture = "scenes/ev_expo", Screen = ScreenId.Home, Ring = "home-expo",
                     Progress = g => g.S.ExpoStand >= 0 || LessonStore.Has("n.expo") ? 1 : 0, Number = g => "0/1",
                     Open = g => g.S.ExpoInviteOpen || g.S.ExpoStand >= 0 || LessonStore.Has("n.expo"), Gone = YearOver },
@@ -125,10 +139,22 @@ namespace DeviceForge.Client.Tutorial
                     // closes with the year report: until then the bar only shows where the year stands
                     Progress = g => YearOver(g) ? (g.S.Years[0].Profit > 0 ? 1 : 0) : Mathf.Min(0.95f, 0.5f + 0.45f * Mathf.Clamp((float)(YearSoFar(g) / 500_000), -1, 1)),
                     Number = g => Game.Money(YearOver(g) ? g.S.Years[0].Profit : YearSoFar(g)), Gone = g => YearOver(g) && g.S.Years[0].Profit <= 0 },
+                new Goal { Id = "g_camera", Words = "Put a camera in", Picture = "icons/line_camera", Screen = ScreenId.Bench, Ring = "part-camera|bench-tab-parts", Later = true,
+                    Progress = g => First(g, TestPhoto.HasCamera), Number = g => g.BestGen(LineId.Camera) > 0 ? "2/3" : "1/3", Open = g => g.S.Week >= Lines.Gen(LineId.Camera, 1).Week },
+                new Goal { Id = "g_touch", Words = "First touch phone", Picture = "parts/input_touch", Screen = ScreenId.Bench, Ring = "shape-3|bench-tab-body", Later = true,
+                    Progress = g => First(g, d => d.Input >= (int)InputKind.Touch), Number = g => Math.Min(2, (g.BestGen(LineId.Body) >= 6 ? 1 : 0) + (g.BestGen(LineId.Screen) >= 6 ? 1 : 0)) + "/3", Open = g => g.S.Week >= Lines.Gen(LineId.Body, 6).Week },
             };
         }
 
-        private static double YearSoFar(Game g) { return g.S.Year0.Revenue + g.S.Year0.Offers - g.S.Year0.Expenses; }
+        /// <summary>1 when a phone like this has been launched, two thirds while one is being built.</summary>
+        private static float First(Game g, Func<Design, bool> f)
+        {
+            if (Own(g, p => p.LaunchWeek >= 0 && f(p.Design)) > 0) return 1;
+            return Own(g, p => f(p.Design)) > 0 ? 0.66f : 0.2f;
+        }
+
+        // bulk orders and cards are inside Revenue already (the same sum as in the year report)
+        private static double YearSoFar(Game g) { return g.S.Year0.Revenue - g.S.Year0.Expenses; }
 
         private static bool Dealt(Game g)
         {
@@ -166,26 +192,29 @@ namespace DeviceForge.Client.Tutorial
         {
             var list = new List<Goal>();
             if (g.S.Bankrupt) return list;
-            if (!YearOver(g) || !Stamped(FirstYear[FirstYear.Length - 1]))
-                foreach (var goal in FirstYear)
+            foreach (var goal in FirstYear)
                 {
+                    // a company that began later in the story has these behind it
+                    if (!goal.Later && g.S.StartYear > Defs.StartYear) continue;
                     if (Stamped(goal) || LessonStore.Has("later." + goal.Id) || (goal.Gone != null && goal.Gone(g)) || (goal.Open != null && !goal.Open(g))) continue;
-                    if (YearOver(g) && !Reached(goal, g)) continue;   // the first year is over: only what was reached counts
+                    if (!goal.Later && YearOver(g) && !Reached(goal, g)) continue;   // the first year is over: only what was reached counts
                     list.Add(goal);
                 }
             if (list.Count > 0 || !YearOver(g) || g.S.EraEnd != EraEndState.NotYet) return list;
+            int chapter = g.Chapter, by = Game.ChapterEnds[chapter - 1];
             foreach (var m in g.Summary().Marks)
             {
                 Goal goal;
-                if (!Marks.TryGetValue(m.Key, out goal))
+                string id = (chapter > 1 ? "e" + chapter + "_" : "e_") + m.Key;   // the first chapter's marks keep the name they have in saves
+                if (!Marks.TryGetValue(id, out goal))
                 {
                     string key = m.Key;
-                    goal = Marks[key] = new Goal
+                    goal = Marks[id] = new Goal
                     {
-                        Id = "e_" + key, Words = Short(key, m.Title), Picture = key == "loved" ? "icons/stat_appeal" : key == "profit" ? "icons/stat_profit" : "icons/nav_market",
+                        Id = id, Words = Short(key, m.Title), Picture = key == "loved" ? "icons/stat_appeal" : key == "profit" ? "icons/stat_profit" : "icons/nav_market",
                         Screen = key == "profit" ? ScreenId.Finance : key == "loved" ? ScreenId.Bench : ScreenId.Market,
                         Progress = x => { foreach (var y in x.Summary().Marks) if (y.Key == key) return y.Done ? 1 : 0; return 0; },
-                        Number = x => "by 2002",
+                        Number = x => "by " + by,
                     };
                 }
                 // "profit" is about the last year: it can only be told at the end
@@ -217,9 +246,6 @@ namespace DeviceForge.Client.Tutorial
                 if (p.Owner < 0 && p.Stage == (int)ProductStage.OnSale) { if (p.Stock > 0) stocked = true; else empty = true; }
             if (empty) LessonStore.SetNumber("n.stocked", 0);
             else if (stocked) LessonStore.SetNumber("n.stocked", LessonStore.Number("n.stocked") + 1);
-            bool busy = g.S.Bays.Count > 0;
-            foreach (var b in g.S.Bays) busy &= b.Track >= 0;
-            if (busy) LessonStore.SetNumber("n.busy", LessonStore.Number("n.busy") + 1);
             if (g.S.ExpoStand >= 0) LessonStore.Mark("n.expo");
         }
 
@@ -233,9 +259,10 @@ namespace DeviceForge.Client.Tutorial
             // a company from before the goals existed, already past its first year: the card stays away
             if (!LessonStore.Has("goals"))
             {
-                LessonStore.Set("goals", g.S.Week >= 52 ? "off" : "on");
+                int age = g.S.Week - (g.S.StartYear - Defs.StartYear) * Defs.WeeksPerYear;
+                LessonStore.Set("goals", age >= 52 ? "off" : "on");
                 // a company met half way: what it has already done is stamped without a party
-                if (g.S.Week > 4 && !LessonStore.Has("lesson")) foreach (var goal in FirstYear) if (goal.Id != "g_profit" && Reached(goal, g)) LessonStore.Mark(goal.Id);
+                if (age > 4 && !LessonStore.Has("lesson")) foreach (var goal in FirstYear) if (goal.Id != "g_profit" && Reached(goal, g)) LessonStore.Mark(goal.Id);
             }
             _off = LessonStore.Get("goals") == "off";
         }
