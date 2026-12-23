@@ -17,7 +17,7 @@ namespace DeviceForge.Client.App
         public static int Speed;                  // 0 pause, 1, 2, 3, 4 = skip to next event
         public static int LastSpeed = 2;
         public static readonly float[] SecondsPerWeek = { 0, 12f, 6f, 2.5f, 0.12f };
-        private static float _acc;
+        private static float _acc;   // how much of the running week has gone by, 0 to 1: the same at every speed
         public static event Action<List<GameEvent>> OnWeek;
         public static event Action OnChanged;     // any verb that changes state: screens refresh
         public static string SaveDir { get { return Path.Combine(Application.persistentDataPath, "saves"); } }
@@ -108,22 +108,29 @@ namespace DeviceForge.Client.App
 
         /// <summary>Off only in a test that shows what happens without it.</summary>
         public static bool WaitsForFinger = true;
-        private static float _heldBack;
+        private static float _rested, _heldBack;   // seconds: since a finger came down, and for this one week
 
         /// <summary>Called every frame by GameApp with unscaled delta time.</summary>
         public static void Update(float dt)
         {
-            if (!Finger.IsDown) _heldBack = 0;
+            if (!Finger.IsDown) _rested = 0;
             if (G == null || Speed == 0 || G.S.Bankrupt || (Hold != null && Hold())) return;
-            _acc += Mathf.Min(dt, 0.25f);   // a long frame (resume from background, a hitch) never fast-forwards weeks
-            float spw = SecondsPerWeek[Mathf.Clamp(Speed, 0, 4)];
+            // a long frame (resume from background, a hitch) never fast-forwards weeks. Counted in weeks, not seconds: a faster
+            // speed goes on from the same day, it does not spend the seconds of the slow one on several weeks at once.
+            _acc += Mathf.Min(dt, 0.25f) / SecondsPerWeek[Mathf.Clamp(Speed, 0, 4)];
             // A new week builds the screens anew, and the button under a pressing finger would be gone before it is let go: the
-            // week waits for the finger, but not for long, so a thumb that rests on the glass does not stop the game.
-            if (_acc >= spw && WaitsForFinger && Finger.IsDown && _heldBack < 1.5f) { _heldBack += dt; _acc = spw; return; }
-            int guard = 0;
-            while (_acc >= spw && Speed > 0 && guard++ < 8 && !(Hold != null && Hold()))
+            // week waits for the finger, but not for long, so a thumb that rests on the glass does not stop the game. A press of
+            // another finger beside that thumb is waited for as well.
+            if (_acc >= 1 && WaitsForFinger && Finger.IsDown && (_rested < 1.5f || _heldBack < 4 && Finger.DownWithin(1.5f)))
             {
-                _acc -= spw;
+                _rested += dt; _heldBack += dt; _acc = 1;
+                return;
+            }
+            int guard = 0;
+            while (_acc >= 1 && Speed > 0 && guard++ < 8 && !(Hold != null && Hold()))
+            {
+                _acc -= 1;
+                _heldBack = 0;
                 Step();
             }
         }

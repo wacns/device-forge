@@ -101,7 +101,7 @@ namespace DeviceForge.Client.SetPieces
             var ribbon = StageKit.Ribbon(words, Layout.Compact ? 34 : 56);
             ribbon.style.marginTop = -Theme.T.Hero * 0.12f;
             box.Add(ribbon);
-            layer.Add(box);
+            layer.Add(Reward.Through(box));   // the game goes on under it
             Tween.PopIn(pip, 0.35f);
             Tween.PopIn(ribbon, 0.35f, 0.15f);
             Sfx.Fanfare();

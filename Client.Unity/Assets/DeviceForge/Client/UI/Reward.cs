@@ -17,6 +17,13 @@ namespace DeviceForge.Client.UI
         /// <summary>How long one flight takes.</summary>
         public const float FlySeconds = 0.35f;
 
+        /// <summary>For what only flies by or cheers: no part of it takes a touch, so the buttons under it stay in reach.</summary>
+        public static T Through<T>(T e) where T : VisualElement
+        {
+            e.Query<VisualElement>().ForEach(x => x.pickingMode = PickingMode.Ignore);
+            return e;
+        }
+
         /// <summary>
         /// The week's research points: a drop with its number rises from each head and flies into the tile, one after the
         /// other, each landing one note higher. More than one drop a head and four weeks at full speed look like one.
@@ -42,7 +49,7 @@ namespace DeviceForge.Client.UI
                 var l = Kit.Display("+" + h.Value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), Theme.Fs, Theme.Text, true);
                 l.style.whiteSpace = WhiteSpace.NoWrap;
                 bit.Add(l);
-                Layer.Add(bit);
+                Layer.Add(Through(bit));
                 int step = n++;
                 float delay = step * 0.045f;
                 Vector2 up = a + new Vector2(0, -20), mid = Vector2.Lerp(up, b, 0.5f) + new Vector2(0, -26);
@@ -116,7 +123,7 @@ namespace DeviceForge.Client.UI
                 l.style.whiteSpace = WhiteSpace.NoWrap;
                 pill.Add(l);
             }
-            Layer.Add(pill);
+            Layer.Add(Through(pill));
             Vector2 at = Layer.WorldToLocal(new Vector2(anchor.worldBound.center.x, anchor.worldBound.yMin));
             bool placed = false;
             pill.RegisterCallback<GeometryChangedEvent>(_ =>
@@ -199,7 +206,7 @@ namespace DeviceForge.Client.UI
         {
             var p = Kit.Pic(key, size);
             p.style.position = Position.Absolute;
-            Layer.Add(p);
+            Layer.Add(Through(p));
             return p;
         }
 
