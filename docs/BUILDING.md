@@ -73,4 +73,9 @@ Client.Unity/Assets/DeviceForge/
   The smoke also shoots the Compact tabs (Bench, Company, Finance, Market) and Bench states as `state_*`.
 - Saves and resume: `pwsh tools/kill-test.ps1` kills the built player at many points, also in the middle of saving, and checks
   what the next normal start brings back (`Logs/kill`). Its files stay out of the player's own save folder.
+- By touch: `pwsh tools/shot.ps1 -SkipBuild -Touch lesson,hostile,sloppy,pause,rush,year,monkey,ending` (`-Presets iphone,phone-min,tablet`)
+  plays `tools/touch/<name>.txt` from a real first launch with a virtual touch screen (Client/TouchDriver.cs; the commands are in `Do()`).
+  Touches go in as touch states at screen positions and are judged by what received them; `Logs/touch_<name>_<preset>/touch.log` has every
+  event. The smoke run and LessonDriver send events straight to elements and prove nothing about touch. Pause is simulated (Unity's messages);
+  the iOS keyboard, turning the phone and the notch changing sides while it runs are not covered here.
 - Android: `pwsh tools/android.ps1` builds the APK and, with a device on adb, installs it and runs the same smoke.

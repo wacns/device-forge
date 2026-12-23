@@ -1,0 +1,3 @@
+# Taps as soon as anything is lit, also at 20 frames a second.
+fps 20
+lesson fast

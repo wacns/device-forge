@@ -410,6 +410,16 @@ namespace DeviceForge.Client.App
 
         private static void OpenNewGame(Shell shell, bool first, Action started)
         {
+            // until the lesson was finished once, a new company opens on the unfinished phone, without a form:
+            // the lesson asks for the name and colour itself, once the phone works
+            if (!LessonStore.Device("finished"))
+            {
+                KeepCurrent();
+                Session.NewGame(new NewGameOptions { Seed = (ulong)UnityEngine.Random.Range(1000, 99999), Tutorial = true, RunId = Session.NewRunId() });
+                started?.Invoke();
+                Enter(shell);
+                return;
+            }
             using (Theme.Use(World.Sheet))
             {
                 VisualElement card = null;

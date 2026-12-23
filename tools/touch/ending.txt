@@ -1,0 +1,12 @@
+# Three years to the ending, then a look at what comes after it.
+quiet
+lesson clean
+wait 6
+clear 10
+weeks 165 speed-skip
+shot end
+state
+clear 60
+shot after
+state
+list

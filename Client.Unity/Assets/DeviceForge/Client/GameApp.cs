@@ -45,6 +45,7 @@ namespace DeviceForge.Client
                 Session.OverrideSaveDir = System.IO.Path.Combine(SmokeDir, "saves");
             }
             string killTest = SmokeDir == null ? KillTest.Prepare(Document.panelSettings) : null;   // tools/kill-test.ps1 only
+            string touchRun = SmokeDir == null && killTest == null ? TouchDriver.Prepare(Document.panelSettings) : null;   // tools/shot.ps1 -Touch only
             var root = Document.rootVisualElement;
             Layout.Track(root);
             root.styleSheets.Add(Style);
@@ -89,6 +90,7 @@ namespace DeviceForge.Client
                 runner.OutputDir = SmokeDir;
             }
             KillTest.Attach(gameObject, killTest);
+            TouchDriver.Attach(gameObject, touchRun);
         }
 
         /// <summary>

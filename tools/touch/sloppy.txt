@@ -1,0 +1,2 @@
+# A slow thumb that misses the middle, slides 9 u and stays down half a second.
+lesson sloppy
