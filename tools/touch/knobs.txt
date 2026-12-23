@@ -1,0 +1,87 @@
+# Every + and - and every switch by finger, money borrowed and paid back, a design deleted.
+#time 420
+quiet
+prepare start 2007
+prepare points 900
+prepare money 60
+clear 20
+press rail-Bench
+wait 1
+clear 10
+press bench-more
+wait 0.5
+shot bench_more
+clear 10
+trypress product-new
+press rail-Products
+wait 1
+clear 10
+shot products
+press product-price
+wait 0.6
+steppers
+clear 10
+press card-more
+wait 0.5
+shot product_more
+clear 10
+press product-restock
+wait 0.6
+steppers
+clear 10
+press rail-Bench
+wait 1
+clear 10
+shot bench_built
+trypress bench-copy|bench-build
+wait 1.2
+clear 10
+press bench-tab-body
+wait 0.6
+steppers
+press bench-tab-specs
+wait 0.5
+press spec-Chip|specs-Chip
+wait 0.6
+steppers
+clear 10
+press desk-1|rail-Home
+wait 0.8
+press desk-1
+wait 0.6
+trypress person-more
+switches
+clear 10
+press rail-Finance
+wait 1
+clear 10
+press finance-tabs
+shot finance
+tap text:Loans
+wait 0.6
+steppers
+press borrow-0
+wait 0.6
+tap text:Borrow
+wait 0.8
+clear 10
+press payback-0
+wait 0.6
+clear 10
+press topbar-menu
+wait 0.6
+shot menu
+press menu-settings
+wait 0.6
+steppers
+switches
+tap text:Pause
+wait 0.5
+switches
+tap text:Sound
+wait 0.5
+steppers
+switches
+swipes
+clear 10
+state

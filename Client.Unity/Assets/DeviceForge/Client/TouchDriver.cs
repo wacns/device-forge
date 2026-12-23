@@ -572,6 +572,8 @@ namespace DeviceForge.Client
                     break;
                 }
                 case "swipes": yield return SwipeLists(); break;
+                case "steppers": yield return Steppers(); break;
+                case "switches": yield return Switches(); break;
                 case "sweep": Sweep(); break;
                 case "list": List(); break;
                 case "state": Log(State()); _maxFrame = 0; break;

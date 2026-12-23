@@ -23,6 +23,7 @@ $plan = @(
     @('walk2000',    'phone,phone-min,phone-notch,tablet', 4),
     @('walk2016',    'phone,phone-min,phone-notch,tablet', 4),
     @('year',        'phone,tablet', 4),
+    @('knobs',       'phone,phone-min,tablet', 4),
     @('cards',       'phone,phone-min', 5),
     @('people',      'phone,phone-min,tablet', 5),
     @('hostile',     'phone,phone-min', 6), @('sloppy', 'phone,phone-min', 6), @('rush', 'phone', 6), @('monkey', 'phone,tablet', 6),
