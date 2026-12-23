@@ -1,0 +1,175 @@
+# Builds the game for the iPhone simulator and runs it there: a normal first launch, a UI test that plays the opening with
+# real iOS touches, and the scripted smoke run, on an iPhone with a Dynamic Island and on an iPhone SE (tools/iossim/run.sh).
+# Nothing is published. The simulator is not a phone: speed, sound, haptics, memory limits and apps that host other
+# apps are not covered.
+#
+# Runs on every push to test/ios-sim. To skip the slow parts, name an earlier run in the commit message:
+#   [app 123]     use the simulator app that run 123 built
+#   [export 123]  use the Xcode project that run 123 exported, and build it again
+#   [no smoke]    leave out the scripted run
+name: iOS simulator test
+
+on:
+  push:
+    branches: [test/ios-sim]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+# Never cancel: a killed Unity job can keep its licence seat.
+concurrency:
+  group: ios-sim-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  UNITY_VERSION: 6000.7.0f1
+  UNITY_PROJECT: Client.Unity
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.p.outputs.app }}
+      export: ${{ steps.p.outputs.export }}
+    steps:
+      - id: p
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          echo "app=$(grep -oE '\[app [0-9]+\]' <<< "$MESSAGE" | grep -oE '[0-9]+' | head -n 1)" >> "$GITHUB_OUTPUT"
+          echo "export=$(grep -oE '\[export [0-9]+\]' <<< "$MESSAGE" | grep -oE '[0-9]+' | head -n 1)" >> "$GITHUB_OUTPUT"
+
+  export:
+    name: Export (Unity, simulator SDK)
+    needs: plan
+    if: needs.plan.outputs.app == '' && needs.plan.outputs.export == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free disk space for the Unity image
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+      # Read only: the caches belong to the release workflow.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.UNITY_PROJECT }}/Library
+          key: library-ios-${{ env.UNITY_VERSION }}-${{ hashFiles('Client.Unity/Assets/**', 'Client.Unity/Packages/**', 'Client.Unity/ProjectSettings/**') }}
+          restore-keys: library-ios-${{ env.UNITY_VERSION }}-
+      - uses: game-ci/unity-builder@0f5bb589bc44895b88a5ce023182e4271420cf54 # v6.0.1
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          cliVersion: v0.1.83
+          unityVersion: ${{ env.UNITY_VERSION }}
+          containerRegistryImageVersion: '4'
+          projectPath: ${{ env.UNITY_PROJECT }}
+          targetPlatform: iOS
+          buildMethod: DeviceForge.EditorTools.IosSimExport.ExportSimulator
+          buildsPath: Build
+          versioning: None
+      - name: Zip the Xcode project
+        run: |
+          set -euo pipefail
+          sudo chown -R "$(id -u):$(id -g)" Build "$UNITY_PROJECT" || true
+          test -d Build/iOSSim/Xcode/Unity-iPhone.xcodeproj
+          (cd Build/iOSSim/Xcode && zip -qry "$GITHUB_WORKSPACE/SimXcode.zip" .)
+          ls -lh SimXcode.zip
+      - name: The release SDK settings are back
+        run: |
+          grep -nE "iPhoneSdkVersion|iOSSimulatorArchitecture" "$UNITY_PROJECT/ProjectSettings/ProjectSettings.asset"
+          grep -q "iPhoneSdkVersion: 988" "$UNITY_PROJECT/ProjectSettings/ProjectSettings.asset"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sim-xcode
+          path: SimXcode.zip
+          compression-level: 0
+          retention-days: 3
+
+  build:
+    name: Build for the simulator
+    needs: [plan, export]
+    if: ${{ !cancelled() && needs.plan.outputs.app == '' && (needs.export.result == 'success' || needs.plan.outputs.export != '') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sim-xcode
+          run-id: ${{ needs.plan.outputs.export || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Build
+        run: |
+          set -uo pipefail
+          xcodebuild -version
+          mkdir xcode && unzip -q SimXcode.zip -d xcode
+          find xcode -type f -name '*.sh' -exec chmod +x {} +
+          if [ -d xcode/Il2CppOutputProject/IL2CPP/build ]; then chmod -R +x xcode/Il2CppOutputProject/IL2CPP/build; fi
+          cd xcode
+          xcodebuild -project Unity-iPhone.xcodeproj -scheme Unity-iPhone -configuration Release -sdk iphonesimulator \
+            -derivedDataPath "$RUNNER_TEMP/derived" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO build > "$RUNNER_TEMP/xcodebuild.log" 2>&1
+          grep -E "error:|BUILD |Undefined symbol" "$RUNNER_TEMP/xcodebuild.log" | head -n 40
+          grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/xcodebuild.log" || { tail -n 60 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+          APP=$(find "$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' | head -n 1)
+          test -n "$APP"
+          plutil -p "$APP/Info.plist"
+          mkdir "$RUNNER_TEMP/app" && cp -R "$APP" "$RUNNER_TEMP/app/Sim.app"
+          (cd "$RUNNER_TEMP/app" && zip -qry "$GITHUB_WORKSPACE/SimApp.zip" Sim.app)
+          ls -lh "$GITHUB_WORKSPACE/SimApp.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sim-app
+          path: SimApp.zip
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: sim-xcodebuild-log
+          path: ${{ runner.temp }}/xcodebuild.log
+          retention-days: 3
+
+  test:
+    name: Run (${{ matrix.device }})
+    needs: [plan, build]
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.plan.outputs.app != '') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [island, se]
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sim-app
+          run-id: ${{ needs.plan.outputs.app || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Tools
+        run: |
+          command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+          unzip -q SimApp.zip
+      - name: Launch, touch and smoke
+        env:
+          NO_SMOKE: ${{ contains(github.event.head_commit.message, '[no smoke]') }}
+        run: bash tools/iossim/run.sh Sim.app ${{ matrix.device }} out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sim-${{ matrix.device }}
+          path: out
+          retention-days: 7
