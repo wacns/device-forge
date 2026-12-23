@@ -14,29 +14,6 @@ namespace DeviceForge.Client.Screens
     /// </summary>
     public static class ResearchModel
     {
-        // ---------------------------------------------------------------- names of 0.2.0 (the review and the market still say them)
-
-        private static readonly string[] PlainTracks = { "Chip", "Cooling", "Radio", "Screen", "Battery", "Body" };
-        private static readonly string[][] PlainTiers =
-        {
-            new[] { "First chip", "Faster chip", "Quick chip", "Smart chip", "Turbo chip", "Super chip" },
-            new[] { "Warm chips", "Cool chips", "Cooler chips", "Coolest chips" },
-            new[] { "Voice radio", "Text radio", "Data radio", "Fast radio", "Wide radio" },
-            new[] { "Plain screen", "Grey screen", "Colour screen", "Bright screen", "Fine screen" },
-            new[] { "Nickel battery", "Lithium battery", "Strong lithium", "Slim lithium" },
-            new[] { "Hand built", "Slim body", "Short keys", "Tight body", "Slider body" },
-        };
-
-        public static string PlainTrack(TrackId t) { return PlainTracks[(int)t]; }
-        public static string PlainName(TrackId t, int tier)
-        {
-            var n = PlainTiers[(int)t];
-            if (tier >= 1 && tier <= n.Length) return n[tier - 1];
-            var line = Defs.LineOf(t);
-            var g = line.HasValue ? Lines.Gen(line.Value, tier) : null;
-            return g != null ? g.Name : PlainTracks[(int)t] + " " + tier;
-        }
-
         // ---------------------------------------------------------------- pictures and colours of the nine lines
 
         private static readonly Color[] LineColors =

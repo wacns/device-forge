@@ -29,7 +29,6 @@ namespace DeviceForge.Client.Screens
         private Game _builtFor;
 
         private double Mood { get { return G.S.Morale - (G.S.CrunchWeeks > 0 ? G.CrunchRpMorale : 0); } }
-        private static int LabCapOf(int building) { return 2 * building + 2; }   // docs/DEPTH.md 1.7; Game.BuyLabLevel checks it
 
         /// <summary>Opens Company on a tab: 0 Team, 1 Door, 2 Building.</summary>
         public static void Focus(Shell shell, int tab)
@@ -184,7 +183,7 @@ namespace DeviceForge.Client.Screens
             string at = G.CanHire(out why) + "|" + (s.People.NextDoor - s.Week) + "|" + G.TeamSize + "|" + G.TeamCap + "|";
             foreach (var p in door) at += p.Id + ":" + G.CanSpend(G.HireFee(p)) + ";";
             Rebuild(ref _doorSig, at, BuildDoor);
-            string build = s.Facility + "|" + G.CanUpgradeFacility(out why) + "|" + s.LabLevel + "|" + (s.LabLevel < LabCapOf(s.Facility) && G.CanSpend(Defs.LabCost(s.LabLevel)));
+            string build = s.Facility + "|" + G.CanUpgradeFacility(out why) + "|" + s.LabLevel + "|" + (s.LabLevel < G.LabCap && G.CanSpend(Defs.LabCost(s.LabLevel)));
             if (s.Facility < Defs.Facilities.Length) build += "|" + (int)(Math.Min(1, s.Life.Revenue / Defs.Facilities[s.Facility].OpensAt) * 200);
             Rebuild(ref _buildSig, build, BuildBuilding);
         }
@@ -532,7 +531,7 @@ namespace DeviceForge.Client.Screens
         private VisualElement LabShelf()
         {
             var t = Theme.T;
-            int lvl = G.S.LabLevel, cap = LabCapOf(G.S.Facility);
+            int lvl = G.S.LabLevel, cap = G.LabCap;
             var card = Kit.Card();
             card.name = "company-lab";
             Kit.Pad(card, Mathf.Max(6, t.CardPad - 4));

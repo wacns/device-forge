@@ -46,6 +46,7 @@ namespace DeviceForge.Client.App
         public void CloseAll()
         {
             _waiting.Clear();
+            SetPieces.SetPiece.DropPending();   // shows of the company before must not open in the next one
             for (int i = 0; i < 24 && ModalOpen; i++) CloseTopModal();
             _waiting.Clear();
         }

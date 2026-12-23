@@ -197,8 +197,7 @@ namespace DeviceForge.Client.Screens
         /// <summary>Weeks until the creditors close a company that stays below the lowest allowed cash.</summary>
         public static int WeeksToRescue(Game g)
         {
-            int start = g.S.InsolvencyStart >= 0 ? g.S.InsolvencyStart : g.S.Week;
-            return Math.Max(0, Defs.InsolvencyWeeks - (g.S.Week - start));
+            return g.WeeksToBankruptcy < 0 ? Defs.InsolvencyWeeks : g.WeeksToBankruptcy;   // the same number as on the Money screen
         }
 
         private static Game _ideaOf;

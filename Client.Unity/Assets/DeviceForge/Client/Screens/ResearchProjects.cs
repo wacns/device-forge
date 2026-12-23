@@ -40,7 +40,9 @@ namespace DeviceForge.Client.Screens
             else
             {
                 var gen = Lines.Gen((LineId)p.Line, p.Gen);
+                bool stands = p.People.Count == 0;   // it keeps its place, but nothing happens until somebody joins (Game.WaitingProject)
                 Add(Kit.PicTile(gen.Picture, pic, ResearchModel.LineColor((LineId)p.Line)));
+                if (stands) { var seat = Kit.Pic("people/seat_empty", pic - 2); seat.style.marginLeft = 5; Add(seat); }
                 if (!narrow)
                 {
                     int shown = 0;
@@ -57,7 +59,7 @@ namespace DeviceForge.Client.Screens
                 col.style.marginLeft = 7;
                 col.style.flexGrow = 1; col.style.flexShrink = 1; col.style.minWidth = 0;
                 int weeks = g.WeeksLeft(p);
-                var l = Kit.Display(narrow ? weeks >= 999 ? "waits" : weeks + " wk" : gen.Name, Theme.FsSmall, Theme.Text, true);
+                var l = Kit.Display(narrow ? weeks >= 999 ? "waits" : weeks + " wk" : gen.Name, Theme.FsSmall, stands && narrow ? Theme.Warn : Theme.Text, true);
                 l.style.whiteSpace = WhiteSpace.NoWrap;
                 l.style.overflow = Overflow.Hidden;
                 l.style.textOverflow = TextOverflow.Ellipsis;
