@@ -35,6 +35,7 @@ namespace DeviceForge.Client.UI
             public float Travel, Limit = Slop;
             public bool Finger, Over = true, Cancelled, Void;
             public int EndFrame = -10;
+            public float Since;
             public bool Moved { get { return Finger && Travel > Limit; } }
             public bool Ok { get { return !Cancelled && !Void && !Moved; } }
         }
@@ -79,6 +80,8 @@ namespace DeviceForge.Client.UI
         /// <summary>The finger (or mouse button) is down.</summary>
         public static bool Down(int pointerId) { var s = Of(pointerId); return s != null && !s.Over; }
         public static bool IsDown { get { foreach (var s in Presses) if (s != null && !s.Over) return true; return false; } }
+        /// <summary>A finger is down that came down less than this long ago (another one may rest on the glass meanwhile).</summary>
+        public static bool DownWithin(float seconds) { foreach (var s in Presses) if (s != null && !s.Over && Time.unscaledTime - s.Since < seconds) return true; return false; }
         /// <summary>Seconds since the last touch ended; 0 while one is down. For cards that must not appear under a finger.</summary>
         public static float QuietFor { get { return IsDown ? 0 : Time.unscaledTime - _quietSince; } }
 
@@ -149,6 +152,7 @@ namespace DeviceForge.Client.UI
             var s = Presses[e.pointerId] ?? (Presses[e.pointerId] = new Press());
             s.Down = s.At = e.position;
             s.Travel = 0;
+            s.Since = Time.unscaledTime;
             s.Finger = e.pointerType != UnityEngine.UIElements.PointerType.mouse;
             s.Over = s.Cancelled = false;
             s.Limit = LooseSlop;

@@ -233,6 +233,14 @@ namespace DeviceForge.Client
             }
             Touch(id, cancel ? TouchPhase.Canceled : TouchPhase.Ended, at + d);
             yield return null; yield return null; yield return null;
+            // with many players on one computer the game hears a touch some frames late: only one that never comes is lost
+            Seen heard;
+            float sent = Time.unscaledTime;
+            if (!Find("down", out heard))
+            {
+                while (!Find("down", out heard) && Time.unscaledTime - sent < 0.5f) yield return null;
+                if (Find("down", out heard)) { Log("(the touch was heard " + ((Time.unscaledTime - sent) * 1000).ToString("0") + " ms late)"); yield return null; yield return null; yield return null; }
+            }
             Touched();
             if (_shotDue != null) { string s = _shotDue; _shotDue = null; yield return Shot(s); }
         }
@@ -629,7 +637,12 @@ namespace DeviceForge.Client
                     yield return Wait(8);
                     Fail("the game did not close by " + a[1]);
                     break;
-                case "weekpress": yield return WeekPress(a[1], a[2]); break;   // see TouchDriver.Each.cs
+                case "speedup": yield return SpeedUp(); break;   // these: TouchDriver.Flaws.cs
+                case "banner": yield return Banner(); break;
+                case "skipstop": yield return SkipStop(); break;
+                case "flying": yield return Flying(); break;
+                case "switchis": SwitchIs(a[1], a[2] == "on"); break;
+                case "weekpress": yield return WeekPress(a[1], a[2], a.Length > 3 && a[3] == "thumb"); break;   // see TouchDriver.Each.cs
                 case "remember": File.WriteAllText(File_("remember.txt"), Remembered()); break;
                 case "same": { string was = File.Exists(File_("remember.txt")) ? File.ReadAllText(File_("remember.txt")) : "", now = Remembered(); Check(was == now, "as it was: " + was + (was == now ? "" : ", now " + now)); break; }
                 case "clear": yield return ClearStage(num(1, 20)); break;

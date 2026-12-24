@@ -348,14 +348,20 @@ namespace DeviceForge.Client.App
                     c.Add(SettingRow("parts/size_screen", "Text and button size", stepper));
                     c.Add(Kit.ToggleRow("Reduce motion", Tween.ReduceMotion, v => { Tween.ReduceMotion = v; Prefs.Store(); }, "icons/wait"));
                     if (Layout.Touch && Application.platform != RuntimePlatform.IPhonePlayer) c.Add(Kit.ToggleRow("Vibration", Kit.HapticsOn, v => Kit.HapticsOn = v, "parts/vibration"));
-                    c.Add(Kit.ToggleRow("Pip's tips", Pip.Enabled, v => Pip.Enabled = v, "people/pip_point"));
+                    var tips = Kit.ToggleRow("Pip's tips", Pip.Enabled, v => Pip.Enabled = v, "people/pip_point");
+                    c.Add(tips);
                     if (StartPractice != null && !Session.InPractice)
                         c.Add(SettingRow("people/pip_wave", "Play the lesson again", Named("lesson-again", Kit.Button("Play", () => { shell.CloseAll(); StartPractice(shell); }))));
                     if (ResetIntros != null)
                     {
                         Button again = null;
                         // on a phone a message waits until the sheet is closed, so the button itself answers
-                        again = Kit.Button("Show", () => { ResetIntros(); again.text = "Done"; again.SetEnabled(false); });
+                        again = Kit.Button("Show", () =>
+                        {
+                            ResetIntros();
+                            tips.Q<Kit.Switch>().Value = Pip.Enabled;   // the cards need the tips: they are on again
+                            again.text = "Done"; again.SetEnabled(false);
+                        });
                         c.Add(SettingRow("people/pip_think", "Show Pip's cards again", Named("cards-again", again)));
                     }
                     c.Add(Diagnostics.VersionLine(shell));
