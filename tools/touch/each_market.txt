@@ -9,6 +9,8 @@ clear 20
 each press rail-Market
 each press topbar-wire|topbar-news|ticker
 each press rail-Market; trypress tab-0#1
+each press rail-Market; trypress tab-0#1; press rival-0
+each press rail-Market; trypress tab-0#1; press rival-1
 each press rail-Market; trypress tab-1#1
 each press rail-Market; trypress tab-2#1
 each press rail-Market; trypress tab-0#0
