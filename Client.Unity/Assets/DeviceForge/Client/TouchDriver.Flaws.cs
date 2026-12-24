@@ -1,4 +1,6 @@
 using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
 using DeviceForge.Client.App;
 using DeviceForge.Client.SetPieces;
 using DeviceForge.Client.Tutorial;
@@ -38,6 +40,55 @@ namespace DeviceForge.Client
                 Session.SetSpeed(0);
             }
             Check(tried == 3, "speedup: tried " + tried + " times");
+        }
+
+        /// <summary>A skip on a slow phone (four frames a second) stops at an event: nothing of it is left for the next press of play.</summary>
+        private IEnumerator SkipStop()
+        {
+            var acc = typeof(Session).GetField("_acc", BindingFlags.Static | BindingFlags.NonPublic);
+            int stops = 0; float left = 0;
+            for (int i = 0; i < 6; i++)
+            {
+                Session.SetSpeed(0);
+                yield return ClearStage(12);
+                Session.Resumed();
+                Session.SetSpeed(4);
+                for (int f = 0; f < 80 && Session.Speed == 4; f++) Session.Update(0.25f);
+                if (Session.Speed != 0) { Session.SetSpeed(0); continue; }
+                stops++;
+                left = Mathf.Max(left, (float)acc.GetValue(null));
+            }
+            Check(stops >= 3, "skipstop: " + stops + " skips stopped at an event");
+            Check(left < 0.01f, "skipstop: at most " + left.ToString("0.00") + " weeks left over");
+            yield return ClearStage(12);
+        }
+
+        /// <summary>What flies by: the week's points and the pill over a button. No part of them takes a touch.</summary>
+        private IEnumerator Flying()
+        {
+            Session.SetSpeed(0);
+            yield return ClearStage(12);
+            var from = Look("speed-play"); var to = Look("rp-tile");
+            if (from == null || to == null) yield break;
+            bool still = Tween.ReduceMotion;
+            Tween.ReduceMotion = false;
+            Reward.Drops(new List<KeyValuePair<VisualElement, double>> { new KeyValuePair<VisualElement, double>(from, 1.5) }, to);
+            Reward.Pop(from, "icons/rp", "+5");
+            int parts = 0, stopped = 0;
+            for (float t = Time.unscaledTime; Time.unscaledTime - t < 0.45f;)
+            {
+                yield return null;
+                Reward.Layer.Query<VisualElement>(className: "df-reward").ForEach(r => r.Query<Label>().ForEach(l =>
+                {
+                    if (l.worldBound.width < 2) return;
+                    parts++;
+                    for (var x = Panel.Pick(l.worldBound.center); x != null; x = x.hierarchy.parent) if (x == r) { stopped++; break; }
+                }));
+            }
+            Tween.ReduceMotion = still;
+            Check(parts > 0, "flying: looked at its words " + parts + " times");
+            Check(stopped == 0, "flying: they took the touch " + stopped + " times");
+            yield return Wait(1.5f);
         }
 
         /// <summary>The cheer over the screen: a finger reaches what lies under every part of it.</summary>

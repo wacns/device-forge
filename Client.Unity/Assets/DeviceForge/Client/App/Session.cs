@@ -133,6 +133,9 @@ namespace DeviceForge.Client.App
                 _heldBack = 0;
                 Step();
             }
+            // An event or a card stopped the weeks: a long frame of a skip holds two of them, and the second one must not pass
+            // the moment the player presses play.
+            if (Speed == 0 || _acc >= 1) _acc = 0;
         }
 
         public static void Step()

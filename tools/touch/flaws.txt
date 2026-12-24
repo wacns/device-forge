@@ -5,6 +5,7 @@ prepare start 2007
 prepare money 900
 clear 20
 banner
+flying
 press topbar-menu
 press menu-settings
 tap text:Pip's_tips
@@ -18,6 +19,7 @@ press rail-Home
 wait 1.2
 clear 10
 speedup
+skipstop
 prepare offer
 prepare clock 6
 weekpress Offers deal-ask thumb
