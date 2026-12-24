@@ -23,6 +23,16 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.3.2",
+          "buildVersion": "302",
+          "date": "2026-12-24T08:48:12Z",
+          "localizedDescription": "Four small repairs.\n\n- Fixed: going faster late in a week could make several weeks pass at once. Now the week simply ends sooner.\n- Fixed: \"First sale!\" and the points and coins that fly by no longer block the buttons under them.\n- Fixed: the switch \"Pip's tips\" shows at once that the tips are on again after \"Show Pip's cards again\".\n- Fixed: with a thumb resting on the screen, a tap with another finger could still be lost when a new week began.",
+          "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.3.2/DeviceForge-0.3.2-ios-unsigned.ipa",
+          "size": 75877687,
+          "sha256": "a4c950552ecf075b6a5fcbbb3d384e1765446b46383580d4b40ca376622f08ca",
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "0.3.1",
           "buildVersion": "301",
           "date": "2026-12-24T07:04:55Z",
@@ -77,12 +87,12 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "0.3.1",
-      "versionDate": "2026-12-24T07:04:55Z",
-      "versionDescription": "A small repair.\n\n- Fixed: a tap could be lost when a new week began while your finger was on the button, for example on\n  \"Ask more\" in a deal. The week now waits a moment for your finger.\n- Fixed: \"Show Pip's cards again\" in Settings looked as if it did nothing. The button now says \"Done\".",
-      "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.3.1/DeviceForge-0.3.1-ios-unsigned.ipa",
-      "size": 75867442,
-      "sha256": "d8278f116612c941692b5099e3ef56a9d0e1a166c2310e508ba26f37cc86122a",
+      "version": "0.3.2",
+      "versionDate": "2026-12-24T08:48:12Z",
+      "versionDescription": "Four small repairs.\n\n- Fixed: going faster late in a week could make several weeks pass at once. Now the week simply ends sooner.\n- Fixed: \"First sale!\" and the points and coins that fly by no longer block the buttons under them.\n- Fixed: the switch \"Pip's tips\" shows at once that the tips are on again after \"Show Pip's cards again\".\n- Fixed: with a thumb resting on the screen, a tap with another finger could still be lost when a new week began.",
+      "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.3.2/DeviceForge-0.3.2-ios-unsigned.ipa",
+      "size": 75877687,
+      "sha256": "a4c950552ecf075b6a5fcbbb3d384e1765446b46383580d4b40ca376622f08ca",
       "minOSVersion": "16.0"
     }
   ],
