@@ -23,6 +23,16 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.3.1",
+          "buildVersion": "301",
+          "date": "2026-12-24T07:04:55Z",
+          "localizedDescription": "A small repair.\n\n- Fixed: a tap could be lost when a new week began while your finger was on the button, for example on\n  \"Ask more\" in a deal. The week now waits a moment for your finger.\n- Fixed: \"Show Pip's cards again\" in Settings looked as if it did nothing. The button now says \"Done\".",
+          "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.3.1/DeviceForge-0.3.1-ios-unsigned.ipa",
+          "size": 75867442,
+          "sha256": "d8278f116612c941692b5099e3ef56a9d0e1a166c2310e508ba26f37cc86122a",
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "0.3.0",
           "buildVersion": "300",
           "date": "2026-12-23T11:21:13Z",
@@ -67,12 +77,12 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "0.3.0",
-      "versionDate": "2026-12-23T11:21:13Z",
-      "versionDescription": "The big one: a real team, real upgrades and phones up to today.\n\n- Your developers are people now: each has a face, a name, skills, energy and a talent. Hire them, train\n  them, let them rest and choose what they work on. You see them at their desks, earning research points.\n- Research points are one big number at the top. Spend them on many small upgrades, or save for a\n  breakthrough.\n- A proper spec sheet: chip, memory, storage, screen, camera, battery, network, software and body. Two\n  taps upgrade a phone, with the numbers before and after.\n- The story goes on from 2000 to 2026: colour screens, cameras, touch phones, big screens and phones\n  that fold. Start in 2000, or later once you know the game.\n- Two new rivals, bigger buildings and more events.\n- Fixed: the lesson could not be finished by touch, because the price step came back again and again. A\n  company that is stuck there can go on.\n- Fixed: \"New company\" no longer asks for a name first. Pip asks once your first phone works.\n- Fixed: swipes that pressed buttons, slow presses that did nothing, screens that did not update.",
-      "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.3.0/DeviceForge-0.3.0-ios-unsigned.ipa",
-      "size": 75846272,
-      "sha256": "bfcf69ea7c25f05d7bf038c6eee9ec977f75b508427978b85006a1b002fbdffd",
+      "version": "0.3.1",
+      "versionDate": "2026-12-24T07:04:55Z",
+      "versionDescription": "A small repair.\n\n- Fixed: a tap could be lost when a new week began while your finger was on the button, for example on\n  \"Ask more\" in a deal. The week now waits a moment for your finger.\n- Fixed: \"Show Pip's cards again\" in Settings looked as if it did nothing. The button now says \"Done\".",
+      "downloadURL": "https://github.com/wacns/device-forge/releases/download/v0.3.1/DeviceForge-0.3.1-ios-unsigned.ipa",
+      "size": 75867442,
+      "sha256": "d8278f116612c941692b5099e3ef56a9d0e1a166c2310e508ba26f37cc86122a",
       "minOSVersion": "16.0"
     }
   ],
